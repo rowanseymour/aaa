@@ -5,16 +5,17 @@
 //! A save starts from the sections of the file the match was loaded from,
 //! with what the match has changed written over them: where things stand
 //! and who owns them, what each side holds, the clock, the triggers, the
-//! sun and the shells in flight.
+//! sun, and the shells and delivery planes in flight.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::SystemTime;
 
 use tgck::map::{
-    Ability, Actor, Body, COMPONENTS, Component, Damage, DamageTail, Detail, ElementMind,
-    ElementState, Experience, Faction, Fighting, Head, IdManager, MapFile, Mind,
+    Ability, Actor, Aircraft, AircraftMind, Block, Body, COMPONENTS, Component, Damage, DamageTail,
+    Detail, DropRun, ElementMind, ElementState, Experience, Faction, Fighting, Flight, FlightPath,
+    FlightPiece, FlightStates, Fly, Head, IdManager, MapFile, Mind, MindBase,
     Organization as Record, OrganizationMind, Placement, Position, Projectile, Property, State,
-    Thing, Trailer, TrailerLists, Updatable, Updatables, Update,
+    Thing, Trailer, TrailerLists, Transport, Updatable, Updatables, Update,
 };
 use tgdata::{GameData, Id};
 use tgmap::{Domain, Map, Recruits};
@@ -35,6 +36,15 @@ const ORGANIZATION_VERSION: u32 = 10;
 const ELEMENT_VERSION: u32 = 3;
 const PROPERTY_VERSION: u32 = 3;
 const PROJECTILE_VERSION: u32 = 4;
+const AIRCRAFT_VERSION: u32 = 3;
+const AIRCRAFT_MIND_VERSION: u32 = 3;
+const MIND_BASE_VERSION: u32 = 3;
+const TRANSPORT_VERSION: u32 = 6;
+/// The thing flag every plane out of its stock has, which selection
+/// cycling passes over ([saved-games#save-plane]).
+///
+/// [saved-games#save-plane]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+const PLANE_OUT: u32 = 4;
 /// A projectile's reason for an attack and a bombardment
 /// ([combat#kinds-of-use]).
 ///
@@ -89,6 +99,7 @@ impl Saving<'_> {
             shown_name(thing, &text);
         }
         schedule_minds(&mut file.updatables, &mut file.things);
+        fly_planes(&mut file.updatables, &mut file.things);
         self.shells(&mut file);
         let things = (file.things.iter()).flat_map(|t| std::iter::once(t).chain(t.members()));
         let ids: Vec<u32> = things.map(|t| t.head.id).collect();
@@ -417,11 +428,17 @@ impl Saving<'_> {
         if lone {
             let u = o.units[0];
             let record = record.or_else(|| self.member_record(o.id));
+            if let Some(d) = (world.deliveries.iter())
+                .position(|d| d.plane == Some(u) && d.left.is_none() && d.down.is_none())
+            {
+                return self.delivery_plane(d, u, record);
+            }
             let mut thing = self.unit(u, record)?;
             give_mind(&mut thing, &self.game.template_components());
-            // A plane has no mind to keep orders in.
             let midway = world.unit_midway(u);
-            if let Some(mind) = thing.actor_mut().and_then(Actor::mind_mut) {
+            // A plane's mind holds no orders of a unit's.
+            let mind = thing.actor_mut().and_then(Actor::mind_mut);
+            if let Some(mind) = mind.filter(|m| !matches!(m, Mind::Aircraft(_))) {
                 world.orders(r).put(mind);
                 put_midway(mind, &midway, world.saved_position(u), world.time);
             }
@@ -676,6 +693,157 @@ impl Saving<'_> {
         let most = world.max_health(u);
         let share = if most > 0.0 { unit.health / most } else { 1.0 };
         set_health(&mut thing, share);
+        Some(thing)
+    }
+
+    /// The plane flying the delivery at `d`, the unit at `u`, written over
+    /// `record` where it has one, with the flight, mind and load it goes
+    /// on with after loading ([saved-games#save-plane]): on along its run
+    /// to where it lets the next go, or back out to where it came in.
+    ///
+    /// [saved-games#save-plane]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    fn delivery_plane(&self, d: usize, u: usize, record: Option<&Thing>) -> Option<Thing> {
+        let world = self.world;
+        let delivery = &world.deliveries[d];
+        let run = world.saved_run(d);
+        let mut thing = self.unit(u, record)?;
+        let altitude = delivery.level + delivery.height;
+        let [x, y] = world.units[u].position;
+        thing.head.position = [x, y, altitude];
+        thing.head.flags |= PLANE_OUT;
+        let share = if run.top > 0.0 {
+            run.speed / run.top
+        } else {
+            1.0
+        };
+        let to = if run.dropping { run.release } else { run.entry };
+        let way = match run.dropping {
+            true => run.line,
+            false => [-run.line[0], -run.line[1]],
+        };
+        let flight = Flight {
+            low: false,
+            speed: share,
+            height: 1.0,
+            unused: [0.0; 3],
+            path: straight_path([x, y, altitude], [to[0], to[1], altitude], run.speed),
+            circling: false,
+            old: None,
+            sorties: [0; 3],
+            old2: None,
+        };
+        let aircraft = Aircraft {
+            version: AIRCRAFT_VERSION,
+            flight: Some(flight),
+            updatable: idle(),
+        };
+        let actor = thing.actor_mut()?;
+        let stored = actor.transport().cloned();
+        let commands = (actor.aircraft_mind()).map_or_else(Vec::new, |m| m.base.commands.clone());
+        let target = delivery.target;
+        let started = run.released > 0;
+        let mut transport = stored.unwrap_or_else(|| Transport {
+            version: TRANSPORT_VERSION,
+            template: String::new(),
+            layout: None,
+            destination: target,
+            started: false,
+            assigned: true,
+            to_deliver: 0,
+            delivered: 0,
+            old: None,
+            last_delivered: Some(0),
+            next_slot: 0,
+            cargo_cost: Vec::new(),
+            cargo_upkeep: Vec::new(),
+            summon: Some(None),
+            delivered_name: Some(String::new()),
+            hq: Some(0),
+        });
+        if let Some(cargo) = &run.cargo {
+            transport.template = cargo.to_string();
+        }
+        transport.destination = target;
+        (transport.started, transport.assigned) = (started, true);
+        transport.delivered = run.released as u32;
+        transport.next_slot = run.released as u32;
+        transport.to_deliver = run.members as u32;
+        if transport.version >= 4 {
+            transport.last_delivered = Some(run.last.unwrap_or(0));
+        }
+        if transport.version >= 3 {
+            transport.summon = Some(Some(run.entry));
+        }
+        if transport.version >= 5 {
+            transport.delivered_name = Some(delivery.name.clone());
+        }
+        if transport.version >= 6 {
+            transport.hq = Some(delivery.hq.unwrap_or(0));
+        }
+        let drop = DropRun {
+            started,
+            scratch: target,
+            to: target,
+            short: distance(run.release, target),
+            run_start: run.release,
+            line: run.line,
+            release: run.release,
+        };
+        let fly = Fly {
+            start: true,
+            thing: 0,
+            to: [to[0], to[1], 0.0],
+            way: [way[0], way[1], 0.0],
+            asks_way: true,
+            speed: share,
+            with_sortie: false,
+            old: None,
+        };
+        let mind = AircraftMind {
+            version: AIRCRAFT_MIND_VERSION,
+            base: MindBase {
+                updatable: idle(),
+                version: MIND_BASE_VERSION,
+                denizen_jobs: 0,
+                // A delivery from the map's edge has no home.
+                target: 0,
+                commands,
+                attack_target: Some(0),
+                states: Some(vec!["aai_transport".into()]),
+                command: Some(None),
+            },
+            states: Some(FlightStates {
+                sortie: 0,
+                fly: Block {
+                    activity: tgck::map::ACTIVE,
+                    version: 2,
+                    state: fly,
+                },
+                guard: Block::unused(0),
+                recon: Block::unused(0),
+                escort: Block::unused(0),
+                attack: Block::unused(0),
+                home: Block::unused(0),
+                take_off: Block::unused(0),
+                landing: Block::unused(0),
+                waiting: Block::unused(0),
+                delivery: Some(Block {
+                    activity: tgck::map::ACTIVE,
+                    version: 0,
+                    state: drop,
+                }),
+            }),
+        };
+        remove_mind(actor);
+        remove_components(actor, &["Aircraft", "Transport"]);
+        add_component(actor, Component::Aircraft(aircraft));
+        add_component(actor, Component::Transport(Box::new(transport)));
+        add_component(actor, Component::Mind(Box::new(Mind::Aircraft(mind))));
+        // Its mover is what flies it.
+        if let State::Decoded { trailer, .. } = &mut actor.state {
+            trailer.main_component =
+                COMPONENTS.iter().position(|&c| c == "Mover").unwrap_or(3) as i32;
+        }
         Some(thing)
     }
 
@@ -1262,6 +1430,85 @@ fn minds_together(regiment: &mut Thing, templates: &TemplateComponents) {
     for member in regiment.members_mut().into_iter().flatten() {
         if let Some(actor) = member.actor_mut() {
             remove_mind(actor);
+        }
+    }
+}
+
+fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+/// Takes the components named `names` out of `actor`'s record.
+fn remove_components(actor: &mut Actor, names: &[&str]) {
+    let bits = names.iter().fold(0, |bits, name| bits | bit_of(name));
+    let State::Decoded { components, .. } = &mut actor.state else {
+        return;
+    };
+    components.retain(|c| bits & 1 << c.bit() == 0);
+    actor.components &= !bits;
+}
+
+/// A flight path of one straight piece from `from` to `to`, flown at
+/// `speed`.
+fn straight_path(from: [f32; 3], to: [f32; 3], speed: f32) -> FlightPath {
+    let length = distance([from[0], from[1]], [to[0], to[1]]);
+    let way = match length > 0.0 {
+        true => [(to[0] - from[0]) / length, (to[1] - from[1]) / length, 0.0],
+        false => [0.0, -1.0, 0.0],
+    };
+    let third = |k: f32| std::array::from_fn(|i| from[i] + (to[i] - from[i]) * k / 3.0);
+    let piece = FlightPiece {
+        version: 2,
+        points: [from, third(1.0), third(2.0), to],
+        length,
+        ground_length: Some(length),
+        end_way: way,
+        end_speed: speed,
+        start_speed: speed,
+    };
+    FlightPath {
+        pieces: vec![piece],
+        height: from[2],
+        target_speed: speed,
+        length,
+        speed,
+        ..FlightPath::empty()
+    }
+}
+
+/// Puts every plane out of its stock in the every-tick queue by its
+/// mover, which is what flies it: without that, it hangs where it is
+/// for the rest of the match ([saved-games#save-plane]).
+///
+/// [saved-games#save-plane]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+fn fly_planes(updatables: &mut Updatables, things: &mut [Thing]) {
+    let Some([every_tick, ..]) = updatables.periodic.as_mut() else {
+        return;
+    };
+    let queued: HashSet<i32> = (every_tick.slots.iter().flatten())
+        .map(|u| u.updatable_id)
+        .collect();
+    let count = &mut updatables.count;
+    for thing in things {
+        if thing.head.flags & PLANE_OUT == 0 {
+            continue;
+        }
+        let Some(mover) = thing.actor_mut().and_then(Actor::mover_mut) else {
+            continue;
+        };
+        let id = &mut mover.updatable.id;
+        if *id >= 0 && queued.contains(id) {
+            continue;
+        }
+        if *id < 0 {
+            *id = *count as i32;
+            *count += 1;
+        }
+        if let Some(slot) = every_tick.slots.first_mut() {
+            slot.push(Update {
+                updatable_id: *id,
+                argument: 0,
+            });
         }
     }
 }

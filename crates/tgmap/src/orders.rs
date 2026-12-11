@@ -82,6 +82,8 @@ impl Orders {
                     .take_while(|s| *s != "uai_sleep")
                     .find_map(|s| from_unit_state(s, rest, command))
             }),
+            // A plane's are its own ([`crate::Aloft`]).
+            Mind::Aircraft(_) => return None,
         };
         let queued: Vec<Carried> = base.commands.iter().filter_map(from_command).collect();
         (current.is_some() || !queued.is_empty()).then_some(Orders { current, queued })

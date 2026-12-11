@@ -17,6 +17,7 @@ mod actor;
 mod ai;
 mod bookkeeping;
 mod file;
+mod flight;
 mod header;
 mod mind;
 mod misc;
@@ -34,6 +35,10 @@ pub use actor::{
 pub use ai::{AiBlock, AiBlockLink, AiBlockSide, AiData, AiMap, AiRegion, ShoreMesh, ShoreTile};
 pub use bookkeeping::{IdManager, Updatables, Update, UpdateQueue};
 pub use file::MapFile;
+pub use flight::{
+    Aircraft, AircraftMind, Attack, Block, DropRun, Escort, Flight, FlightPath, FlightPiece,
+    FlightStates, Fly, Guard, Home, Landing, Layout, Recon, Sortie, TakeOff, Transport,
+};
 pub use header::{
     KingdomSetup, MapHeader, Player, Rule, RuleValue, TeamSetup, WorldCreator, WorldParameters,
     WorldRules,
@@ -266,12 +271,9 @@ impl<R: Read + Seek> Map<R> {
         misc::parse_data_version(&self.read(SectionName::Map)?)
     }
 
-    /// The DENIZEN_GROUPS section's bytes: the sorties under way, which
-    /// aren't decoded.
-    pub fn denizen_groups(&mut self) -> Result<Vec<u8>> {
-        let data = self.read(SectionName::DenizenGroups)?;
-        misc::check_denizen_groups(&data)?;
-        Ok(data)
+    /// The sorties under way (DENIZEN_GROUPS).
+    pub fn sorties(&mut self) -> Result<Vec<Sortie>> {
+        Sortie::parse_all(&self.read(SectionName::DenizenGroups)?)
     }
 
     pub fn teams(&mut self) -> Result<Vec<Option<Team>>> {

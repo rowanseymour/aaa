@@ -1,17 +1,19 @@
 //! Minds: what an organization or a unit has been ordered to do and how far
 //! it's got, laid out as `organization_mind`, `element_mind`, `mind_base`
-//! and `command` in [`rmp.ksy`]. A plane's mind isn't decoded.
+//! and `command` in [`rmp.ksy`]. A plane's is in [`super::flight`].
 //!
 //! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
 
 use super::actor::Updatable;
+use super::flight::AircraftMind;
 use crate::{Cursor, Result, Writer};
 
-/// The Mind component of an organization or a unit.
+/// The Mind component of an organization, a unit or a plane.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Mind {
     Organization(OrganizationMind),
     Element(ElementMind),
+    Aircraft(AircraftMind),
 }
 
 /// A state's activity while it's the one the mind is in.
@@ -194,7 +196,7 @@ impl MindBase {
         })
     }
 
-    fn write(&self, w: &mut Writer) -> Result<()> {
+    pub(super) fn write(&self, w: &mut Writer) -> Result<()> {
         let v = self.version;
         self.updatable.write(w);
         w.u32(v);
@@ -721,6 +723,7 @@ impl Mind {
         match self {
             Mind::Organization(m) => m.write(w),
             Mind::Element(m) => m.write(w),
+            Mind::Aircraft(m) => m.write(w),
         }
     }
 
@@ -728,6 +731,7 @@ impl Mind {
         match self {
             Mind::Organization(m) => m.base.as_ref(),
             Mind::Element(m) => m.base.as_ref(),
+            Mind::Aircraft(m) => Some(&m.base),
         }
     }
 
@@ -735,6 +739,7 @@ impl Mind {
         match self {
             Mind::Organization(m) => m.base.as_mut(),
             Mind::Element(m) => m.base.as_mut(),
+            Mind::Aircraft(m) => Some(&mut m.base),
         }
     }
 

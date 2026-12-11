@@ -97,7 +97,7 @@ pub use combat::{ShotAt, Struck, UseKind};
 pub use computer::{Batch, ComputerPlayer, Gap, Idle, Pacing, Planner, Turns};
 pub use dealt::{Dealing, Dealt};
 pub use deaths::Death;
-pub use delivery::{Delivery, Descent};
+pub use delivery::{Delivery, Descent, SavedRun};
 pub use economy::{Balance, Change, EconomyEffect, Ledger, Limit, Treasury};
 pub use experience::{Commander, Operated, SpecialOp};
 pub use explore::Explore;

@@ -6,7 +6,8 @@
 //!
 //! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
 
-use super::mind::{Mind, MindBase};
+use super::flight::{Aircraft, AircraftMind, Transport};
+use super::mind::Mind;
 use super::organization::{ElementState, Organization};
 use super::players::Ability;
 use crate::{Cursor, Error, Result, Writer};
@@ -51,7 +52,8 @@ pub enum Component {
     Supply(Supply),
     Experience(Experience),
     Hq(Hq),
-    /// An organization's or a unit's; a plane's is [`Component::Framed`].
+    Aircraft(Aircraft),
+    Transport(Box<Transport>),
     Mind(Box<Mind>),
     /// Not decoded, but read to its exact end.
     Framed {
@@ -186,6 +188,8 @@ decoded! {
     SUPPLY => Supply,
     EXPERIENCE => Experience,
     HQ => Hq,
+    AIRCRAFT => Aircraft,
+    TRANSPORT => Transport,
 }
 
 /// A component's state that decodes into a type of its own.
@@ -224,6 +228,19 @@ decode_plain! {
     Experience: |_e| None;
     Hq: |h| Some(h.updatable);
     Projectile: |p| Some(p.updatable);
+    Aircraft: |a| Some(a.updatable);
+}
+
+impl Decode for Box<Transport> {
+    fn decode(cur: &mut Cursor, _: u32) -> Result<Self> {
+        Transport::parse(cur).map(Box::new)
+    }
+    fn encode(&self, w: &mut Writer) -> Result<()> {
+        self.write(w)
+    }
+    fn updatable(&self) -> Option<Updatable> {
+        None
+    }
 }
 
 impl Decode for Organization {
@@ -541,15 +558,14 @@ impl Actor {
         })
     }
 
-    /// Whether a Mind in its record is an organization's (true) or a
-    /// unit's (false), as its template's components decide; none for a
-    /// plane's or one of no known class.
-    fn mind_class(&self) -> Option<bool> {
+    /// Whose a Mind in its record is, as its template's components
+    /// decide; none for one of no known class.
+    fn mind_class(&self) -> Option<MindClass> {
         let has = |bit: u32| self.template_components >> bit & 1 != 0;
         match () {
-            _ if has(ORGANIZATION) => Some(true),
-            _ if has(AIRCRAFT) => None,
-            _ if has(ELEMENT) => Some(false),
+            _ if has(ORGANIZATION) => Some(MindClass::Organization),
+            _ if has(AIRCRAFT) => Some(MindClass::Aircraft),
+            _ if has(ELEMENT) => Some(MindClass::Element),
             _ => None,
         }
     }
@@ -558,11 +574,16 @@ impl Actor {
         if let Some(component) = Component::decode(cur, bit, depth) {
             return component;
         }
-        if let (MIND, Some(organization)) = (bit, self.mind_class()) {
-            return Mind::parse(cur, organization).map(|m| Component::Mind(Box::new(m)));
+        if let (MIND, Some(class)) = (bit, self.mind_class()) {
+            let mind = match class {
+                MindClass::Organization => Mind::parse(cur, true),
+                MindClass::Element => Mind::parse(cur, false),
+                MindClass::Aircraft => AircraftMind::parse(cur).map(Mind::Aircraft),
+            };
+            return mind.map(|m| Component::Mind(Box::new(m)));
         }
         let start = cur.pos();
-        skip_component(cur, bit, self.template_components)?;
+        skip_component(cur, bit)?;
         Ok(Component::Framed {
             bit,
             data: cur.since(start).to_vec(),
@@ -1107,12 +1128,20 @@ impl Trailer {
     }
 }
 
+/// Whose a mind is.
+#[derive(Clone, Copy)]
+enum MindClass {
+    Organization,
+    Element,
+    Aircraft,
+}
+
 /// Reads past the state of a component not decoded into a type, to find
-/// where it ends; a mind's class follows `template_components`.
-fn skip_component(cur: &mut Cursor, bit: u32, template_components: u32) -> Result<()> {
+/// where it ends.
+fn skip_component(cur: &mut Cursor, bit: u32) -> Result<()> {
     match bit {
         CHARACTER => skip_character(cur),
-        MIND => skip_mind(cur, template_components),
+        MIND => Err(Error::Corrupt("mind of no known class".into())),
         PERFORMER => skip_performer(cur),
         ECONOMY | BUILDER | DETECTION | PORTAL => {
             Updatable::parse(cur)?;
@@ -1128,8 +1157,6 @@ fn skip_component(cur: &mut Cursor, bit: u32, template_components: u32) -> Resul
             cur.expect("research version", 0)?;
             skip_strings(cur)
         }
-        TRANSPORT => skip_transport(cur),
-        AIRCRAFT => skip_aircraft(cur),
         LAIR => {
             Updatable::parse(cur)?;
             cur.expect("lair version", 0)?;
@@ -1143,14 +1170,6 @@ fn skip_component(cur: &mut Cursor, bit: u32, template_components: u32) -> Resul
     }
 }
 
-/// A mind [`Mind`] doesn't decode: a plane's.
-fn skip_mind(cur: &mut Cursor, template_components: u32) -> Result<()> {
-    match template_components >> AIRCRAFT & 1 != 0 {
-        true => skip_aircraft_mind(cur),
-        false => Err(Error::Corrupt("mind of no known class".into())),
-    }
-}
-
 /// The updatable a component kept as bytes holds, as [`skip_component`] reads it.
 fn framed_updatable(bit: u32, data: &[u8]) -> Option<Updatable> {
     let mut cur = Cursor::new(data);
@@ -1160,7 +1179,6 @@ fn framed_updatable(bit: u32, data: &[u8]) -> Option<Updatable> {
     };
     match bit {
         STRUCTURE => versioned(&mut cur, 6),
-        TRANSPORT => None,
         _ => Updatable::parse(&mut cur).ok(),
     }
 }
@@ -1308,100 +1326,6 @@ fn skip_recruit_entry(cur: &mut Cursor) -> Result<()> {
     Ok(())
 }
 
-fn skip_aircraft(cur: &mut Cursor) -> Result<()> {
-    let v = cur.version("aircraft", 0..=3)?;
-    if v >= 1 {
-        cur.u8()?;
-        cur.bytes(8 + 12)?;
-        skip_flight_path(cur)?;
-        cur.u8()?;
-        if v < 2 {
-            cur.u32()?;
-        }
-        // Its own sortie, the one it flies with and the one it escorts.
-        cur.bytes(12)?;
-        if v < 3 {
-            cur.bytes(2)?;
-        }
-    }
-    Updatable::parse(cur).map(drop)
-}
-
-fn skip_flight_path(cur: &mut Cursor) -> Result<()> {
-    if cur.version("flight path", 0..=1)? >= 1 {
-        for _ in 0..cur.u32()? {
-            let v = cur.version("flight path piece", 0..=2)?;
-            if v >= 1 {
-                // Four points and the length.
-                cur.bytes(48 + 4)?;
-                if v >= 2 {
-                    cur.f32()?;
-                }
-                // The direction at its end and the speeds at either end.
-                cur.bytes(12 + 8)?;
-            }
-        }
-        cur.bytes(5 * 4)?;
-    }
-    Ok(())
-}
-
-/// A plane's mind: its sortie and each of its flight activities.
-fn skip_aircraft_mind(cur: &mut Cursor) -> Result<()> {
-    let v = cur.version("aircraft mind", 0..=3)?;
-    MindBase::parse(cur)?;
-    if v == 0 {
-        return Ok(());
-    }
-    cur.u32()?;
-    let activity = |cur: &mut Cursor, what: &str, max: u32| -> Result<u32> {
-        cur.expect("activity version", 0)?;
-        cur.u32()?;
-        cur.version(what, 0..=max)
-    };
-    let a = activity(cur, "move activity", 2)?;
-    cur.bytes(1 + 4 + 12 + 12 + 1 + 4 + 1)?;
-    if a == 1 {
-        cur.bytes(5)?;
-    }
-    activity(cur, "guard activity", 0)?;
-    cur.bytes(8)?;
-    activity(cur, "recon activity", 0)?;
-    cur.bytes(1 + 8)?;
-    activity(cur, "escort activity", 0)?;
-    cur.bytes(8)?;
-    let a = activity(cur, "attack activity", 4)?;
-    cur.u32()?;
-    for (from, size) in [(1, 5), (2, 17)] {
-        if a >= from {
-            cur.bytes(size)?;
-        }
-    }
-    if a == 2 {
-        cur.u8()?;
-    }
-    for from in [3, 4] {
-        if a >= from {
-            cur.u32()?;
-        }
-    }
-    let a = activity(cur, "join activity", 1)?;
-    cur.u32()?;
-    if a >= 1 {
-        cur.bytes(25)?;
-    }
-    activity(cur, "take-off activity", 0)?;
-    cur.bytes(5)?;
-    activity(cur, "landing activity", 0)?;
-    cur.u32()?;
-    activity(cur, "waiting activity", 0)?;
-    if v >= 3 {
-        activity(cur, "delivery activity", 0)?;
-        cur.bytes(1 + 8 + 8 + 4 + 8 + 8 + 8)?;
-    }
-    Ok(())
-}
-
 fn skip_recruit(cur: &mut Cursor) -> Result<()> {
     Updatable::parse(cur)?;
     let v = cur.version("recruit", 0..=3)?;
@@ -1452,32 +1376,6 @@ fn skip_defender(cur: &mut Cursor) -> Result<()> {
     }
     if v >= 2 {
         skip_items(cur, 8)?;
-    }
-    Ok(())
-}
-
-fn skip_transport(cur: &mut Cursor) -> Result<()> {
-    let v = cur.version("transport", 0..=6)?;
-    skip_recruit_entry(cur)?;
-    cur.bytes(18)?;
-    if v == 0 {
-        cur.u32s()?;
-    }
-    if v >= 4 {
-        cur.u32()?;
-    }
-    cur.u32()?;
-    // The cargo's cost and upkeep.
-    skip_resource_amounts(cur)?;
-    skip_resource_amounts(cur)?;
-    if v >= 3 && cur.u8()? != 0 {
-        cur.bytes(8)?;
-    }
-    if v >= 5 {
-        cur.string()?;
-    }
-    if v >= 6 {
-        cur.u32()?;
     }
     Ok(())
 }
@@ -1571,6 +1469,35 @@ impl Actor {
     }
 
     /// What it is as a shell, bomb or grenade in flight, if it's one.
+    pub fn aircraft(&self) -> Option<&Aircraft> {
+        self.decoded()?.iter().find_map(|c| match c {
+            Component::Aircraft(a) => Some(a),
+            _ => None,
+        })
+    }
+
+    pub fn aircraft_mut(&mut self) -> Option<&mut Aircraft> {
+        self.component_mut(|c| match c {
+            Component::Aircraft(a) => Some(a),
+            _ => None,
+        })
+    }
+
+    pub fn transport(&self) -> Option<&Transport> {
+        self.decoded()?.iter().find_map(|c| match c {
+            Component::Transport(t) => Some(&**t),
+            _ => None,
+        })
+    }
+
+    /// Its mind, if it's a plane's.
+    pub fn aircraft_mind(&self) -> Option<&AircraftMind> {
+        match self.mind()? {
+            Mind::Aircraft(m) => Some(m),
+            _ => None,
+        }
+    }
+
     pub fn projectile(&self) -> Option<&Projectile> {
         self.component(|c| match c {
             Component::Projectile(p) => Some(p),
@@ -2028,12 +1955,6 @@ mod tests {
         assert!(Actor::parse(&mut Cursor::in_world(&w.0, WORLD)).is_err());
     }
 
-    /// Writes an updatable.
-    fn updatable(w: &mut Writer) {
-        w.u32(1);
-        w.i32(3);
-    }
-
     /// Whether `skip` reads exactly what `w` holds.
     fn skips_whole(w: &Writer, skip: impl Fn(&mut Cursor) -> Result<()>) -> bool {
         let mut cur = Cursor::new(&w.0);
@@ -2064,69 +1985,6 @@ mod tests {
             assert_eq!(Projectile::parse(&mut cur).unwrap(), p, "version {v}");
             assert!(cur.at_end());
         }
-    }
-
-    #[test]
-    fn skips_aircraft() {
-        for v in 0..=3 {
-            let mut w = Writer::default();
-            w.u32(v);
-            if v >= 1 {
-                w.u8(1);
-                w.bytes(&[0; 20]);
-                // A flight path of two pieces.
-                w.u32(1);
-                w.u32(2);
-                for piece in [1, 2] {
-                    w.u32(piece);
-                    w.bytes(&[0; 52]);
-                    if piece >= 2 {
-                        w.f32(1.0);
-                    }
-                    w.bytes(&[0; 20]);
-                }
-                w.bytes(&[0; 20]);
-                w.u8(0);
-                if v < 2 {
-                    w.u32(0);
-                }
-                w.bytes(&[0; 12]);
-                if v < 3 {
-                    w.bytes(&[0; 2]);
-                }
-            }
-            updatable(&mut w);
-            assert!(skips_whole(&w, skip_aircraft), "version {v}");
-        }
-    }
-
-    #[test]
-    fn skips_aircraft_minds() {
-        let mut w = Writer::default();
-        w.u32(3);
-        // An empty mind base.
-        updatable(&mut w);
-        w.u32(0);
-        w.bytes(&[0; 8]);
-        w.u32(0);
-        w.u32(7);
-        let activity = |w: &mut Writer, version: u32, size: usize| {
-            w.u32(0);
-            w.u32(0);
-            w.u32(version);
-            w.bytes(&vec![0; size]);
-        };
-        activity(&mut w, 2, 35);
-        activity(&mut w, 0, 8);
-        activity(&mut w, 0, 9);
-        activity(&mut w, 0, 8);
-        activity(&mut w, 4, 4 + 5 + 17 + 8);
-        activity(&mut w, 1, 4 + 25);
-        activity(&mut w, 0, 5);
-        activity(&mut w, 0, 4);
-        activity(&mut w, 0, 0);
-        activity(&mut w, 0, 45);
-        assert!(skips_whole(&w, skip_aircraft_mind));
     }
 
     #[test]
