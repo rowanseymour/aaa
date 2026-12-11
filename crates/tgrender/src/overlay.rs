@@ -576,9 +576,10 @@ fn curve_over(ground: &Ground, corners: &[[f32; 2]]) -> Vec<Vec3> {
 /// what's drawn along it to bend with the ground between its own points.
 fn paced(path: &[Vec3], step: f32) -> Vec<Vec3> {
     let next = |i: usize| path[(i + 1) % path.len()];
-    let round: f32 = (0..path.len())
+    let sides: Vec<f32> = (0..path.len())
         .map(|i| path[i].truncate().distance(next(i).truncate()))
-        .sum();
+        .collect();
+    let round: f32 = sides.iter().sum();
     let count = (round / step).round().max(3.0) as usize;
     let step = round / count as f32;
     let mut points = Vec::with_capacity(count);
@@ -586,16 +587,11 @@ fn paced(path: &[Vec3], step: f32) -> Vec<Vec3> {
     let (mut side, mut before) = (0, 0.0);
     for n in 0..count {
         let along = n as f32 * step;
-        while side + 1 < path.len()
-            && before + path[side].truncate().distance(next(side).truncate()) < along
-        {
-            before += path[side].truncate().distance(next(side).truncate());
+        while side + 1 < path.len() && before + sides[side] < along {
+            before += sides[side];
             side += 1;
         }
-        let length = path[side]
-            .truncate()
-            .distance(next(side).truncate())
-            .max(f32::EPSILON);
+        let length = sides[side].max(f32::EPSILON);
         points.push(path[side].lerp(next(side), (along - before) / length));
     }
     points

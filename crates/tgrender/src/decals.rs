@@ -15,6 +15,7 @@ use bevy::render::render_resource::{
 use tgdata::{Decal, GameData};
 use tgmap::Ground;
 
+use crate::cache::cached;
 use crate::space::{map_point, world};
 use crate::{MapAssets, overlay, textures};
 
@@ -129,15 +130,9 @@ impl MapAssets<'_> {
         opacity: f32,
     ) -> Option<impl Bundle + use<>> {
         let (position, facing) = laid_at(placed);
-        let image = match cache.pictures.get(&decal.texture) {
-            Some(known) => known.clone(),
-            None => {
-                let read = textures::read(game, &decal.texture, self.formats.0, false)
-                    .map(|i| self.images.add(i));
-                cache.pictures.insert(decal.texture.clone(), read.clone());
-                read
-            }
-        }?;
+        let image = cached(&mut cache.pictures, &decal.texture, || {
+            textures::read(game, &decal.texture, self.formats.0, false).map(|i| self.images.add(i))
+        })?;
         // One that fades changes its own material as it does.
         let material = match decal.fade == [0.0; 2] {
             true => {

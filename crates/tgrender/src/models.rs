@@ -9,6 +9,7 @@ use bevy::image::CompressedImageFormats;
 use bevy::light::NotShadowCaster;
 use bevy::math::Affine2;
 use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
+use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
 use nif::{
     Controller, ControllerKind, Keyframes, Keys, Nif, Object, TextureChange, TexturePlacement,
@@ -82,12 +83,8 @@ fn placed(thing: &Thing, view: &View) -> Transform {
 /// Draws one of a model's meshes in `material` instead of what it was
 /// drawn in, as a placement preview's are.
 pub fn repaint(mesh: &mut EntityCommands, material: Handle<StandardMaterial>) {
-    mesh.remove::<(
-        MeshMaterial3d<TeamMaterial>,
-        MeshMaterial3d<GlowMaterial>,
-        MeshMaterial3d<SolidMaterial>,
-    )>()
-    .insert(MeshMaterial3d(material));
+    PartMaterial::remove(mesh);
+    mesh.insert(MeshMaterial3d(material));
 }
 
 /// One mesh of a model, in Bevy axes, ready to instance.
@@ -139,6 +136,16 @@ impl PartMaterial {
             PartMaterial::Solid(m) => entity.insert(MeshMaterial3d(m.clone())),
         };
     }
+
+    /// Takes whichever kind of part material `entity` has off it.
+    pub fn remove(entity: &mut EntityCommands) {
+        entity.remove::<(
+            MeshMaterial3d<LitMaterial>,
+            MeshMaterial3d<GlowMaterial>,
+            MeshMaterial3d<TeamMaterial>,
+            MeshMaterial3d<SolidMaterial>,
+        )>();
+    }
 }
 
 /// The stores a model part's material can be in, one for each kind.
@@ -163,13 +170,31 @@ impl PartMaterials<'_> {
         }
     }
 
-    /// The standard material `material` is built on, to change.
-    fn base_mut(&mut self, material: &PartMaterial) -> Option<&mut StandardMaterial> {
+    /// Gives the standard material `material` is built on this alpha and
+    /// UV transform, touching it only if either differs, since a changed
+    /// material is uploaded again.
+    fn set_base(&mut self, material: &PartMaterial, alpha: Option<f32>, uv: Option<Affine2>) {
+        fn set<E: MaterialExtension>(
+            store: &mut Assets<ExtendedMaterial<StandardMaterial, E>>,
+            h: &Handle<ExtendedMaterial<StandardMaterial, E>>,
+            alpha: Option<f32>,
+            uv: Option<Affine2>,
+        ) {
+            let Some(mut m) = store.get_mut(h) else {
+                return;
+            };
+            if let Some(a) = alpha.filter(|&a| m.base.base_color.alpha() != a) {
+                m.base.base_color.set_alpha(a);
+            }
+            if let Some(uv) = uv.filter(|&uv| m.base.uv_transform != uv) {
+                m.base.uv_transform = uv;
+            }
+        }
         match material {
-            PartMaterial::Lit(h) => self.lit.get_mut(h).map(|m| &mut m.into_inner().base),
-            PartMaterial::Glow(h) => self.glow.get_mut(h).map(|m| &mut m.into_inner().base),
-            PartMaterial::Team(h) => self.team.get_mut(h).map(|m| &mut m.into_inner().base),
-            PartMaterial::Solid(h) => self.solid.get_mut(h).map(|m| &mut m.into_inner().base),
+            PartMaterial::Lit(h) => set(self.lit, h, alpha, uv),
+            PartMaterial::Glow(h) => set(self.glow, h, alpha, uv),
+            PartMaterial::Team(h) => set(self.team, h, alpha, uv),
+            PartMaterial::Solid(h) => set(self.solid, h, alpha, uv),
         }
     }
 }
@@ -446,13 +471,43 @@ pub struct Animated {
     animation: Arc<Animation>,
     /// Seconds into the animation.
     time: f32,
-    /// Seconds of animation per second played.
-    rate: f32,
+    pace: Pace,
     /// Replaces its controllers' own phases, as [`nif::Controller::key_time`] takes it.
     phase: Option<f32>,
-    /// It plays on the wall clock rather than the game's.
-    real: bool,
     material: PartMaterial,
+}
+
+/// How fast, and on which clock, an animation plays.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Pace {
+    /// Seconds of animation per second played.
+    pub rate: f32,
+    /// It plays on the wall clock rather than the game's.
+    pub real: bool,
+}
+
+impl Default for Pace {
+    fn default() -> Self {
+        Pace {
+            rate: 1.0,
+            real: false,
+        }
+    }
+}
+
+impl Pace {
+    /// Seconds its clock moved on this frame.
+    pub(crate) fn seconds(self, time: &Time, real: &Time<Real>) -> f32 {
+        match self.real {
+            true => real.delta_secs(),
+            false => time.delta_secs(),
+        }
+    }
+
+    /// Seconds of animation played this frame.
+    pub(crate) fn dt(self, time: &Time, real: &Time<Real>) -> f32 {
+        self.seconds(time, real) * self.rate
+    }
 }
 
 impl Animated {
@@ -460,28 +515,24 @@ impl Animated {
         Animated {
             animation,
             time: offset,
-            rate: 1.0,
+            pace: Pace::default(),
             phase: None,
-            real: false,
             material,
         }
     }
 
-    /// One played at `rate` seconds of animation per second, from `offset`,
-    /// its keys read with `phase` as [`nif::Controller::key_time`], on the wall clock if
-    /// `real`.
-    pub(crate) fn at_rate(
+    /// One played at `pace` from `offset`, its keys read with `phase` as
+    /// [`nif::Controller::key_time`] takes it.
+    pub(crate) fn paced(
         animation: Arc<Animation>,
         offset: f32,
-        rate: f32,
+        pace: Pace,
         phase: Option<f32>,
-        real: bool,
         material: PartMaterial,
     ) -> Self {
         Animated {
-            rate,
+            pace,
             phase,
-            real,
             ..Animated::new(animation, offset, material)
         }
     }
@@ -500,23 +551,14 @@ impl Animated {
             .animation
             .fade
             .as_ref()
-            .and_then(|(c, keys)| keys.sample(c.key_time(t, phase)));
+            .and_then(|(c, keys)| keys.sample(c.key_time(t, phase)))
+            .map(|a| a.clamp(0.0, 1.0));
         let uv = self
             .animation
             .texture
             .as_ref()
             .map(|m| uv_transform(&m.at(t, phase)));
-        if alpha.is_none() && uv.is_none() {
-            return moved;
-        }
-        if let Some(m) = materials.base_mut(&self.material) {
-            if let Some(alpha) = alpha {
-                m.base_color.set_alpha(alpha.clamp(0.0, 1.0));
-            }
-            if let Some(uv) = uv {
-                m.uv_transform = uv;
-            }
-        }
+        materials.set_base(&self.material, alpha, uv);
         moved
     }
 }
@@ -529,12 +571,7 @@ pub fn animate(
 ) {
     let mut materials = stores.parts();
     for (mut a, mut transform) in &mut parts {
-        let dt = if a.real {
-            real.delta_secs()
-        } else {
-            time.delta_secs()
-        };
-        a.time += dt * a.rate;
+        a.time += a.pace.dt(&time, &real);
         if let Some(moved) = a.pose(&mut materials) {
             *transform = moved;
         }
@@ -575,6 +612,13 @@ impl Default for ModelClock {
 }
 
 impl ModelClock {
+    fn pace(self) -> Pace {
+        Pace {
+            rate: self.rate,
+            real: self.real,
+        }
+    }
+
     /// Where an animation played from 0 starts, and the phase its keys are
     /// read with.
     fn start(self) -> (f32, Option<f32>) {
@@ -596,16 +640,16 @@ pub fn pace(
 ) {
     for (root, &clock) in &clocked {
         let (start, phase) = clock.start();
+        let pace = clock.pace();
         for e in std::iter::once(root).chain(children.iter_descendants(root)) {
             if let Ok(mut a) = animated.get_mut(e) {
-                (a.rate, a.phase, a.real) = (clock.rate, phase, clock.real);
-                a.time = start;
+                (a.pace, a.phase, a.time) = (pace, phase, start);
             }
             if let Ok(mut p) = rigs.get_mut(e) {
-                p.set_clock(clock.rate, start, phase, clock.real);
+                p.set_clock(pace, start, phase);
             }
             if let Ok(mut s) = systems.get_mut(e) {
-                s.set_clock(clock.rate, start, phase, clock.real);
+                s.set_clock(pace, start, phase);
             }
         }
     }
@@ -695,19 +739,14 @@ impl<'a> Plays<'a> {
     /// look's those the look has none of its name for. It idles with the
     /// look's own idle if it has one.
     fn looks(&self, view: &'a View) -> Vec<(&'a str, LookPlays<'a>)> {
-        let named = |list: &[tgdata::Animation], a: &tgdata::Animation| {
-            list.iter()
-                .any(|b| b.kind == a.kind && b.ids.eq_ignore_ascii_case(&a.ids))
+        let same = |a: &tgdata::Animation, b: &tgdata::Animation| {
+            a.kind == b.kind && a.ids.eq_ignore_ascii_case(&b.ids)
         };
+        let named = |list: &[tgdata::Animation], a| list.iter().any(|b| same(a, b));
         let once = self.once;
         (view.looks.iter())
             .map(|(look, list)| {
-                let moving = (self.moving).map(|m| {
-                    let same = |a: &&tgdata::Animation| {
-                        a.kind == m.kind && a.ids.eq_ignore_ascii_case(&m.ids)
-                    };
-                    list.iter().find(same).unwrap_or(m)
-                });
+                let moving = (self.moving).map(|m| list.iter().find(|a| same(a, m)).unwrap_or(m));
                 let own = self.once_in(view).filter(|a| !named(list, a));
                 let plays = LookPlays {
                     idle: idle_in(list).or(self.idle),
