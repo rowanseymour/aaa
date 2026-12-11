@@ -84,6 +84,13 @@ struct Handover {
     succession: Option<Succession<Line>>,
 }
 
+/// What's left of a match hosted here once it's [closed](Orders::close).
+pub(crate) struct Closed {
+    pub(crate) back: Vec<(u32, Line)>,
+    pub(crate) own: Line,
+    pub(crate) reach: Option<crate::handover::Reachable>,
+}
+
 /// The computer players the game runs for a match shared between
 /// machines: those its machine added to the game, whose orders it gives
 /// as it does its person's.
@@ -448,11 +455,12 @@ impl Orders {
 
     /// Ends the match hosted here for everyone in it
     /// ([multiplayer#host-ends-match]), handing back the link to each
-    /// still in it, by what the match's host knows them as, and the game's
-    /// own end of its link; none if it isn't hosted here for others.
+    /// still in it, by what the match's host knows them as, the game's own
+    /// end of its link, and how others reach this machine, if they can;
+    /// none if it isn't hosted here for others.
     ///
     /// [multiplayer#host-ends-match]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
-    pub(crate) fn close(&mut self) -> Option<(Vec<(u32, Line)>, Line)> {
+    pub(crate) fn close(&mut self) -> Option<Closed> {
         let Hosted::Shared {
             host: Some(host), ..
         } = &mut self.host
@@ -461,7 +469,11 @@ impl Orders {
         };
         let back = host.close();
         self.quit = true;
-        Some((back, self.client.swap_link(Box::new(tghost::pair().0))))
+        Some(Closed {
+            back,
+            own: self.client.swap_link(Box::new(tghost::pair().0)),
+            reach: self.handover.take().map(|h| h.reach),
+        })
     }
 
     /// The other clients of the match found gone since this was last
@@ -717,8 +729,9 @@ impl Orders {
                 self.client.play(world, ticks)
             }
         };
+        let lost = self.lost(played.is_err());
         self.hand_over(world);
-        self.played(played.is_err())
+        self.played(lost)
     }
 
     /// As [`Orders::carry_out`], and then plays a tick. A host elsewhere
@@ -743,8 +756,9 @@ impl Orders {
                 self.client.play(world, ticks)
             }
         };
+        let lost = self.lost(played.is_err());
         self.hand_over(world);
-        let refused = self.played(played.is_err());
+        let refused = self.played(lost);
         self.think(world);
         refused
     }
@@ -807,9 +821,17 @@ impl Orders {
                 false => said(host.turn()),
             }
         }
-        let lost = self.client.wait().is_err();
+        let failed = self.client.wait().is_err();
+        let lost = self.lost(failed);
         // Nothing's carried out before then, so nothing is refused.
         self.played(lost);
+    }
+
+    /// Whether the host is gone for good, the link to it having `failed`:
+    /// not while someone's to take over from it. Asked before the game
+    /// takes charge, which links it afresh.
+    fn lost(&mut self, failed: bool) -> bool {
+        failed && (self.handover.is_none() || !self.client.host_lost())
     }
 
     /// Takes stock after the game's copy of the match has done what the
@@ -839,8 +861,6 @@ impl Orders {
                 false => self.left.push(gone),
             }
         }
-        // Not while someone's to take over from a host that's gone.
-        let lost = lost && (self.handover.is_none() || !self.client.host_lost());
         // One the host ended goes back to its lobby instead.
         if lost && !self.gone && !self.client.ended() {
             warn!("the match's host has gone");

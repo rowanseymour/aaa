@@ -707,6 +707,22 @@ impl<L: Link> Host<L> {
         self.admit_named(link, players, computers, crate::name(name))
     }
 
+    /// As [`Host::admit_named`], known as `id`, which no client is yet.
+    pub(crate) fn admit_as(
+        &mut self,
+        id: u32,
+        link: L,
+        players: Vec<u32>,
+        computers: Vec<u32>,
+        name: Option<String>,
+    ) -> Result<u32, Refusal> {
+        let next = self.next.max(id + 1);
+        self.next = id;
+        let admitted = self.admit_named(link, players, computers, name);
+        self.next = next;
+        admitted
+    }
+
     /// As [`Host::admit_running`], for a person going by `name`, made
     /// already: as a lobby has it, numbered perhaps past what's typed, so
     /// not cut again. None for one with no name.

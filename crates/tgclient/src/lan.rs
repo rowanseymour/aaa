@@ -461,6 +461,7 @@ fn forget(mut commands: Commands) {
     commands.remove_resource::<Staged>();
     commands.remove_resource::<Hosting>();
     commands.remove_resource::<crate::returning::Returning>();
+    commands.remove_resource::<crate::returning::LaunchedFrom>();
     crate::handover::forget(&mut commands);
 }
 
@@ -468,6 +469,7 @@ fn stop_hosting(mut commands: Commands) {
     commands.remove_resource::<Hosting>();
     commands.remove_resource::<Staged>();
     commands.remove_resource::<crate::returning::Returning>();
+    commands.remove_resource::<crate::returning::LaunchedFrom>();
     crate::handover::forget(&mut commands);
 }
 
