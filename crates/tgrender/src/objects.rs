@@ -30,14 +30,10 @@ pub struct Marker;
 const UNOWNED: [f32; 3] = [0.5, 0.5, 0.5];
 
 fn kind(thing: &Thing, organizations: &HashSet<Id>, should_have_model: bool) -> Kind {
-    if thing
-        .head
-        .template
-        .to_ascii_lowercase()
-        .contains("start_loc")
-    {
+    let template = Id::from(thing.head.template.as_str());
+    if template == Id::from("start_loc") {
         Kind::Start
-    } else if organizations.contains(&Id::from(thing.head.template.as_str())) {
+    } else if organizations.contains(&template) {
         Kind::Organization(tgmap::owner(thing).unwrap_or(0))
     } else if should_have_model {
         Kind::Missing
