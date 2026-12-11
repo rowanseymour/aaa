@@ -596,7 +596,7 @@ impl World {
         let laid = match &sortie.path {
             Some(path) => Some(path.clone()),
             None if sortie.stage == Stage::Out && sortie.leg == Leg::Circle => {
-                Some(self.circle_path(s, u))
+                Some(self.circle_path(s, u, sortie.height))
             }
             None if sortie.stage == Stage::Out => {
                 (self.next_leg(s, u)).map(|plan| self.lay_path(s, u, from, plan))
