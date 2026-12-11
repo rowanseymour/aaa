@@ -33,8 +33,6 @@ const BODY_VERSION: u32 = 4;
 const ORGANIZATION_VERSION: u32 = 10;
 const ELEMENT_VERSION: u32 = 3;
 const PROPERTY_VERSION: u32 = 3;
-/// An ability's `last_used` when it never has been.
-const NEVER_USED: f32 = -1000.0;
 /// The most thing ids an id slot holds, as the file's ids are numbered.
 const ID_SLOTS: u32 = 0x10000;
 
@@ -1190,7 +1188,7 @@ fn ability(op: &tgsim::SpecialOp, now: f32) -> Ability {
         use_count: u32::from(recharging),
         last_used: match recharging {
             true => now - (op.recharge - op.left),
-            false => NEVER_USED,
+            false => tgmap::NEVER_USED,
         },
         unused1: 0,
         usable: 1,

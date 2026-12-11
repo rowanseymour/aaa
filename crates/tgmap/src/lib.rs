@@ -125,11 +125,8 @@ pub struct Map {
     /// For a saved game, the steps the match had run, the game time they
     /// had brought it to and the state its random numbers were drawn from.
     pub clock: Option<(u64, f32, u32)>,
-    /// For a saved game, the experience each side's general had, by player
-    /// id ([special-ops#saved-experience]).
-    ///
-    /// [special-ops#saved-experience]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/special-ops.toml
-    pub experience: HashMap<u32, f32>,
+    /// For a saved game, each side's general as saved, by player id.
+    pub generals: HashMap<u32, General>,
     /// For a saved game, what each organization and lone unit was ordered
     /// to do, by thing id.
     pub orders: HashMap<u32, Orders>,
@@ -233,6 +230,34 @@ impl StoredRules {
         out
     }
 }
+
+/// A side's general as a saved game holds it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct General {
+    /// The experience it had ([special-ops#saved-experience]).
+    ///
+    /// [special-ops#saved-experience]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/special-ops.toml
+    pub experience: f32,
+    /// The game time each of its special operations was last used, in the
+    /// order its faction lists them, or `None` for one never used.
+    pub last_used: Vec<Option<f32>>,
+}
+
+impl General {
+    /// The general a saved faction record holds.
+    fn of(faction: &tgck::map::Faction) -> Self {
+        General {
+            experience: faction.experience,
+            last_used: (faction.abilities.iter())
+                .map(|a| (a.last_used > NEVER_USED).then_some(a.last_used))
+                .collect(),
+        }
+    }
+}
+
+/// A saved ability's `last_used` when it never has been, and the most
+/// read as never.
+pub const NEVER_USED: f32 = -1000.0;
 
 impl Map {
     /// Loads the map at an archive path, as [`GameData::find_map`] gives it,
@@ -350,9 +375,9 @@ impl Map {
         };
         let kingdoms = map.kingdoms().map_err(err)?;
         let numbers = numbers(&kingdoms);
-        let experience = match saved {
+        let generals = match saved {
             true => (kingdoms.kingdoms.iter().flatten())
-                .filter_map(|k| Some((k.head.id, k.faction.as_ref()?.experience)))
+                .filter_map(|k| Some((k.head.id, General::of(k.faction.as_ref()?))))
                 .collect(),
             false => HashMap::new(),
         };
@@ -375,7 +400,7 @@ impl Map {
         let mut made = Map::assemble(game, recruits, parts, starting).map_err(in_map(name))?;
         made.numbers = numbers;
         made.clock = clock;
-        made.experience = experience;
+        made.generals = generals;
         if saved {
             made.explored = explored;
             made.remembered = saved_remembered(&made.things, &slots);
@@ -606,7 +631,7 @@ impl Map {
             explored: Default::default(),
             remembered: HashMap::new(),
             explored_things: HashMap::new(),
-            experience: HashMap::new(),
+            generals: HashMap::new(),
             orders: HashMap::new(),
             underway: HashMap::new(),
         })
@@ -1704,6 +1729,30 @@ mod tests {
     use super::*;
     use crate::fixtures::{placed, stored_organization};
     use tgdata::Fighter;
+
+    #[test]
+    fn a_saved_general_keeps_when_each_operation_was_last_used() {
+        let ability = |last_used| tgck::map::Ability {
+            version: 1,
+            use_count: 1,
+            last_used,
+            unused1: 0,
+            usable: 1,
+            active_targets: Some(Vec::new()),
+        };
+        let faction = tgck::map::Faction {
+            name: "chuikov".into(),
+            experience: 450.0,
+            abilities: vec![ability(120.5), ability(-1000.0), ability(f32::MIN)],
+        };
+        assert_eq!(
+            General::of(&faction),
+            General {
+                experience: 450.0,
+                last_used: vec![Some(120.5), None, None],
+            }
+        );
+    }
 
     #[test]
     fn a_save_gives_each_major_kingdom_its_explored_tiles_things_and_pictures() {
