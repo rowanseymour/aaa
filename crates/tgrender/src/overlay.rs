@@ -138,8 +138,9 @@ pub struct BannerImages {
     /// Which banner each organization template flies, each banner's
     /// frame, and each nation's division badges.
     banners: tgdata::Banners,
-    /// Each banner's plate, by banner id, once its model's been read.
-    plates: HashMap<Id, Plate>,
+    /// Each banner plate, by its model's archive path and its shape's
+    /// name, once the model's been read.
+    plates: HashMap<(String, String), Plate>,
     /// Images loaded so far, by path.
     loaded: HashMap<String, Option<Handle<Image>>>,
     formats: CompressedImageFormats,
@@ -193,7 +194,7 @@ impl BannerImages {
     ) -> BannerLayers {
         let banner = self.banners.banner(&Id::from(template), faction).cloned();
         let plate = banner.as_ref().and_then(|b| {
-            let path = self.plate(game, b).image.clone()?;
+            let path = self.plate(game, b)?.image.clone()?;
             self.image(game, images, path)
         });
         let mut decal = |when| {
@@ -222,19 +223,15 @@ impl BannerImages {
         faction: Option<&Id>,
     ) -> Option<Rect> {
         let banner = self.banners.banner(&Id::from(template), faction)?.clone();
-        self.plate(game, &banner).framing
+        self.plate(game, &banner)?.framing
     }
 
     /// The plate of the banner `banner`, its model read the first time
-    /// it's asked for.
-    fn plate(&mut self, game: &GameData, banner: &Id) -> &Plate {
-        let banners = &self.banners;
-        (self.plates.entry(banner.clone())).or_insert_with(|| {
-            let Some((model, shape)) = banners.plate(banner) else {
-                return Plate::default();
-            };
-            Plate::read(game, model, shape)
-        })
+    /// it's asked for; `None` where the banner names no plate.
+    fn plate(&mut self, game: &GameData, banner: &Id) -> Option<&Plate> {
+        let (model, shape) = self.banners.plate(banner)?;
+        let key = (model.to_string(), shape.to_string());
+        Some((self.plates.entry(key)).or_insert_with(|| Plate::read(game, model, shape)))
     }
 
     /// The rank the banner an organization of `template` flies, for a side
@@ -292,7 +289,6 @@ impl BannerImages {
 }
 
 /// What's read of a banner's plate from its model.
-#[derive(Default)]
 struct Plate {
     /// The archive path of its image.
     image: Option<String>,
@@ -303,7 +299,8 @@ struct Plate {
 impl Plate {
     /// The plate that's the shape named `shape` in the model at `model`.
     fn read(game: &GameData, model: &str, shape: &str) -> Plate {
-        let nif = game.read(model).and_then(|b| Nif::parse(&b).ok());
+        let nif =
+            (game.read(model)).and_then(|b| Nif::parse(&b).map_err(|e| warn!("{model}: {e}")).ok());
         Plate {
             image: plate_image(game, nif.as_ref(), model, shape),
             framing: nif.and_then(|nif| plate_framing(&nif, shape)),
