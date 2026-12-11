@@ -212,15 +212,13 @@ fn width(shape: Option<Shape>) -> f32 {
 }
 
 impl World {
-    /// The units standing where they'd have no room on a map's load
-    /// ([objects#room-conditions]), each with what's in its way: off the
-    /// map, over a tile closed to it, or in a building or scenery. Since
-    /// driving keeps clear of all that ([movement#driving-keeps-clear]),
+    /// The units standing where their own driving wouldn't have put them,
+    /// each with what's in its way: off the map, over a tile closed to it,
+    /// or in a building or scenery ([movement#driving-keeps-clear]). So
     /// only units put there show up: in a building unpacked over them, say,
     /// or a recruit whose walk out ended at its building's edge. Those
     /// still walking out are left out.
     ///
-    /// [objects#room-conditions]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/objects.toml
     /// [movement#driving-keeps-clear]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/movement.toml
     pub fn stranded(&self) -> Vec<(usize, Blocker)> {
         let around = Surroundings::new(self);
