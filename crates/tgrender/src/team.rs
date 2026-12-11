@@ -84,12 +84,6 @@ impl Tintable for crate::lit::LitMaterial {
     }
 }
 
-impl Tintable for crate::solid::SolidMaterial {
-    fn multiply(&mut self, by: [f32; 3]) {
-        self.base.multiply(by);
-    }
-}
-
 /// A copy of a material with its colour multiplied by a tint.
 pub(crate) fn tinted<M: Tintable>(plain: &M, Tint(by): Tint) -> M {
     let mut copy = plain.clone();

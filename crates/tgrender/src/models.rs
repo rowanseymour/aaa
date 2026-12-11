@@ -27,7 +27,6 @@ use crate::measures::Measures;
 use crate::particles::{self, Frames, System};
 use crate::rig::{Clips, Nodes, Rig};
 use crate::screen::ScreenTest;
-use crate::solid::SolidMaterial;
 use crate::space::{bevy_transform, facing_turn, heading, in_world, world};
 use crate::team::{Team, TeamMaterial};
 
@@ -118,13 +117,12 @@ impl Part {
 }
 
 /// A part's material: most are just lit, those that add to what's behind
-/// them, or blend with it while writing depth, need their own.
+/// them, or take their owner's colour, need their own.
 #[derive(Clone)]
 pub(crate) enum PartMaterial {
     Lit(Handle<LitMaterial>),
     Glow(Handle<GlowMaterial>),
     Team(Handle<TeamMaterial>),
-    Solid(Handle<SolidMaterial>),
 }
 
 impl PartMaterial {
@@ -133,7 +131,6 @@ impl PartMaterial {
             PartMaterial::Lit(m) => entity.insert(MeshMaterial3d(m.clone())),
             PartMaterial::Glow(m) => entity.insert(MeshMaterial3d(m.clone())),
             PartMaterial::Team(m) => entity.insert(MeshMaterial3d(m.clone())),
-            PartMaterial::Solid(m) => entity.insert(MeshMaterial3d(m.clone())),
         };
     }
 
@@ -143,7 +140,6 @@ impl PartMaterial {
             MeshMaterial3d<LitMaterial>,
             MeshMaterial3d<GlowMaterial>,
             MeshMaterial3d<TeamMaterial>,
-            MeshMaterial3d<SolidMaterial>,
         )>();
     }
 }
@@ -153,7 +149,6 @@ pub struct PartMaterials<'a> {
     pub lit: &'a mut Assets<LitMaterial>,
     pub glow: &'a mut Assets<GlowMaterial>,
     pub team: &'a mut Assets<TeamMaterial>,
-    pub solid: &'a mut Assets<SolidMaterial>,
 }
 
 impl PartMaterials<'_> {
@@ -166,7 +161,6 @@ impl PartMaterials<'_> {
             PartMaterial::Lit(h) => PartMaterial::Lit(copy(self.lit, h)),
             PartMaterial::Glow(h) => PartMaterial::Glow(copy(self.glow, h)),
             PartMaterial::Team(h) => PartMaterial::Team(copy(self.team, h)),
-            PartMaterial::Solid(h) => PartMaterial::Solid(copy(self.solid, h)),
         }
     }
 
@@ -194,7 +188,6 @@ impl PartMaterials<'_> {
             PartMaterial::Lit(h) => set(self.lit, h, alpha, uv),
             PartMaterial::Glow(h) => set(self.glow, h, alpha, uv),
             PartMaterial::Team(h) => set(self.team, h, alpha, uv),
-            PartMaterial::Solid(h) => set(self.solid, h, alpha, uv),
         }
     }
 }
@@ -206,7 +199,6 @@ pub struct MaterialStores<'w> {
     lit: ResMut<'w, Assets<LitMaterial>>,
     glow: ResMut<'w, Assets<GlowMaterial>>,
     team: ResMut<'w, Assets<TeamMaterial>>,
-    solid: ResMut<'w, Assets<SolidMaterial>>,
 }
 
 impl MaterialStores<'_> {
@@ -215,7 +207,6 @@ impl MaterialStores<'_> {
             lit: &mut self.lit,
             glow: &mut self.glow,
             team: &mut self.team,
-            solid: &mut self.solid,
         }
     }
 }

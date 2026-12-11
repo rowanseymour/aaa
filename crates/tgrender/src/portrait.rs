@@ -543,7 +543,6 @@ mod tests {
     use crate::glow::GlowMaterial;
     use crate::lit::LitMaterial;
     use crate::models::{Animated, Animation, PartMaterial, animate, pace};
-    use crate::solid::SolidMaterial;
     use crate::team::TeamMaterial;
     use bevy::ecs::system::RunSystemOnce;
     use std::sync::Arc;
@@ -562,7 +561,6 @@ mod tests {
         world.init_resource::<Assets<LitMaterial>>();
         world.init_resource::<Assets<GlowMaterial>>();
         world.init_resource::<Assets<TeamMaterial>>();
-        world.init_resource::<Assets<SolidMaterial>>();
         let root = world.spawn(sitter("face.nif", 1)).id();
         let animation = Arc::new(Animation::moved(Vec::new(), None));
         let material = PartMaterial::Lit(Handle::default());
