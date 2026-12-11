@@ -61,7 +61,15 @@ impl Built {
 }
 
 /// Shows the icon while the player's side is short of upkeep.
-pub fn show(sim: Res<Sim>, local: Res<Local>, mut icons: Query<&mut Visibility, With<Shortage>>) {
+pub fn show(
+    sim: Res<Sim>,
+    local: Res<Local>,
+    mut icons: Query<&mut Visibility, With<Shortage>>,
+    fresh: Query<(), Added<Shortage>>,
+) {
+    if !sim.is_changed() && !local.is_changed() && fresh.is_empty() {
+        return;
+    }
     let short = local.0.is_some_and(|p| sim.0.short(p).is_some());
     for mut shown in &mut icons {
         shown.set_if_neq(crate::ui::visible(short));

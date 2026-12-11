@@ -1118,6 +1118,16 @@ pub fn choose(
     mut alone: ResMut<ShownAlone>,
     mut showing: ResMut<Showing>,
 ) {
+    let selection = [
+        selected.is_changed(),
+        chosen.is_changed(),
+        flare.is_changed(),
+    ];
+    let rest = [sim.is_changed(), local.is_changed(), looks.is_changed()];
+    let ours = [alone.is_changed(), showing.is_changed()];
+    if ![selection, rest].concat().contains(&true) && !ours.contains(&true) {
+        return;
+    }
     let hqs = sim.0.hqs();
     // Any change to the selection turns the display back, even to the
     // same organization again, as does the unit's death, or its swap for

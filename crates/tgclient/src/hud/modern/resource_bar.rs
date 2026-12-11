@@ -186,7 +186,16 @@ pub fn show(
     previewing: Res<Previewing>,
     mut bars: Query<(&Bar, &mut Node), Without<ShortageIcon>>,
     mut icons: Query<&mut Node, With<ShortageIcon>>,
+    (new_icons, new_bars): (Query<(), Added<ShortageIcon>>, Query<(), Added<Bar>>),
 ) {
+    let changed = [
+        sim.is_changed(),
+        local.is_changed(),
+        previewing.is_changed(),
+    ];
+    if !changed.contains(&true) && new_icons.is_empty() && new_bars.is_empty() {
+        return;
+    }
     let short = local.0.is_some_and(|p| sim.0.short(p).is_some());
     for mut node in &mut icons {
         crate::ui::show(&mut node, short);
