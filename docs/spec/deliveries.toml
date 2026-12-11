@@ -158,7 +158,7 @@ text = '''This entry point is also where the plane leaves the map afterwards.'''
 [[topic.rule]]
 id = "runway-launch"
 tags = ["code", "data"]
-text = '''A recruiter with a runway that is asked for an air transport launches it from the runway instead, and the plane comes home to it. No shipped recruiter with a runway offers a transported recruit.'''
+text = '''A recruiter with a runway that is asked for an air transport launches it from the runway instead, and the plane comes home to it. AA's own data never does this, so a runway delivery doesn't arise in play or in a saved game: the airfields' recruit lists are commented out of their data, and every regiment a carrier lists has a paratrooper requiring the `airhq` property of the recruiter, which only airfields and airborne HQs carry, so a carrier's entries are always hidden ([recruiting](recruiting.toml#offered-greyed-or-hidden)). No shipped map gives a carrier that property. Kohan II has no runways.'''
 
 [[topic]]
 title = "The flight"

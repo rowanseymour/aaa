@@ -100,7 +100,7 @@ text = '''A shell, bomb or grenade in flight (component bit 1): its `updatable`;
 id = "layout-aircraft"
 tags = ["code", "game"]
 text = '''
-A plane (component bit 23): version (up to 3), then from version 1: a u1, whether it's flying low (taking off, landing, or on a run in, [airfields](airfields.toml#drawn-size)); its speed and height as shares of its template's top speed and `operational_height` (f4 each); a vec3 nothing sets; its flight path; a u1, whether it's circling ([airfields](airfields.toml#circling)); below version 2 an ignored u4; three sortie ids (its own, the one it flies with, the one it's escorting), which AA always writes as 0 (below); below version 3 two ignored u1s. Its `updatable` comes last, at any version. The flight path: version (up to 1), then from 1 its pieces (count, then each piece), how far along the current piece it is (f4, 0 to 1), the height it flies the path at, a target speed, the path's whole length and its speed along it (f4 each). A piece, a cubic curve: version (up to 2), then from 1 its four points (start, two controls, end; vec3 each), its length (f4), from version 2 its length over the ground (f4, worked out again when missing), the direction at its end (vec3), and the speeds at its end and start (f4 each).
+A plane (component bit 23): version (up to 3), then from version 1: a u1, whether it's flying low (taking off, landing, or on a run in, [airfields](airfields.toml#drawn-size)); its speed and height as shares of its template's top speed and `operational_height` (f4 each); a vec3 nothing sets; its flight path; a u1, whether it's circling ([airfields](airfields.toml#circling)); below version 2 an ignored u4; three sortie ids (its own, the one it flies with, the one it's escorting), which AA always writes as 0 (below); below version 3 two ignored u1s. Its `updatable` comes last, at any version. The flight path: version (up to 1), then from 1 the pieces it still has to fly, the one it's on first (count, then each piece), how far along that piece it is (f4, 0 to 1), the leg's height, the leg's speed, a length and its speed now (f4 each); what each means is under [load-plane-path](#load-plane-path). A piece, a cubic curve: version (up to 2), then from 1 its four points (start, two controls, end; vec3 each), its length (f4), from version 2 its length over the ground (f4, worked out again when missing), the direction at its end (vec3), and the speeds at its end and start (f4 each).
 
 The three sortie ids are for flying in formation with a sortie, which AA never does: a plane is only ever given a sortie to fly with by its mind's sortie id, and nothing in AA sets that. So the `[FormationPositions]` of an airfield's `[DenizenGroup]` don't place planes in flight.
 '''
@@ -114,7 +114,7 @@ A plane's mind, taking the place of the element mind for a template that flies a
 - guard (0), defending its home: the airfield it defends and the intruder it's fighting (thing ids);
 - recon (0): u1 whether it has arrived, the spot it's scouting (vec2);
 - escort (0): the escorted sortie's id, and the enemy it's fighting (thing id);
-- attack (up to 4): its target's thing id; from 1 a u1 whether it has reached the end of its leg and its weapon range (f4); from 2 the unit of a regiment it's going for (thing id), a u1 whether its target is a thing rather than a place, and the point it's aiming at (vec3); at 2 only an ignored u1; from 3 the part of its pass it's in (u4: 0 the approach, 1 the run in, 2 and 3 the climb out, 4 the turn away; [airfields](airfields.toml#attack-passes)); from 4 which way the next turn away goes (u4);
+- attack (up to 4): its target's thing id; from 1 a u1 whether it has reached the end of its leg and its weapon range (f4); from 2 the unit of a regiment it's going for (thing id), a u1 whether its target is a thing rather than a place, and the point it's aiming at (vec3); at 2 the part of its pass as a u1 (nonzero for the run in, 0 for the approach), from 3 as a u4 (0 the approach, 1 the run in, 2 and 3 the climb out, 4 the turn away; [airfields](airfields.toml#attack-passes)); from 4 which way the next turn away goes (u4: nonzero to the left, 0 to the right, [load-plane-path-ends](#load-plane-path-ends));
 - home (up to 1): the home it's heading for (thing id); from 1 where that home stood when the approach point was last worked out and the approach point (vec3 each), and a u1 whether it's near enough to re-aim at any move ([airfields](airfields.toml#approach-follows-home));
 - take-off (0): u1 whether it has flown all its legs, and its home (thing id); landing (0): its home (thing id); waiting (0): nothing more;
 - delivery (0): u1 whether it has started dropping; a vec2 that's overwritten; where the load is going (vec2); how far short of it the drop starts (f4); where its run starts, its direction and where it lets the next unit go (vec2 each).
@@ -330,14 +330,62 @@ tags = ["code", "game"]
 text = '''
 A plane carries on exactly where it was, whatever its job; nothing is started again:
 - Its mind's list of states, every state's block with its activity, its queued orders and when it next thinks all come back as saved, as for any mind ([load-minds-carry-on](#load-minds-carry-on)).
-- Its flight path comes back as saved: the pieces, how far along the current one it is, the height, target speed, length and speed, and whether it's circling. It flies on along that path from the first step, at the saved speed and height (the shares times its template's top speed and `operational_height`). A new leg is planned only when the path runs out or its job asks for one, as in play ([airfields](airfields.toml#leg-path)).
+- Its flight path comes back as saved ([load-plane-path](#load-plane-path)), and whether it's circling. It flies on along those pieces from the first step. A new leg is laid only when the path runs out ([load-plane-path-ends](#load-plane-path-ends)), or when its job re-aims it ([load-plane-reaimed](#load-plane-reaimed)), as in play.
 
 So, by job:
 - Waiting for the runway (`aai_queued`): it stays where it is and takes off when its airfield's runway launches it in turn ([airfields](airfields.toml#runway-takeoff)), which needs it in that airfield's `waiting` list. Its job is its queued order ([save-plane-job](#save-plane-job)), taken once it has taken off.
 - Taking off (`aai_takeoff`, its job queued as above): its take-off legs are its flight path, so it flies on along what's left of the saved path. When the path's last piece ends, the take-off block's flag is set and at its next think it takes up its job. If it loads with that flag clear and no path left (or only a circling one), it plans the whole take-off again from where it is ([airfields](airfields.toml#takeoff-run)), first to the hangar exit point, from its take-off block's home as that stands then; so a save should write the legs still to fly.
-- Air attack (`aai_attack`), recon (`aai_recon`, the leg in its `move` block), escort (`aai_escort`, with `attack` in use while it fights), airfield defence (`aai_guard`, likewise): it goes on in the same part of the same pass or leg, against the same target, intruder or spot, and heads home when that job would have sent it.
+- Air attack (`aai_attack`), recon (`aai_recon`, the leg in its `move` block), escort (`aai_escort`, with `attack` in use while it fights), airfield defence (`aai_guard`, likewise): it goes on in the same part of the same pass or leg, against the same target, intruder or spot, and heads home when that job would have sent it. A leg aimed at a thing may be laid afresh at its first think ([load-plane-reaimed](#load-plane-reaimed)).
 - Coming home (`aai_join`) and landing (`aai_landing`): it flies on to the saved approach point, re-aiming as the home moves ([airfields](airfields.toml#approach-follows-home)), and lands along its saved legs.
 - A delivery, by runway or from the map's edge (`aai_transport`, its `move` block flying the run): it drops the next unit at the saved release point and goes on as in [deliveries](deliveries.toml), then heads home or back to the edge.
+'''
+
+[[topic.rule]]
+id = "load-plane-path"
+tags = ["code"]
+text = '''
+A saved flight path is what's left of the plane's flight as it was laid ([airfields](airfields.toml#flying-a-leg)), and loading works none of it out again:
+- Its pieces are the ones still to fly, the one it's on first: each piece is dropped as soon as it's flown. A path can hold more than one leg, since a leg laid while flying low is added after the path's end ([leg-path](airfields.toml#leg-path)): a plane taking off holds all its take-off legs. Long pieces are held already split ([long-pieces](airfields.toml#long-pieces)), and a circling plane's quarter turns are pieces like any other ([load-plane-circling](#load-plane-circling)). Only a piece's length over the ground is worked out again, when it's missing (below version 2).
+- How far along the first piece it is, is the curve's own parameter, 0 at its start and 1 at its end, not a share of its length ([piece-progress](airfields.toml#piece-progress)).
+- The speed is the plane's speed now. Flying a piece, it's worked out afresh at every step from the piece's start and end speeds ([piece-progress](airfields.toml#piece-progress)), so it changes nothing while saved pieces are left; it's the speed a leg starts at when one is laid from the plane itself.
+- The height and the leg's speed are those of the leg being flown: its height above the float-or-ground and its speed, which every piece laid from now on takes until the plane's job sets the next leg's own. That covers a leg re-aimed at a moving thing, a bomber's next run and a circle when the path runs out. The plane's own height share is always the same height.
+- The plane's own speed share is the speed it flies on at, straight past the end of its path, in the step it gets there ([leg-path](airfields.toml#leg-path)).
+- The length is the total of the pieces laid since the path was last empty, not shortened as they're flown. Only flying in formation reads it, which AA never does ([layout-aircraft](#layout-aircraft)), so it changes nothing.
+'''
+
+[[topic.rule]]
+id = "load-plane-circling"
+tags = ["code"]
+text = '''A circling plane's path holds what's left of its circle: up to four quarter turns ([circling](airfields.toml#circling)), with `circling` set. It flies them out, then starts another circle from where it is, and so on until it's given a leg, which replaces the circle at once. When it began circling isn't saved, nor needed: a plane that has no think to come is made to think 2 seconds after each circle starts, so one loaded so gets that think 2 seconds after its next circle starts. A path saved empty is as good as circling: the plane starts a circle in its first step, from where it is.'''
+
+[[topic.rule]]
+id = "load-plane-reaimed"
+tags = ["code"]
+text = '''
+A plane flies its saved pieces as they are, except where its job re-aims its leg, which it does in play whenever the point it's aiming at has moved far enough from where that leg was last aimed. Where a leg was last aimed isn't saved, so after loading these legs are laid afresh, from where the plane is then, at its first think:
+- An attack on a thing on the ground that's still before its first run in: a fighter's approach ([attack-passes](airfields.toml#attack-passes)), or a bomber flying at the target ([bomber-runs](airfields.toml#bomber-runs)).
+- Any leg after a thing that's out of reach: a plane chased in the air ([air-target-chase](airfields.toml#air-target-chase)), or the thing a bomber is flying at.
+
+A run in is compared with the saved aim point instead, so it's laid afresh only when the point ahead of the target isn't exactly that, at once for a moving target. A `move` block with a leg still to fly (its first u1 set) and a path that's empty or circling has that leg laid at its next think, from where the plane is, to the block's point (or its thing), asked way and speed. Every other leg is flown out along the saved pieces: taking off, a climb out or turn away, recon, coming home, landing, a delivery's run, a bomber over a place.
+'''
+
+[[topic.rule]]
+id = "load-plane-path-ends"
+tags = ["code"]
+text = '''
+When the last saved piece ends, unless it's circling, the plane has got to the end of its leg as in play ([leg-path](airfields.toml#leg-path)), and its job lays the next leg from where the plane is and how it's pointed then. Nothing of that leg comes from the saved pieces or the `move` block, whose leg is done. For taking off, landing, coming home, recon and deliveries, see [load-plane-carries-on](#load-plane-carries-on). An air attack that makes passes goes on to the next part of its pass and lays that part's leg ([attack-passes](airfields.toml#attack-passes)) from its attack block (target, the unit of a regiment it's going for, weapon range, turn side) and the template's `operational_height` and top speed:
+
+| Part ended | Next part | Its leg |
+|---|---|---|
+| 0, the approach | 1, the run in | to the point ahead of the target, half `operational_height` below the ground there, no way asked, flown low |
+| 1, the run in, its point reached | 3 | the rising part of the climb out |
+| 2, the climb out's level part | 3 | 3 seconds' flight at full speed straight ahead, rising to `operational_height` |
+| 3, the rising part | 4, the turn away | to 1.75 × the weapon range from the target on the turned line, at `operational_height`, arriving pointed along it; flown high again |
+| 4, the turn away | 1, the run in | as after the approach |
+
+The turned line is the line from the plane to the target turned 45° counter-clockwise seen from above (to the left) when the saved side is nonzero, clockwise (to the right) when it's 0, and the side flips for the next turn away. An attack starts with it at 1. The climb out's level part (2) starts only when a run in breaks off, never at a leg's end.
+
+A plane that makes no passes stays in part 0 and lays another leg to the target ([bomber-runs](airfields.toml#bomber-runs)), or over a place circles. An escort with no enemy to go after lays none, and circles ([escort-retaliation](airfields.toml#escort-retaliation)).
 '''
 
 [[topic.rule]]
@@ -388,8 +436,8 @@ text = '''
 What a save writes for a plane in flight, as AA's own saves do:
 - **Thing**: the plane's actor, its head `position` where it is on its path and `facing` its heading, with thing flag bit 2 (value 4) set, as every plane an airfield sends out and every delivery plane has, so selection cycling passes over it.
 - **Mover** (bit 3): the main component, and its `updatable` an id of its own with one entry in the every-tick queue (`periodic[0]`, argument 0). That entry is what moves the plane: without it the plane hangs where it is for the rest of the match. An entry made in play isn't made again on loading.
-- **Plane** (bit 23): version 3; the vec3 and the three sortie ids 0; `updatable` -1.
-- **Mind**: version 3, its `updatable` an id of its own with an entry in `delayed[1]`, like any mind ([load-updatable-ids](#load-updatable-ids)). `mind_base` `target` its home; `denizen_jobs` 0 will do (it's read only for denizens that aren't planes); the sortie id 0. The list holds the state it's in, the running state first as for any mind ([saved state](saved-state.toml#state-names)); a plane not yet off the runway holds its job as a queued order ([save-plane-job](#save-plane-job)). The blocks in use (the listed state and any it's working through, such as `move` under recon or delivery, `attack` under escort or defence) have activity 2, and every other block activity 0. An unused block left at 2 isn't harmless: an attack under it doesn't head home when it ends, but waits on a guard or escort that isn't running.
+- **Plane** (bit 23): version 3; `low` set while taking off, landing, or from a run in until the turn away; its flight path as [load-plane-path](#load-plane-path) describes it, the pieces laid by the rules of [Flying a leg](airfields.toml#flying-a-leg) for the legs still to fly; `circling` as it is; the vec3 and the three sortie ids 0; `updatable` -1. `low` changes more than the drawing: it decides whether a leg laid next is added after the path or replaces it ([leg-path](airfields.toml#leg-path)), and whether the tests for a turn are made ([leg-behind](airfields.toml#leg-behind)).
+- **Mind**: version 3, its `updatable` an id of its own with an entry in `delayed[1]`, like any mind ([load-updatable-ids](#load-updatable-ids)). `mind_base` `target` its home; `denizen_jobs` 0 will do (it's read only for denizens that aren't planes); the sortie id 0. The list holds the state it's in, the running state first as for any mind ([saved state](saved-state.toml#state-names)); a plane not yet off the runway holds its job as a queued order ([save-plane-job](#save-plane-job)). The blocks in use (the listed state and any it's working through, such as `move` under recon or delivery, `attack` under escort or defence) have activity 2, and every other block activity 0. A `move` block in use holds the leg being flown, its first u1 set until the plane gets to the end of it; an attack holds the part of the pass it's in and the turn side ([load-plane-path-ends](#load-plane-path-ends)). An unused block left at 2 isn't harmless: an attack under it doesn't head home when it ends, but waits on a guard or escort that isn't running.
 - **Building**: its stock entry for the plane holds the plane's id; a plane waiting for the runway is in its `waiting` list, in turn order; `last_takeoff` the game time of the last take-off.
 
 A delivery plane from the map's edge has no home, no sortie and no stock entry: its `target` is 0.
