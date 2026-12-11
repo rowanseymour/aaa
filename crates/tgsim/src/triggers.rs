@@ -3183,6 +3183,11 @@ mod tests {
         // A unit's activity is its own.
         assert!(w.in_trigger_state(unit, number("mind_resting")));
         assert!(!w.in_trigger_state(unit, number("mind_moving")));
+        // Attacking a target of its own, that's its activity instead.
+        w.units[0].target = Some(crate::Target::Unit(0));
+        assert!(w.in_trigger_state(unit, number("mind_engaged")));
+        assert!(!w.in_trigger_state(unit, number("mind_resting")));
+        w.units[0].target = None;
         let regiment = Thing::Organization(0);
         w.organizations[0].targeted = true;
         assert!(w.in_trigger_state(regiment, number("targeted")));

@@ -65,12 +65,15 @@ impl World {
     }
 
     /// Every state the unit at `u` is in. One dead is in none but dead and
-    /// falling ([`World::stance_states`]), and one that's left the map
-    /// alive, by unpacking, in none. One standing is in its activity, or
+    /// falling ([`World::stance_states`]), and one off the map without
+    /// having died, gone by unpacking or yet to arrive, in none. One standing is in its activity, or
     /// engaged in its place, and any of under siege, falling, and
     /// unloading while it walks out of the building that made it.
     pub fn unit_states(&self, u: usize) -> Vec<Id> {
         let unit = &self.units[u];
+        if !unit.alive() && unit.died.is_none() {
+            return Vec::new();
+        }
         let held = self.stance_states(u);
         let engaged = self.unit_engaged(u);
         let activity = (unit.alive() && !engaged).then(|| self.unit_activity(u));
@@ -304,5 +307,15 @@ mod tests {
         );
         w.units[u].died = Some(0.0);
         assert_eq!(w.unit_states(u), [Id::from(DEAD)]);
+    }
+
+    #[test]
+    fn a_unit_gone_by_unpacking_is_in_nothing() {
+        let mut w = regiment();
+        let u = 0;
+        w.units[u].besieged = Some(0.0);
+        w.units[u].left = Some(crate::Left::Unpacked(0.0));
+        assert!(!w.units[u].alive());
+        assert!(w.unit_states(u).is_empty());
     }
 }
