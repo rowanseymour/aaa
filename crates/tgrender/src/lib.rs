@@ -20,7 +20,6 @@ pub mod portrait;
 mod rig;
 pub mod screen;
 pub mod shot;
-mod solid;
 pub mod space;
 pub mod stored;
 mod team;
@@ -48,7 +47,6 @@ use blend::GroundMaterial;
 use glow::GlowMaterial;
 use lit::LitMaterial;
 use models::{MaterialStores, ModelAssets, Models};
-use solid::SolidMaterial;
 use team::TeamMaterial;
 use water::WaterMaterial;
 
@@ -94,6 +92,9 @@ pub struct Animate;
 impl Plugin for MapRenderPlugin {
     fn build(&self, app: &mut App) {
         // The shader has to be registered before the material that loads it.
+        // A module the shaders import is loaded and kept, as importing it
+        // doesn't load it.
+        bevy::shader::load_shader_library!(app, "lighting.wesl");
         embedded_asset!(app, "blend.wesl");
         embedded_asset!(app, "water.wesl");
         embedded_asset!(app, "glow.wesl");
@@ -110,7 +111,6 @@ impl Plugin for MapRenderPlugin {
             .add_plugins(MaterialPlugin::<GlowMaterial>::default())
             .add_plugins(MaterialPlugin::<LitMaterial>::default())
             .add_plugins(MaterialPlugin::<TeamMaterial>::default())
-            .add_plugins(MaterialPlugin::<SolidMaterial>::default())
             .add_plugins(MaterialPlugin::<decals::DecalMaterial>::default())
             .add_plugins(MaterialPlugin::<particles::ParticleMaterial>::default())
             .add_plugins(FullscreenMaterialPlugin::<stored::StoredColours>::default())
@@ -156,7 +156,6 @@ impl Plugin for MapRenderPlugin {
                         team::tint::<StandardMaterial>,
                         team::tint::<LitMaterial>,
                         team::tint::<TeamMaterial>,
-                        team::tint::<SolidMaterial>,
                     ),
                 ),
             );

@@ -20,7 +20,6 @@ use crate::lit::{Lit, LitMaterial, ambient_factor};
 use crate::models::{Animation, ModelAssets, Part, PartMaterial, motion, painting, uv_transform};
 use crate::particles::{self, Blend, Frames, Look, System};
 use crate::rig::Nodes;
-use crate::solid::{Solid, SolidMaterial};
 use crate::space::in_world;
 use crate::team;
 use crate::textures;
@@ -203,15 +202,13 @@ impl<'a> Loader<'a, '_> {
                 },
                 extension: glow,
             })),
-            _ if alpha_mode == AlphaMode::Blend && writes_depth => {
-                PartMaterial::Solid(materials.solid.add(SolidMaterial {
-                    base: standard,
-                    extension: Solid::new(ambient),
-                }))
-            }
             _ => PartMaterial::Lit(materials.lit.add(LitMaterial {
                 base: standard,
-                extension: Lit::new(ambient),
+                extension: if alpha_mode == AlphaMode::Blend && writes_depth {
+                    Lit::writing_depth(ambient)
+                } else {
+                    Lit::new(ambient)
+                },
             })),
         };
         Some(Part {

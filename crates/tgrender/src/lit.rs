@@ -5,24 +5,56 @@
 //! roughness reflects only about half of it, which the game never does
 //! ([lighting](../../../docs/spec/lighting.toml#unskinned-model-light)).
 
-use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{
+    ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
+};
 use bevy::prelude::*;
-use bevy::render::render_resource::AsBindGroup;
+use bevy::render::render_resource::{
+    AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError,
+};
 use bevy::shader::ShaderRef;
 
 pub type LitMaterial = ExtendedMaterial<StandardMaterial, Lit>;
 
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
+#[bind_group_data(LitKey)]
 pub struct Lit {
     /// See [`ambient_factor`]; w unused.
     #[uniform(100)]
     pub ambient: Vec4,
+    /// Whether it writes depth even though it blends with what's behind
+    /// it, so it still hides its own farther parts.
+    pub writes_depth: bool,
 }
 
 impl Lit {
     pub fn new(ambient: Vec3) -> Self {
         Lit {
             ambient: ambient.extend(0.0),
+            writes_depth: false,
+        }
+    }
+
+    /// As [`Lit::new`], writing depth however it blends.
+    pub fn writing_depth(ambient: Vec3) -> Self {
+        Lit {
+            writes_depth: true,
+            ..Lit::new(ambient)
+        }
+    }
+}
+
+/// What tells [`Lit`]'s pipelines apart.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct LitKey {
+    writes_depth: bool,
+}
+
+impl From<&Lit> for LitKey {
+    fn from(lit: &Lit) -> Self {
+        LitKey {
+            writes_depth: lit.writes_depth,
         }
     }
 }
@@ -36,6 +68,20 @@ impl Default for Lit {
 impl MaterialExtension for Lit {
     fn fragment_shader() -> ShaderRef {
         "embedded://tgrender/lit.wesl".into()
+    }
+
+    fn specialize(
+        _pipeline: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        if key.bind_group_data.writes_depth
+            && let Some(depth) = &mut descriptor.depth_stencil
+        {
+            depth.depth_write_enabled = Some(true);
+        }
+        Ok(())
     }
 }
 
