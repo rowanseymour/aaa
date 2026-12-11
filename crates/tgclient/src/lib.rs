@@ -134,6 +134,7 @@ use loading::{
 use marks::{TINTS, setup_overlays, show_focus, show_health};
 use orders::Orders;
 use pointing::focus;
+use selection::Selection;
 use tgdata::GameData;
 use tgmap::{Map, Recruits};
 use tgrender::camera;
@@ -364,19 +365,6 @@ impl Leaders {
 /// The player orders come from; none where the map has nobody to play.
 #[derive(Resource)]
 struct Local(Option<u32>);
-
-/// The organizations orders go to, in the order they were picked.
-#[derive(Resource, Default)]
-struct Selected(Vec<usize>);
-
-/// The player's building that's selected, whose orders the buttons give
-/// while no organizations are.
-#[derive(Resource, Default)]
-struct SelectedBuilding(Option<usize>);
-
-/// The flare that's selected, by its id, which nothing else is with.
-#[derive(Resource, Default)]
-struct SelectedFlare(Option<u32>);
 
 /// What raising organizations and commissioning things takes, read from the
 /// game's data as the match starts.
@@ -692,9 +680,7 @@ pub fn run(program: Program) -> ExitCode {
         .add_observer(control_groups::press)
         .add_message::<messages::Refused>()
         .add_message::<messages::Failed>()
-        .init_per_match::<Selected>()
-        .init_per_match::<SelectedBuilding>()
-        .init_per_match::<SelectedFlare>()
+        .init_per_match::<Selection>()
         .init_resource::<control_groups::ControlGroups>()
         .init_resource::<control_groups::Strip>()
         .add_systems(OnEnter(Screen::Match), control_groups::open_strip)

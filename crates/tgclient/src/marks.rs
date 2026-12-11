@@ -13,7 +13,7 @@ use tgsim::{Moved, Relation, World};
 
 use crate::ui_scale::{OnMap, overlaps_view, place_on_map, within_view};
 use crate::views::{BuildingView, UnitView};
-use crate::{Focus, Loaded, Local, Screen, Selected, SelectedBuilding, Sim, ui};
+use crate::{Focus, Loaded, Local, Screen, Selection, Sim, ui};
 
 /// The flat square marks are drawn on and their materials, one per
 /// [`TINTS`].
@@ -223,7 +223,7 @@ const FLARE_RING: f32 = 3.0;
 pub(crate) fn show_focus(
     mut commands: Commands,
     focus: Res<Focus>,
-    chosen_flare: Res<crate::SelectedFlare>,
+    selection: Res<Selection>,
     sim: Res<Sim>,
     loaded: Res<Loaded>,
     local: Res<Local>,
@@ -248,7 +248,7 @@ pub(crate) fn show_focus(
     // Nothing's focused in a scripted scene (`pointing::unfocus`).
     let focus = *focus;
     // A flare is ringed while it's selected, and while it's pointed at.
-    let flares = [chosen_flare.0.filter(|_| !sim.0.triggers.cutscene)]
+    let flares = [selection.flare().filter(|_| !sim.0.triggers.cutscene)]
         .into_iter()
         .chain([match focus {
             Focus::Flare(id) => Some(id),
@@ -390,7 +390,7 @@ fn claimed_size(building: &tgsim::Building, footprint: Option<&Footprint>) -> Ve
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn show_health(
     mut commands: Commands,
-    (selected, chosen, focus): (Res<Selected>, Res<SelectedBuilding>, Res<Focus>),
+    (selection, focus): (Res<Selection>, Res<Focus>),
     sim: Res<Sim>,
     loaded: Res<Loaded>,
     images: Res<OverlayImages>,
@@ -414,8 +414,9 @@ pub(crate) fn show_health(
         // the frame it shows.
         let mut shown = Vec::new();
         let organization_shown =
-            |r: usize| selected.0.contains(&r) || *focus == Focus::Organization(r);
-        let building_shown = |b: usize| chosen.0 == Some(b) || *focus == Focus::Building(b);
+            |r: usize| selection.organizations().contains(&r) || *focus == Focus::Organization(r);
+        let building_shown =
+            |b: usize| selection.building() == Some(b) || *focus == Focus::Building(b);
         for (view, footprint) in &units {
             let unit = &sim.0.units[view.unit];
             if !organization_shown(unit.organization) || !unit.alive() {

@@ -272,7 +272,7 @@ So it never comes down: it crosses the target at its cruising height, along a si
 [[topic.rule]]
 id = "air-target-chase"
 tags = ["code"]
-text = '''A plane in the air is attacked that way too, by a plane that would make passes as well: it flies straight after it, at that plane's operational height. Once that plane is shot down, or can no longer be attacked, it heads home at once ([Then home](#attack-then-home)).'''
+text = '''A plane in the air is attacked that way too, by a plane that would make passes as well: it flies straight after it, at that plane's operational height. Once that plane is shot down, or can no longer be attacked, it heads home at once ([Then home](#attack-then-home)). An escort's chase can go otherwise ([escort-pass-part](#escort-pass-part)).'''
 
 [[topic.rule]]
 id = "bomb-drop"
@@ -334,7 +334,7 @@ A spent load sends it home only from where a pass starts or turns away:
 - Spent mid-pass, it gives the target up and flies the rest of the pass: a run in breaks off at once into the rising part of the climb out, and a climb out goes on to its end. It drops nothing more.
 - At the turn away, or on the approach, it heads home the first step its load is still judged spent. If by then the target is out of reach, or napalm is ready again, it isn't: the attack goes on, now against the place where the target was, and is judged again. A plane that makes no passes is judged so the step after its last bomb, still within reach, so a stock bomber heads home there; with stock fighters the turn away comes less than 5 seconds after the last shot and within reach of it, so they head home there.
 
-Defending fighters and escorts don't head home from here; they go on as [defender-targets](#defender-targets) and [escort-retaliation](#escort-retaliation) say.
+Defending fighters don't head home from here, and escorts only as [escort-enemy-gone](#escort-enemy-gone) says; they go on as [defender-targets](#defender-targets) and [escort-retaliation](#escort-retaliation) say.
 '''
 
 [[topic.rule]]
@@ -357,6 +357,33 @@ id = "escort-retaliation"
 tags = ["code"]
 text = '''The escort doesn't fly with the attack's planes. Whenever an enemy hits one of them, or one of the escort, it goes after the one that hit most recently, as an attack on it ([The attack](#the-attack)). With no such enemy it's given no leg at all: it flies out what's left of its path (its take-off, or its last attack's leg) and then circles where that ends ([Circling](#circling)). When the attack's planes have all finished, it comes home.'''
 quirk = '''Escorts were evidently meant to fly in formation with the attack they escort, but nothing in AA gives a plane a group to fly with ([saved games](saved-games.toml#layout-aircraft)), so an escort waits circling, usually near its own airfield, until the attack is hit.'''
+
+[[topic.rule]]
+id = "escort-enemy-gone"
+tags = ["code"]
+text = '''
+An escort goes by whether its enemy is still on the map. It drops its attack on it the moment it isn't, whatever it's doing, and until then goes after no other enemy.
+- An enemy that leaves the map without dying ([combat](combat.toml#leaving-without-dying)) has the attack dropped at once, with nothing broken off.
+- An enemy that's killed stays on the map while it dies ([combat](combat.toml#dead-unit-on-map)); a plane shot down, until a second after it hits the ground ([combat](combat.toml#plane-impact)). Meanwhile the escort fires no more, and flies by the part of the pass it's in ([escort-pass-part](#escort-pass-part)):
+  - On the approach or the turn away, it gives up its path at once and circles where it is ([Circling](#circling)), at its operational height.
+  - On a run in or a climb out, it flies the rest of the pass, as any attack does when its target dies mid-pass ([attack-then-home](#attack-then-home)). A run in breaks off at once into the climb out's rising part, whatever its height or heading. A climb out goes on to its end, first flying out the leg it's on, a chase leg included. If it gets to the turn away while the enemy is still on the map, it heads home ([Coming home](#coming-home)), done escorting.
+
+  When the enemy goes, the escort drops the attack wherever it is then ([escort-attack-dropped](#escort-attack-dropped)).
+
+Attackers and defending fighters aren't like this: their own attack deals with the target's loss and breaks a run in off ([attack-then-home](#attack-then-home), [defender-targets](#defender-targets), [defender-circles](#defender-circles)).
+'''
+quirk = '''An escort that kills its enemy mid-pass and reaches the turn away before the remains are gone goes home, leaving the attack unescorted. Escorts are kept from heading home when their target is lost at the start of a pass, and evidently were meant to be here too.'''
+
+[[topic.rule]]
+id = "escort-attack-dropped"
+tags = ["code"]
+text = '''A dropped attack leaves the escort with no leg ([escort-retaliation](#escort-retaliation)): it flies out what's left of its path as it was laid, then circles. Nothing takes it back to a pass it was flying before. An escort chasing a plane that leaves the map flies on to about where it last aimed at it, at that plane's operational height, and circles there. Dropped on a run in, its path runs down to the run in's end, half its `operational_height` below the ground at the point it was aiming at. Nothing holds it above the ground: it flies on below it, still flying low and drawn small ([drawn-size](#drawn-size)), and circles at that height (over level ground) until it's given a leg, by another enemy to go after or by heading home.'''
+quirk = '''An escort whose enemy leaves the map in the middle of a run in ends up flying below the ground. Dropping the attack was evidently meant to leave it flying on; nothing lifts it back to its operational height.'''
+
+[[topic.rule]]
+id = "escort-pass-part"
+tags = ["code"]
+text = '''An escort's attacks share one place in the pass ([attack-passes](#attack-passes)): its first starts at the approach, and each later one in the part the last was in when dropped. Chasing a plane ([air-target-chase](#air-target-chase)) never moves it on. It chases the plane along straight legs whatever part it's in, except that a chase that starts in a run in first dives as a run in does, at the ground under where the plane will be. It dives until it's below half its `operational_height` above the ground, or pointed more than 60° away from the plane, and then chases it in the climb out. So a chase can be on the approach, the climb out or the turn away, and that decides what follows if the plane is shot down ([escort-enemy-gone](#escort-enemy-gone)).'''
 
 [[topic.rule]]
 id = "escort-off-recall"

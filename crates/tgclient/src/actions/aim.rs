@@ -6,7 +6,7 @@ use tgdata::CommandId;
 use crate::control_groups::ControlGroups;
 use crate::messages::{About, By, Failed, Refused};
 use crate::pointing::Pointing;
-use crate::{Loaded, Local, Orders, Selected, SelectedBuilding, Sim};
+use crate::{Loaded, Local, Orders, Selection, Sim};
 
 use super::card_buttons::AimedFor;
 use super::looks::Looks;
@@ -186,12 +186,7 @@ pub fn aim(
     (scenery, fog): (Res<crate::banners::Scenery>, Option<Res<crate::fog::Fog>>),
     loaded: Res<Loaded>,
     local: Res<Local>,
-    (selected, chosen, groups, aimed_for): (
-        Res<Selected>,
-        Res<SelectedBuilding>,
-        Res<ControlGroups>,
-        Res<AimedFor>,
-    ),
+    (selection, groups, aimed_for): (Res<Selection>, Res<ControlGroups>, Res<AimedFor>),
     (focus, log): (Res<crate::Focus>, Option<Res<crate::messages::MessageLog>>),
     (looks, menus): (Res<crate::waypoints::Looks>, Res<Looks>),
     sim: Res<Sim>,
@@ -242,7 +237,7 @@ pub fn aim(
         size: loaded.map.ground.size(),
     };
     let aimed = match *page {
-        Page::Delivering(i) => giving.deliver(chosen.0, i, at),
+        Page::Delivering(i) => giving.deliver(selection.building(), i, at),
         Page::Flaring(i, target) => {
             let focus = clicked(&giving, &pointer, &scenery, fog.as_deref(), *focus, at);
             if let Some(command) = menus.team.get(i) {
@@ -261,7 +256,7 @@ pub fn aim(
         }
         Page::AirAttack => {
             let focus = clicked(&giving, &pointer, &scenery, fog.as_deref(), *focus, at);
-            let bases = super::air_bases(giving.sim, &selected.0, chosen.0);
+            let bases = super::air_bases(giving.sim, &selection);
             air_attack(
                 giving.sim,
                 giving.orders,
@@ -276,7 +271,7 @@ pub fn aim(
         // Air recon takes only places, so a click on a thing is on the
         // ground under it.
         Page::AirRecon => {
-            for base in super::air_bases(giving.sim, &selected.0, chosen.0) {
+            for base in super::air_bases(giving.sim, &selection) {
                 let recon = tgsim::Command::AirRecon { base, at: point };
                 if let Err(e) = giving.orders.give(giving.sim, player, recon) {
                     debug!("can't air recon from {base:?}: {e:?}");
@@ -286,7 +281,7 @@ pub fn aim(
         }
         Page::Aiming(aim) => {
             let focus = clicked(&giving, &pointer, &scenery, fog.as_deref(), *focus, at);
-            let given = aimed_for.given(&selected.0);
+            let given = aimed_for.given(selection.organizations());
             // On the ground, an order that takes a facing waits for the
             // button to be let go, facing along any drag.
             if let (true, crate::Focus::Nothing, Pointing::Ground(at)) =
@@ -305,7 +300,7 @@ pub fn aim(
             giving.order(aim, &given, focus, at)
         }
         _ => {
-            if let Some(b) = chosen.0 {
+            if let Some(b) = selection.building() {
                 let rally = tgsim::Command::Rally {
                     building: b,
                     at: Some(point),
@@ -335,7 +330,7 @@ pub fn narrowed_right_click(
     pointer: crate::pointing::Pointer,
     loaded: Res<Loaded>,
     local: Res<Local>,
-    (selected, groups): (Res<Selected>, Res<ControlGroups>),
+    (selection, groups): (Res<Selection>, Res<ControlGroups>),
     (focus, log): (Res<crate::Focus>, Option<Res<crate::messages::MessageLog>>),
     (looks, menus): (Res<crate::waypoints::Looks>, Res<Looks>),
     sim: Res<Sim>,
@@ -359,7 +354,7 @@ pub fn narrowed_right_click(
     let (Some(i), Pointing::Ground(point), true) = (
         narrowed,
         at,
-        crate::selection::commanded(sim, local.0, &selected.0, None),
+        crate::selection::commanded(sim, local.0, &selection),
     ) else {
         return;
     };
@@ -367,14 +362,15 @@ pub fn narrowed_right_click(
         debug!("{} isn't given on a target", ORDERS[i].0);
         return;
     };
-    let given = takers(sim, local.0, &selected.0, menus.has, i, *focus);
+    let selected = selection.organizations();
+    let given = takers(sim, local.0, selected, menus.has, i, *focus);
     if given.is_empty() {
         return;
     }
     // A group is made of everything selected, those without the command
     // included (`docs/spec/movement.toml#group-order-refused`).
-    let given = match groups.grouping(&selected.0) {
-        true => selected.0.clone(),
+    let given = match groups.grouping(selected) {
+        true => selected.to_vec(),
         false => given,
     };
     // On the ground it's the plain right click's drag, given once the

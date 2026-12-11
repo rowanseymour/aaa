@@ -39,7 +39,7 @@ use tgdata::CommandId;
 use tgsim::{Lacking, Researchable};
 
 use crate::control_groups::ControlGroups;
-use crate::{Local, Selected, SelectedBuilding, Sim};
+use crate::{Local, Selection, Sim};
 
 pub const COLUMNS: usize = 4;
 pub const ROWS: usize = 3;
@@ -390,26 +390,25 @@ pub fn aiming(page: Res<Page>) -> bool {
 
 /// Goes back to the orders on Escape, and when what the page is for is
 /// no longer selected.
-#[allow(clippy::too_many_arguments)]
 pub fn back_out(
     keys: Res<ButtonInput<KeyCode>>,
-    selected: Res<Selected>,
-    chosen: Res<SelectedBuilding>,
-    flare: Res<crate::SelectedFlare>,
+    selection: Res<Selection>,
     (sim, local): (Res<Sim>, Res<crate::Local>),
     mut page: ResMut<Page>,
     mut seen: bevy::ecs::system::Local<Seen>,
     displays: Res<crate::displays::Displays>,
 ) {
-    let picked = (selected.0.clone(), chosen.0, flare.0);
-    let repicked = seen.picked != picked;
-    seen.picked = picked;
-    let cleared = selected.0.is_empty() && chosen.0.is_none() && flare.0.is_none();
+    let repicked = seen.picked != *selection;
+    if repicked {
+        seen.picked.clone_from(&selection);
+    }
+    let cleared = *selection == Selection::Nothing;
     // A menu is the building's, or the builder's, it was opened on.
-    let switched = std::mem::replace(&mut seen.chosen, chosen.0) != chosen.0;
-    let builder = builder(&sim.0, &selected.0);
+    let chosen = selection.building();
+    let switched = std::mem::replace(&mut seen.chosen, chosen) != chosen;
+    let builder = builder(&sim.0, selection.organizations());
     let rebuilt = std::mem::replace(&mut seen.builder, builder) != builder;
-    let theirs = !crate::selection::commanded(&sim.0, local.0, &selected.0, chosen.0);
+    let theirs = !crate::selection::commanded(&sim.0, local.0, &selection);
     let gone = match *page {
         Page::Orders => false,
         // Requests of allies are open whoever's things are selected, while
@@ -423,13 +422,13 @@ pub fn back_out(
         Page::Allies | Page::Team(_) | Page::Flaring(..) => repicked && !cleared,
         _ if theirs => true,
         Page::Placing(_) | Page::Menu(Menu::Build) => builder.is_none() || rebuilt,
-        Page::Aiming(_) => selected.0.is_empty(),
-        Page::Menu(_) => chosen.0.is_none() || switched,
-        Page::Rally => chosen.0.is_none(),
+        Page::Aiming(_) => selection.organizations().is_empty(),
+        Page::Menu(_) => chosen.is_none() || switched,
+        Page::Rally => chosen.is_none(),
         // An air attack or recon is aimed for a building or the carriers
         // selected.
-        Page::AirAttack | Page::AirRecon => air_bases(&sim.0, &selected.0, chosen.0).is_empty(),
-        Page::Delivering(_) => chosen.0.is_none() || switched,
+        Page::AirAttack | Page::AirRecon => air_bases(&sim.0, &selection).is_empty(),
+        Page::Delivering(_) => chosen.is_none() || switched,
     };
     // Escape closes a display panel that's up, not the page under it.
     let escaped = keys.just_pressed(KeyCode::Escape) && crate::displays::closed(Some(displays));
@@ -462,7 +461,7 @@ pub fn back_out(
 pub struct Seen {
     chosen: Option<usize>,
     builder: Option<usize>,
-    picked: (Vec<usize>, Option<usize>, Option<u32>),
+    picked: Selection,
     left: Option<Page>,
 }
 
@@ -485,33 +484,24 @@ pub fn sound_slots(
 
 /// Fills the grid's slots for the page and the selection, for its keys
 /// and whichever interface draws it.
-#[allow(clippy::too_many_arguments)]
 pub fn fill_slots(
     page: Res<Page>,
-    (selected, chosen): (Res<Selected>, Res<SelectedBuilding>),
+    selection: Res<Selection>,
     sim: Res<Sim>,
     looks: Res<Looks>,
     local: Res<Local>,
     (groups, orders): (Res<ControlGroups>, Res<crate::Orders>),
-    flare: Res<crate::SelectedFlare>,
     mut shown: ResMut<Shown>,
 ) {
     let people = crate::chat::people(&orders, local.0);
-    let building = chosen.0.filter(|_| selected.0.is_empty());
-    let behavior = groups.behavior(&selected.0);
+    let (selected, building) = (selection.organizations(), selection.building());
+    let behavior = groups.behavior(selected);
     // Others' things have no buttons of their own, nor anything for a key
     // to press, but a player with allies has the team commands whatever
     // is selected.
-    let now = match crate::selection::commanded(&sim.0, local.0, &selected.0, building) {
+    let now = match crate::selection::commanded(&sim.0, local.0, &selection) {
         true => contents(
-            *page,
-            &sim.0,
-            &looks,
-            &selected.0,
-            building,
-            local.0,
-            behavior,
-            &people,
+            *page, &sim.0, &looks, selected, building, local.0, behavior, &people,
         ),
         false if allied(&sim.0, local.0) => {
             contents(*page, &sim.0, &looks, &[], None, local.0, None, &people)
@@ -520,7 +510,8 @@ pub fn fill_slots(
     };
     let mut now = now;
     // The player's own flare has Cancel, its only command, as well.
-    let own = (flare.0.and_then(|id| sim.0.flare(id))).is_some_and(|f| Some(f.owner) == local.0);
+    let own = (selection.flare().and_then(|id| sim.0.flare(id)))
+        .is_some_and(|f| Some(f.owner) == local.0);
     if own
         && *page == Page::Orders
         && let Some(slot) = looks.cancel_flare.0.map(|p| p.slot).filter(|&s| s < SLOTS)
@@ -535,7 +526,7 @@ pub fn fill_slots(
     }
     let menu = looks.menu(&sim.0, building);
     let list = building.map_or(&[][..], |b| sim.0.research_list(b));
-    let builds = builds(&sim.0, &selected.0);
+    let builds = builds(&sim.0, selected);
     for slot in 0..SLOTS {
         let entry = now.entries[slot]
             .filter(|e| !matches!(e, Entry::Recruit(i) if *i >= menu.len()))
@@ -586,9 +577,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<Selected>()
-            .init_resource::<SelectedBuilding>()
-            .init_resource::<crate::SelectedFlare>()
+            .init_resource::<Selection>()
             .init_resource::<crate::displays::Displays>()
             .insert_resource(Sim(world))
             .insert_resource(Local(Some(1)))
@@ -599,7 +588,8 @@ mod tests {
     }
 
     fn pick(app: &mut App, building: Option<usize>) {
-        app.world_mut().resource_mut::<SelectedBuilding>().0 = building;
+        *app.world_mut().resource_mut::<Selection>() =
+            building.map_or(Selection::Nothing, Selection::Building);
         app.update();
     }
 
@@ -635,7 +625,7 @@ mod tests {
     fn a_team_page_gives_way_to_a_selected_flare() {
         let team = Page::Team(Target::All);
         let mut app = app(team);
-        app.world_mut().resource_mut::<crate::SelectedFlare>().0 = Some(7);
+        *app.world_mut().resource_mut::<Selection>() = Selection::Flare(7);
         app.update();
         assert_eq!(page(&app), Page::Orders);
     }
