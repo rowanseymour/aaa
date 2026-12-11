@@ -1081,7 +1081,7 @@ impl World {
             }
             Effect::GlobalSetSunColors => {
                 let sun =
-                    name(p.first()).filter(|&sun| self.rules.suns.contains(&Id::from(sun)))?;
+                    name(p.first()).filter(|&sun| self.rules.suns.contains_key(&Id::from(sun)))?;
                 self.triggers.suns.push(SunChange {
                     sun: Id::from(sun),
                     at: self.time,
@@ -2227,7 +2227,9 @@ mod tests {
             vec![trigger(1, true, false, vec![after(1)], vec![set])],
             &[],
         );
-        w.rules.suns.insert(Id::from("sun_night"));
+        w.rules
+            .suns
+            .insert(Id::from("sun_night"), Default::default());
         // One naming no definition fails.
         let dawn = parameter("ma_sun", "mi_sun", Value::String("sun_dawn".into()));
         let unknown = element("global_set_sun_colors", vec![dawn, int(1)]);

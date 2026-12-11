@@ -357,7 +357,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         not_disposable: game.not_disposable(),
         properties: game.properties(),
         suns: (game.sun_presets().into_iter())
-            .filter_map(|s| s.ids)
+            .filter_map(|s| Some((s.ids?, [s.diffuse, s.ambient, s.specular])))
             .collect(),
         ability_definitions: game.ability_definitions(),
         bodies: (game.bodies().into_iter())

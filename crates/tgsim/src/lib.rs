@@ -64,6 +64,7 @@ mod short_route;
 mod stances;
 mod strikes;
 mod summons;
+mod sunlight;
 mod supply;
 mod targets;
 mod terrain;
@@ -124,6 +125,7 @@ use serde::{Deserialize, Serialize};
 pub use short_route::ShortRoutes;
 pub use strikes::{Incoming, Watch};
 pub use summons::Summoned;
+pub use sunlight::Colours;
 pub use supply::{Bombarder, Supplying};
 pub use targets::TypeSlots;
 pub use tgmap::{Outcome, Player, Relation, Team};
@@ -274,6 +276,8 @@ pub struct World {
     pub pools: BTreeMap<u32, Vec<heroes::Pooled>>,
     /// The map's triggers, and where each stands.
     pub triggers: Triggers,
+    /// Where the sun started from, which triggers change.
+    pub(crate) sunlight: sunlight::Sunlight,
     /// Where each side stands in the match, by player id.
     pub fates: BTreeMap<u32, Fate>,
     /// Whether the match is over: every side's outcome is decided, though
@@ -2069,7 +2073,7 @@ digest!(World {
     next_commission, rng, sides, badges,
 } skip {
     // Fixed by the map and the game's data.
-    rules, tile_terrains, scenery, regions,
+    rules, tile_terrains, scenery, regions, sunlight,
     // Follow from the buildings standing and the scenery cleared, or from
     // the terrain alone.
     pathing, clearable, main_land,

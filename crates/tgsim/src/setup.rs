@@ -37,6 +37,7 @@ impl World {
         if let Some(clock) = map.clock {
             world.resume(clock);
         }
+        world.sunlight = crate::sunlight::Sunlight::new(&map.sun, world.time);
         for organization in &map.organizations {
             world.add_organization(organization);
         }
@@ -240,6 +241,7 @@ impl World {
             objectives: BTreeMap::new(),
             pools: BTreeMap::new(),
             triggers: crate::Triggers::default(),
+            sunlight: Default::default(),
             fates,
             over,
             rng,
