@@ -558,7 +558,6 @@ fn parts(
         objectives: Vec::new(),
         given,
         warnings,
-        saved: false,
     };
     Ok((parts, sun))
 }

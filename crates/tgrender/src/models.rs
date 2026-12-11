@@ -537,6 +537,12 @@ impl Animated {
         }
     }
 
+    /// Seconds into its animation.
+    #[cfg(test)]
+    pub(crate) fn time(&self) -> f32 {
+        self.time
+    }
+
     /// Whether it changes its part's material, rather than only moving it.
     pub(crate) fn paints(&self) -> bool {
         self.animation.paints()

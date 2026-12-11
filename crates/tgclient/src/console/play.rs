@@ -210,24 +210,24 @@ pub(crate) fn objects(sim: &tgsim::World, args: &[&str]) -> String {
 }
 
 /// The units standing where they'd have no room were the match saved and
-/// loaded, each with what's in its way.
+/// loaded: off the map or over ground closed to them. Nothing standing on
+/// the map keeps a unit out ([objects#units-load-past-things]).
+///
+/// [objects#units-load-past-things]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/objects.toml
 pub(crate) fn stranded(sim: &tgsim::World) -> String {
     let lines: Vec<String> = (sim.stranded().into_iter())
-        .map(|(u, blocker)| {
+        .filter_map(|(u, blocker)| {
+            let tgsim::Blocker::Ground(t) = blocker else {
+                return None;
+            };
             let unit = &sim.units[u];
             let o = &sim.organizations[unit.organization];
             let [x, y] = unit.position;
-            let what = match blocker {
-                tgsim::Blocker::Ground(t) => format!("ground at tile {} {}", t.x, t.y),
-                tgsim::Blocker::Building(b) => format!("building {}", sim.buildings[b].id),
-                tgsim::Blocker::Scenery(_) => "scenery".into(),
-                tgsim::Blocker::Unit(_) => unreachable!("units are no obstacle to room"),
-            };
             let (template, id) = (unit.template.as_str(), unit.id);
-            format!(
-                "unit {template} {id} of organization {} at {x:.1} {y:.1}: {what}",
-                o.id
-            )
+            Some(format!(
+                "unit {template} {id} of organization {} at {x:.1} {y:.1}: ground at tile {} {}",
+                o.id, t.x, t.y
+            ))
         })
         .collect();
     match lines.is_empty() {

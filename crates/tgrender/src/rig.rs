@@ -974,19 +974,11 @@ impl Playing {
 pub fn play(
     time: Res<Time>,
     real: Res<Time<Real>>,
-    mut rigs: Query<(
-        &mut Playing,
-        Has<crate::portrait::Sitting>,
-        Option<&crate::screen::OnScreen>,
-    )>,
+    mut rigs: Query<(&mut Playing, Option<&crate::screen::OnScreen>)>,
     mut transforms: Query<&mut Transform>,
 ) {
-    for (mut p, sitting, on) in &mut rigs {
-        // A portrait's sitter carries on while the game is paused.
-        let dt = match sitting {
-            true => real.delta_secs(),
-            false => p.pace.dt(&time, &real),
-        };
+    for (mut p, on) in &mut rigs {
+        let dt = p.pace.dt(&time, &real);
         if dt == 0.0 && p.posed {
             continue;
         }

@@ -349,7 +349,7 @@ pub(crate) const VERBS: &[Verb] = &[
     verb(
         "stranded",
         "",
-        "lists the units standing where they'd have no room if the match were saved and loaded: on ground they can't cross, or in a building or scenery",
+        "lists the units standing where they'd have no room if the match were saved and loaded: off the map or on ground they can't cross",
         |world, args, _| no_args(args).map(|_| stranded(&world.resource::<Sim>().0)),
     )
     .dev()

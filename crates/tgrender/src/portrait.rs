@@ -11,7 +11,7 @@ use tgdata::{AnimationKind, Id};
 
 use crate::Playing;
 use crate::light::light_unit;
-use crate::models::{ModelAssets, Models, Paint, Plays, idle, root};
+use crate::models::{ModelAssets, ModelClock, Models, Paint, Plays, idle, root};
 use crate::particles::Frames;
 use crate::shot;
 use crate::space::{bevy_transform, column, world};
@@ -209,10 +209,23 @@ impl Stage {
     }
 }
 
-/// A sitter's root: everything under it is drawn in its stage's layer,
-/// and it plays on while the game is paused.
+/// A sitter's root: everything under it is drawn in its stage's layer.
 #[derive(Component)]
 pub struct Sitting(usize);
+
+/// A sitter's root, named `name`, drawn in `layer`; it plays on the wall
+/// clock, so carries on while the game is paused
+/// ([object display](../../../docs/spec/object-display.toml#real-time-update)).
+fn sitter(name: impl Into<String>, layer: usize) -> impl Bundle {
+    (
+        root(name, Transform::from_translation(AT)),
+        Sitting(layer),
+        ModelClock {
+            real: true,
+            ..default()
+        },
+    )
+}
 
 /// Breaks a face's idling up with its fidgets.
 #[derive(Component)]
@@ -332,12 +345,7 @@ impl Models {
             once: |a| a.kind != AnimationKind::Idle,
         };
         let model = self.model(assets, &path, view, plays)?;
-        let root = commands
-            .spawn((
-                root(path, Transform::from_translation(AT)),
-                Sitting(stage.layer),
-            ))
-            .id();
+        let root = commands.spawn(sitter(path, stage.layer)).id();
         // Lit by the sun as on the map.
         self.spawn_meshes(commands, assets, root, model, Paint::default(), 0.0);
         let of_kind = |kind: AnimationKind| -> Vec<String> {
@@ -383,9 +391,7 @@ impl Models {
         let path = view.models.first()?.clone();
         let extent = self.measures(&path)?.extent?;
         let model = self.model(assets, &path, &view, Plays::unit(&view, None))?;
-        let root = commands
-            .spawn((root(path, Transform::from_translation(AT)), Sitting(layer)))
-            .id();
+        let root = commands.spawn(sitter(path, layer)).id();
         let colour = self.colour_of(owner);
         self.spawn_meshes(commands, assets, root, model, staged(Some(colour)), 0.0);
         let reach = view.ground_reach.unwrap_or(extent.foot);
@@ -524,6 +530,44 @@ pub fn fidget(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::glow::GlowMaterial;
+    use crate::lit::LitMaterial;
+    use crate::models::{Animated, Animation, PartMaterial, animate, pace};
+    use crate::solid::SolidMaterial;
+    use crate::team::TeamMaterial;
+    use bevy::ecs::system::RunSystemOnce;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    #[test]
+    fn a_sitters_parts_play_on_while_the_game_is_paused() {
+        let mut world = World::new();
+        // The game's clock stands still while the wall clock moves on.
+        world.init_resource::<Time>();
+        let mut real = Time::<Real>::default();
+        real.update_with_duration(Duration::ZERO);
+        real.update_with_duration(Duration::from_millis(250));
+        world.insert_resource(real);
+        world.init_resource::<Assets<StandardMaterial>>();
+        world.init_resource::<Assets<LitMaterial>>();
+        world.init_resource::<Assets<GlowMaterial>>();
+        world.init_resource::<Assets<TeamMaterial>>();
+        world.init_resource::<Assets<SolidMaterial>>();
+        let root = world.spawn(sitter("face.nif", 1)).id();
+        let animation = Arc::new(Animation::moved(Vec::new(), None));
+        let material = PartMaterial::Lit(Handle::default());
+        let part = world
+            .spawn((
+                Animated::new(animation, 0.0, material),
+                Transform::default(),
+                ChildOf(root),
+            ))
+            .id();
+        world.run_system_once(pace).expect("runs");
+        world.run_system_once(animate).expect("runs");
+        let played = world.get::<Animated>(part).expect("animated").time();
+        assert!((played - 0.25).abs() < 1e-6, "played {played}");
+    }
 
     #[test]
     fn a_models_camera_looks_along_its_x_with_its_y_up() {
