@@ -118,6 +118,7 @@ impl Plugin for MapRenderPlugin {
             .insert_resource(self.edge)
             .insert_resource(MeshPicking(self.pickable))
             .init_resource::<particles::Draws>()
+            .init_resource::<particles::TextureArray>()
             .add_message::<portrait::Greeted>()
             .add_systems(
                 PostUpdate,
@@ -180,6 +181,7 @@ pub struct MapAssets<'w> {
     water_materials: ResMut<'w, Assets<WaterMaterial>>,
     images: ResMut<'w, Assets<Image>>,
     skins: ResMut<'w, Assets<SkinnedMeshInverseBindposes>>,
+    particles: ResMut<'w, particles::TextureArray>,
     formats: Res<'w, CompressedImageFormatSupport>,
     edge: Res<'w, Edge>,
     picking: Res<'w, MeshPicking>,
@@ -193,6 +195,7 @@ impl MapAssets<'_> {
             materials: self.materials.parts(),
             images: &mut self.images,
             skins: &mut self.skins,
+            particles: &mut self.particles,
         }
     }
 }

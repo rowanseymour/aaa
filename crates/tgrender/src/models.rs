@@ -1662,6 +1662,7 @@ pub struct ModelAssets<'a> {
     pub materials: PartMaterials<'a>,
     pub images: &'a mut Assets<Image>,
     pub skins: &'a mut Assets<SkinnedMeshInverseBindposes>,
+    pub particles: &'a mut particles::TextureArray,
 }
 
 /// The moving animation that best suits `speed`: the one whose stride
