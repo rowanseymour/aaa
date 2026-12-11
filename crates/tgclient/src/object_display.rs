@@ -2754,7 +2754,12 @@ fn in_primary(sim: &World, looks: &Looks, r: usize) -> Option<usize> {
     let primary = looks.primaries.get(&organization.template);
     let place = primary_member(looks, organization);
     let template = |u: usize| &sim.units[u].template;
-    primary_unit(&organization.units, place, primary.and_then(Option::as_ref), template)
+    primary_unit(
+        &organization.units,
+        place,
+        primary.and_then(Option::as_ref),
+        template,
+    )
 }
 
 /// Which of `units` holds the primary position: the one at `place`, where
@@ -3488,9 +3493,15 @@ mod tests {
         let commander = Id::from("commander");
         assert_eq!(primary_unit(&units, Some(2), None, template), Some(7));
         // Not named `..._co`, yet the primary slot's template.
-        assert_eq!(primary_unit(&units, None, Some(&commander), template), Some(7));
+        assert_eq!(
+            primary_unit(&units, None, Some(&commander), template),
+            Some(7)
+        );
         // Missing, so no one else stands in for him.
-        assert_eq!(primary_unit(&units[..2], None, Some(&commander), template), None);
+        assert_eq!(
+            primary_unit(&units[..2], None, Some(&commander), template),
+            None
+        );
         assert_eq!(primary_unit(&units, None, None, template), None);
     }
 
