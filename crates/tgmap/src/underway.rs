@@ -90,6 +90,7 @@ impl Underway {
         let states = mind.base()?.states.as_deref().unwrap_or_default();
         let has = |name: &str| states.iter().any(|s| s == name);
         let underway = match mind {
+            Mind::Aircraft(_) => return None,
             Mind::Organization(m) => {
                 let rest = m.rest.as_ref()?;
                 let spirit = if has("cai_rout") {

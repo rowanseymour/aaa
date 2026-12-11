@@ -153,6 +153,11 @@ pub struct Map {
     /// For a saved game, the shells, bombs and grenades it had in flight,
     /// which aren't among its things.
     pub flying: Vec<Flying>,
+    /// For a saved game, the planes it had out: their flight, mind and
+    /// what they carry. Each is among its things too, as a unit.
+    pub aloft: Vec<Aloft>,
+    /// For a saved game, its sorties under way.
+    pub sorties: Vec<tgck::map::Sortie>,
     /// Past every id the map has given out, including those of things it
     /// left out, since triggers name things by id.
     first_free: u32,
@@ -171,6 +176,40 @@ pub struct Flying {
     /// Where it was.
     pub at: [f32; 3],
     pub projectile: tgck::map::Projectile,
+}
+
+/// A plane a saved game had out ([saved-games#load-plane-carries-on]).
+///
+/// [saved-games#load-plane-carries-on]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+#[derive(Debug, Clone, PartialEq)]
+pub struct Aloft {
+    pub id: u32,
+    pub template: Id,
+    pub kingdom: u32,
+    /// Where it was, its height included, and the way it was heading.
+    pub at: [f32; 3],
+    pub facing: [f32; 2],
+    pub aircraft: tgck::map::Aircraft,
+    pub mind: tgck::map::AircraftMind,
+    pub transport: Option<tgck::map::Transport>,
+}
+
+impl Aloft {
+    /// What `thing` has out, if it's a plane with a mind.
+    fn of(thing: &Thing) -> Option<Aloft> {
+        let actor = thing.actor()?;
+        let [x, y, _] = thing.head.facing;
+        Some(Aloft {
+            id: thing.head.id,
+            template: Id::from(thing.head.template.as_str()),
+            kingdom: actor.kingdom,
+            at: thing.head.position,
+            facing: [x, y],
+            aircraft: actor.aircraft()?.clone(),
+            mind: actor.aircraft_mind()?.clone(),
+            transport: actor.transport().cloned(),
+        })
+    }
 }
 
 impl Flying {
@@ -391,6 +430,11 @@ impl Map {
         let mut things = map.things().map_err(err)?;
         let flying: Vec<Flying> = things.iter().filter_map(Flying::of).collect();
         things.retain(|t| !flying.iter().any(|f| f.id == t.head.id));
+        let aloft: Vec<Aloft> = (things.iter())
+            .flat_map(|t| std::iter::once(t).chain(t.members()))
+            .filter_map(Aloft::of)
+            .collect();
+        let sorties = map.sorties().map_err(err)?;
         let parts = Parts {
             title: title(&mut map, &header, name),
             heights: map.height_map().map_err(err)?,
@@ -440,6 +484,8 @@ impl Map {
         made.generals = generals;
         if saved {
             made.flying = flying;
+            made.aloft = aloft;
+            made.sorties = sorties;
             made.explored = explored;
             made.remembered = saved_remembered(&made.things, &slots);
             made.explored_things = saved_explored_things(&made.things, &slots);
@@ -669,6 +715,8 @@ impl Map {
             remembered: HashMap::new(),
             explored_things: HashMap::new(),
             flying: Vec::new(),
+            aloft: Vec::new(),
+            sorties: Vec::new(),
             generals: HashMap::new(),
             orders: HashMap::new(),
             underway: HashMap::new(),

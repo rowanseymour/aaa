@@ -304,10 +304,47 @@ types:
       - id: num_groups
         type: u4
       - id: groups
-        size-eos: true
+        type: sortie
+        repeat: expr
+        repeat-expr: num_groups
+  sortie:
+    seq:
+      - id: id
+        type: u4
+        doc: What plane minds and buildings name it by.
+      - id: version
+        type: u4
+        valid:
+          max: 2
+      - id: planes
+        type: u4s
+        doc: Thing ids of its planes.
+      - id: middle
+        type: vec3
+        doc: The middle of its group's formation places, unused once it's out.
+      - id: old
+        type: u4
+        if: version == 0
+        doc: Ignored by the game.
+      - id: jobs
+        type: u4
         doc: |
-          Undecoded: each is a u4 id, then the group. No shipped map has
-          any.
+          What it was sent to do, a bit each: 0x10 attack, 0x20 defend,
+          0x40 recon, 0x80 escort, 0x100 delivery by runway.
+      - id: home
+        type: u4
+        doc: The thing id of its home building.
+      - id: escort
+        type: u4
+        doc: The id of the escort sent with it; 0 for none.
+      - id: target
+        type: u4
+        if: version >= 2
+        doc: A sally's target's thing id.
+      - id: target_kind
+        type: s4
+        if: version >= 2
+        doc: What sort of thing that is, 0 to 7; -1 for none.
   map_strings:
     doc: |
       MAPSTRINGS, the map's string table: text in `.tgi` syntax mapping the
@@ -2807,10 +2844,7 @@ types:
       - id: sorties
         type: u4s
         if: version >= 3
-        doc: |
-          A count of the sorties under way (air attacks, recon flights,
-          sallies), each saved as a record of its own; read here as u4s
-          since no map has any.
+        doc: The ids of its sorties under way, as in DENIZEN_GROUPS.
   denizen_item:
     seq:
       - id: outside
@@ -3319,15 +3353,15 @@ types:
       - id: sortie
         type: u4
         if: version >= 1
-        doc: Its own sortie's id, as in DENIZEN_GROUPS.
+        doc: Its own sortie's id, as in DENIZEN_GROUPS; always 0.
       - id: flies_with
         type: u4
         if: version >= 1
-        doc: The sortie it flies with.
+        doc: The sortie it flies with; always 0.
       - id: escorting
         type: u4
         if: version >= 1
-        doc: The sortie it escorts.
+        doc: The sortie it escorts; always 0.
       - id: old2
         type: u1
         repeat: expr
@@ -3404,7 +3438,7 @@ types:
     doc: |
       The mind of a template that flies and isn't an organization: its
       sortie, then the state of each of its flight activities, kept whether
-      current or not. Fields described only by type have no known meaning.
+      current or not. Its base's `target` is its home.
     seq:
       - id: version
         type: u4
@@ -3455,9 +3489,9 @@ types:
       - id: base_version
         type: u4
         valid: 0
-      - id: step
+      - id: activity
         type: u4
-        doc: How far through the activity it is.
+        doc: 0 not in use, 1 just started, 2 running.
       - id: version
         type: u4
         valid:
@@ -3477,12 +3511,15 @@ types:
             8: plain_activity(0)
             9: plain_activity(45)
         doc: |
-          Recon holds whether it has arrived (u1) and the spot it's scouting
-          (vec2); escort the escorted sortie's id (u4) then a u4; delivery
-          whether it has started dropping (u1), a vec2 that's overwritten,
-          where the load is going (vec2), how far short of it the drop starts
-          (f4), and where its run starts, its direction and where it lets the
-          next unit go (vec2 each).
+          Guard holds the airfield it defends and the intruder it's fighting
+          (thing ids); recon whether it has arrived (u1) and the spot it's
+          scouting (vec2); escort the escorted sortie's id and the enemy it's
+          fighting (thing id); take-off whether it has flown all its legs
+          (u1) and its home (thing id); landing its home; delivery whether
+          it has started dropping (u1), a vec2 that's overwritten, where the
+          load is going (vec2), how far short of it the drop starts (f4), and
+          where its run starts, its direction and where it lets the next
+          unit go (vec2 each).
   plain_activity:
     params:
       - id: len_data
@@ -3495,27 +3532,30 @@ types:
       - id: version
         type: u4
     seq:
-      - id: unknown
-        type: u1
-      - id: unknown2
+      - id: start
+        type: flag
+        doc: Whether it has a leg to start.
+      - id: thing
         type: u4
+        doc: The thing it's flying to; 0 for a place.
       - id: point
         type: f4
         repeat: expr
         repeat-expr: 3
         doc: Where it's flying to.
-      - id: unknown3
+      - id: way
         type: f4
         repeat: expr
         repeat-expr: 3
-        doc: A transport on a drop keeps its heading here.
-      - id: unknown4
-        type: u1
+        doc: The way it's to arrive pointed.
+      - id: asks_way
+        type: flag
       - id: speed
         type: f4
         doc: As a share of top speed.
-      - id: unknown5
-        type: u1
+      - id: with_sortie
+        type: flag
+        doc: Whether it flies with its sortie; always 0.
       - id: old
         size: 5
         if: version == 1
@@ -3533,17 +3573,20 @@ types:
       - id: range
         type: f4
         if: version >= 1
-      - id: unknown
+      - id: unit
         type: u4
         if: version >= 2
-      - id: unknown2
-        type: u1
+        doc: The unit of a regiment it's going for.
+      - id: at_thing
+        type: flag
         if: version >= 2
-      - id: unknown3
+        doc: Whether its target is a thing rather than a place.
+      - id: aim
         type: f4
         repeat: expr
         repeat-expr: 3
         if: version >= 2
+        doc: The point it's aiming at.
       - id: old
         type: u1
         if: version == 2
@@ -3551,26 +3594,33 @@ types:
       - id: run_part
         type: u4
         if: version >= 3
-        doc: The part of its attack run it's in.
+        doc: |
+          The part of its pass it's in: 0 the approach, 1 the run in, 2 and
+          3 the climb out, 4 the turn away.
       - id: turn
         type: u4
         if: version >= 4
-        doc: Which way it turns to come round.
+        doc: Which way the next turn away goes.
   join_activity:
     params:
       - id: version
         type: u4
     seq:
-      - id: unknown
+      - id: home
         type: u4
-      - id: unknown2
+        doc: The home it's heading for.
+      - id: approach
         type: f4
         repeat: expr
         repeat-expr: 6
         if: version >= 1
-      - id: unknown3
-        type: u1
+        doc: |
+          Where that home stood when the approach point was last worked
+          out, then the approach point.
+      - id: near
+        type: flag
         if: version >= 1
+        doc: Whether it's near enough to re-aim at any move.
   mind:
     params:
       - id: template_components

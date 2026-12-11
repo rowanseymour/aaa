@@ -178,6 +178,30 @@ pub struct Delivery {
     pub name: String,
 }
 
+/// What a save keeps of a delivery under way.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedRun {
+    /// Where it came in, the way its run goes, and where it lets the
+    /// next go.
+    pub entry: [f32; 2],
+    pub line: [f32; 2],
+    pub release: [f32; 2],
+    /// The speed it's flying at, and its top speed.
+    pub speed: f32,
+    pub top: f32,
+    /// How far above the ground under its target it flies.
+    pub height: f32,
+    /// The template of what it brings, if it hasn't lost it.
+    pub cargo: Option<Id>,
+    /// How many it has let go, and the thing id of the last.
+    pub released: usize,
+    pub last: Option<u32>,
+    /// How many it brings in all.
+    pub members: usize,
+    /// Whether it has more to let go, rather than heading back out.
+    pub dropping: bool,
+}
+
 /// An aircraft shot down, falling out of its flight.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Plunge {
@@ -597,6 +621,182 @@ impl World {
             self.deliveries[d].plane = Some(u);
         }
         Some(d)
+    }
+
+    /// Sets the deliveries a saved game had under way flying again from
+    /// where their planes were ([saved-games#load-plane-carries-on]):
+    /// each plane, a unit already, goes on along its run, dropping its
+    /// load from its saved release point, then heads back to where it
+    /// came in. A plane whose load nothing flies, or that came from a
+    /// building rather than the map's edge, is left where it stood.
+    ///
+    /// [saved-games#load-plane-carries-on]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    pub(crate) fn resume_deliveries(&mut self, aloft: &[tgmap::Aloft]) {
+        for plane in aloft {
+            let Some(transport) = plane.transport.as_ref().filter(|t| t.assigned) else {
+                continue;
+            };
+            let Some(Some(entry)) = transport.summon else {
+                log::warn!(
+                    "plane {}: a delivery from a building isn't resumed",
+                    plane.id
+                );
+                continue;
+            };
+            let states = plane.mind.states.as_ref();
+            let Some(run) = states.and_then(|s| s.delivery.as_ref()) else {
+                continue;
+            };
+            let cargo = Id::from(transport.template.as_str());
+            let Some(airlift) = self.rules.airlifts.get(&cargo).cloned() else {
+                log::warn!("plane {}: nothing flies {cargo}", plane.id);
+                continue;
+            };
+            let Some(u) = self.units.iter().position(|u| u.id == plane.id) else {
+                continue;
+            };
+            let target = transport.destination;
+            let line = crate::normalised(run.state.line)
+                .or_else(|| heading(entry, target))
+                .unwrap_or(crate::summons::FACING);
+            let at = [plane.at[0], plane.at[1]];
+            let along = |p: [f32; 2]| (p[0] - entry[0]) * line[0] + (p[1] - entry[1]) * line[1];
+            let (owner, top) = (plane.kingdom, self.plane_speed(plane.kingdom, &airlift));
+            let share = plane.aircraft.flight.as_ref().map_or(1.0, |f| f.speed);
+            let pace = (share * top).max(CREEP);
+            let last = transport.last_delivered.filter(|_| transport.started);
+            let Some((load, released)) = self.resumed_load(last, &cargo, owner) else {
+                log::warn!("plane {}: what it drops isn't here", plane.id);
+                continue;
+            };
+            let flown = along(at);
+            let mark = along(run.state.release);
+            let level = self.pathing.height(target);
+            let id = self.take_ids(1);
+            let hq = transport.hq.filter(|&hq| hq != 0);
+            self.deliveries.push(Delivery {
+                id,
+                template: plane.template.clone(),
+                owner,
+                position: at,
+                previous: at,
+                facing: line,
+                height: plane.at[2] - level,
+                level,
+                attitude: Attitude::level(plane.at[2], line),
+                target,
+                hq,
+                load,
+                left: None,
+                entry,
+                line,
+                flown,
+                mark,
+                ramp: Ramp::new(pace, pace, (mark - flown).max(0.0), 0.0),
+                home: None,
+                released,
+                held: None,
+                plane: Some(u),
+                plunge: None,
+                down: None,
+                airlift,
+                name: transport.delivered_name.clone().unwrap_or_default(),
+            });
+            self.units[u].aloft = true;
+        }
+    }
+
+    /// What a save keeps of the delivery at `d`, under way: its plane
+    /// goes on from it after loading ([saved-games#save-plane]).
+    ///
+    /// [saved-games#save-plane]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    pub fn saved_run(&self, d: usize) -> SavedRun {
+        let delivery = &self.deliveries[d];
+        let (cargo, last) = match &delivery.load {
+            Load::Cargo(cargo) => (Some(cargo.template().clone()), None),
+            &Load::Organization(r) => {
+                let organization = &self.organizations[r];
+                let last = (delivery.released.checked_sub(1))
+                    .and_then(|i| organization.units.get(i))
+                    .map(|&u| self.units[u].id);
+                (Some(organization.template.clone()), last)
+            }
+            &Load::Building(b, _) => {
+                let building = &self.buildings[b];
+                (Some(building.template.clone()), Some(building.id))
+            }
+            Load::Lost => (None, None),
+        };
+        let members = match &delivery.load {
+            Load::Cargo(cargo) => cargo.members(),
+            &Load::Organization(r) => self.organizations[r].units.len(),
+            Load::Building(..) => 1,
+            Load::Lost => 0,
+        };
+        SavedRun {
+            dropping: delivery.released < members,
+            members,
+            entry: delivery.entry,
+            line: delivery.line,
+            release: ahead(delivery.entry, delivery.line, delivery.mark),
+            speed: delivery.ramp.speed(),
+            top: self.plane_speed(delivery.owner, &delivery.airlift),
+            height: delivery.height,
+            cargo,
+            released: delivery.released,
+            last,
+        }
+    }
+
+    /// What a saved delivery's plane still carries, and how many of its
+    /// members it has let go: all of `cargo` if it's yet to start, or,
+    /// given the id of the `last` it let go, the organization it's
+    /// dropping, its members still aboard made again.
+    fn resumed_load(&mut self, last: Option<u32>, cargo: &Id, owner: u32) -> Option<(Load, usize)> {
+        let organization = self.rules.raisable.get(cargo).cloned();
+        let Some(last) = last else {
+            let load = match organization {
+                Some(mut organization) => {
+                    organization.owner = owner;
+                    Cargo::Organization(Box::new(organization))
+                }
+                None => {
+                    let made = self.rules.drops.get(cargo);
+                    let mut building = made
+                        .or_else(|| self.rules.made_buildings.get(cargo))?
+                        .clone();
+                    building.id = self.take_ids(1);
+                    Cargo::Building(Box::new(building))
+                }
+            };
+            return Some((Load::Cargo(load), 0));
+        };
+        let Some(u) = self.units.iter().position(|u| u.id == last) else {
+            // A building let go is all it brought.
+            let b = self.buildings.iter().position(|b| b.id == last)?;
+            return Some((Load::Building(b, None), 1));
+        };
+        let r = self.units[u].organization;
+        // Those still aboard are its places yet to fill, after those let go:
+        // waiting in it as a save of this project's keeps them, else made
+        // again from its template.
+        let units = &self.organizations[r].units;
+        let released = (units.iter())
+            .take_while(|&&u| !self.units[u].awaited)
+            .count();
+        let had = units.len();
+        let aboard = organization.map(|o| o.members).unwrap_or_default();
+        for mut member in aboard.into_iter().skip(had) {
+            member.id = self.take_ids(1);
+            let mut unit = self.new_unit(&member, r);
+            unit.awaited = true;
+            self.organizations[r].units.push(self.units.len());
+            self.units.push(unit);
+        }
+        // With its aircraft, so out of supply, as one let go in play is.
+        let organization = &mut self.organizations[r];
+        (organization.arriving, organization.in_supply) = (true, false);
+        Some((Load::Organization(r), released))
     }
 
     /// Whether the organization at `r` is an aircraft a delivery flies,
@@ -1619,6 +1819,132 @@ mod tests {
         assert!(!w.with_transport(r));
         run(&mut w, 1.0);
         assert!(w.organizations[r].in_supply);
+    }
+
+    /// What a save keeps of the delivery at `d`'s plane, as this
+    /// project's saves write it.
+    fn saved_plane(w: &World, d: usize) -> tgmap::Aloft {
+        use tgck::map::{
+            Aircraft, AircraftMind, Block, DropRun, Flight, FlightPath, FlightStates, MindBase,
+            Transport, Updatable,
+        };
+        let run = w.saved_run(d);
+        let delivery = &w.deliveries[d];
+        let u = delivery.plane.unwrap();
+        let [x, y] = w.units[u].position;
+        let idle = Updatable { version: 1, id: -1 };
+        tgmap::Aloft {
+            id: w.units[u].id,
+            template: w.units[u].template.clone(),
+            kingdom: delivery.owner,
+            at: [x, y, delivery.level + delivery.height],
+            facing: delivery.facing,
+            aircraft: Aircraft {
+                version: 3,
+                flight: Some(Flight {
+                    low: false,
+                    speed: run.speed / run.top,
+                    height: 1.0,
+                    unused: [0.0; 3],
+                    path: FlightPath::empty(),
+                    circling: false,
+                    old: None,
+                    sorties: [0; 3],
+                    old2: None,
+                }),
+                updatable: idle,
+            },
+            mind: AircraftMind {
+                version: 3,
+                base: MindBase {
+                    updatable: idle,
+                    version: 3,
+                    denizen_jobs: 0,
+                    target: 0,
+                    commands: Vec::new(),
+                    attack_target: Some(0),
+                    states: Some(vec!["aai_transport".into()]),
+                    command: Some(None),
+                },
+                states: Some(FlightStates {
+                    sortie: 0,
+                    fly: Block::unused(2),
+                    guard: Block::unused(0),
+                    recon: Block::unused(0),
+                    escort: Block::unused(0),
+                    attack: Block::unused(0),
+                    home: Block::unused(0),
+                    take_off: Block::unused(0),
+                    landing: Block::unused(0),
+                    waiting: Block::unused(0),
+                    delivery: Some(Block {
+                        activity: 2,
+                        version: 0,
+                        state: DropRun {
+                            started: run.released > 0,
+                            to: delivery.target,
+                            run_start: run.release,
+                            line: run.line,
+                            release: run.release,
+                            ..DropRun::default()
+                        },
+                    }),
+                }),
+            },
+            transport: Some(Transport {
+                version: 6,
+                template: run.cargo.unwrap().to_string(),
+                layout: None,
+                destination: delivery.target,
+                started: run.released > 0,
+                assigned: true,
+                to_deliver: 3,
+                delivered: run.released as u32,
+                old: None,
+                last_delivered: Some(run.last.unwrap_or(0)),
+                next_slot: run.released as u32,
+                cargo_cost: Vec::new(),
+                cargo_upkeep: Vec::new(),
+                summon: Some(Some(run.entry)),
+                delivered_name: Some(String::new()),
+                hq: Some(0),
+            }),
+        }
+    }
+
+    /// Flies a company in to (60, 60) on [`airfield_with_plane`] until
+    /// `released` of its 3 are let go, then has the delivery saved, put
+    /// away and resumed from what was saved, as loading does; with
+    /// `kept` false, the places of those still aboard are left out, as
+    /// in AA's saves.
+    fn resumed(released: usize, kept: bool) -> World {
+        let mut w = airfield_with_plane();
+        assert!(w.fly_in_named(1, &Id::from("company"), [5.0, 5.0], [60.0, 60.0], ""));
+        run_until(&mut w, 60.0, |w| w.deliveries[0].released >= released);
+        let saved = saved_plane(&w, 0);
+        if let (false, Some(r)) = (kept, w.deliveries[0].organization()) {
+            w.organizations[r].units.truncate(released);
+        }
+        w.deliveries.clear();
+        w.resume_deliveries(&[saved]);
+        w
+    }
+
+    #[test]
+    fn a_saved_delivery_flies_on_and_drops_all_it_brings_once() {
+        for (released, kept) in [(0, true), (1, true), (2, true), (1, false)] {
+            let mut w = resumed(released, kept);
+            assert_eq!(w.deliveries.len(), 1, "{released} {kept}");
+            assert_eq!(w.deliveries[0].released, released);
+            run_until(&mut w, 60.0, |w| w.deliveries[0].left.is_some());
+            let companies: Vec<_> = (0..w.organizations.len())
+                .filter(|&r| w.organizations[r].template.as_str() == "company")
+                .collect();
+            assert_eq!(companies.len(), 1, "{released} {kept}");
+            let units = &w.organizations[companies[0]].units;
+            assert_eq!(units.len(), 3, "{released} {kept}");
+            assert!(units.iter().all(|&u| !w.units[u].awaited));
+        }
     }
 
     fn deliver(to: [f32; 2]) -> Command {

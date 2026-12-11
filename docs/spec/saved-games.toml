@@ -99,28 +99,31 @@ text = '''A shell, bomb or grenade in flight (component bit 1): its `updatable`;
 [[topic.rule]]
 id = "layout-aircraft"
 tags = ["code", "game"]
-text = '''A plane (component bit 23): version (up to 3), then from version 1: a u1, whether it's flying low (taking off, landing or dropping); its speed and height as shares of its template's top speed and `operational_height` (f4 each); a vec3 nothing sets; its flight path; a u1, whether it's circling; below version 2 an ignored u4; its own sortie, the sortie it flies with and the sortie it's escorting (sortie ids, below); below version 3 two ignored u1s. Its `updatable` comes last, at any version. The flight path: version (up to 1), then from 1 its pieces (count, then each piece), how far along the current piece it is (f4, 0 to 1), the height it flies the path at, a target speed, the path's whole length and its speed along it (f4 each). A piece, a cubic curve: version (up to 2), then from 1 its four points (start, two controls, end; vec3 each), its length (f4), from version 2 its length over the ground (f4, worked out again when missing), the direction at its end (vec3), and the speeds at its end and start (f4 each).'''
+text = '''
+A plane (component bit 23): version (up to 3), then from version 1: a u1, whether it's flying low (taking off, landing, or on a run in, [airfields](airfields.toml#drawn-size)); its speed and height as shares of its template's top speed and `operational_height` (f4 each); a vec3 nothing sets; its flight path; a u1, whether it's circling ([airfields](airfields.toml#circling)); below version 2 an ignored u4; three sortie ids (its own, the one it flies with, the one it's escorting), which AA always writes as 0 (below); below version 3 two ignored u1s. Its `updatable` comes last, at any version. The flight path: version (up to 1), then from 1 its pieces (count, then each piece), how far along the current piece it is (f4, 0 to 1), the height it flies the path at, a target speed, the path's whole length and its speed along it (f4 each). A piece, a cubic curve: version (up to 2), then from 1 its four points (start, two controls, end; vec3 each), its length (f4), from version 2 its length over the ground (f4, worked out again when missing), the direction at its end (vec3), and the speeds at its end and start (f4 each).
+
+The three sortie ids are for flying in formation with a sortie, which AA never does: a plane is only ever given a sortie to fly with by its mind's sortie id, and nothing in AA sets that. So the `[FormationPositions]` of an airfield's `[DenizenGroup]` don't place planes in flight.
+'''
 
 [[topic.rule]]
 id = "layout-aircraft-mind"
-tags = ["code", "game", "guess"]
+tags = ["code", "game"]
 text = '''
-A plane's mind, taking the place of the element mind for a template that flies and isn't an organization: version (up to 3); `mind_base`; from version 1 its sortie's id and then the state of each of its flight activities, kept whether current or not, in this order: move, guard, recon, escort, attack, join (joining its sortie or flying home), take-off, landing, waiting its turn to take off, and from version 3 delivery. Each starts with a version (0) and a u4 for how far through the activity it is, then its own version and fields:
-- move (up to 2): u1, u4, the point it's flying to (vec3), vec3, u1, the speed to fly at as a share of top speed (f4), u1, and at version 1 five ignored bytes;
-- guard (0): two u4s;
+A plane's mind, taking the place of the element mind for a template that flies and isn't an organization: version (up to 3); `mind_base`, whose `target` is the plane's home (the airfield or carrier it belongs to); from version 1 its sortie's id (always 0 in AA, [layout-aircraft](#layout-aircraft)) and then one block for each of its flight states, kept whether in use or not, in this order (with the name each has in the `mind_base` list): move (`aai_move`), guard (`aai_guard`), recon (`aai_recon`), escort (`aai_escort`), attack (`aai_attack`), home (`aai_join`, flying home), take-off (`aai_takeoff`), landing (`aai_landing`), waiting for the runway (`aai_queued`), and from version 3 delivery (`aai_transport`). Each block starts with a version (0) and the state's activity (u4: 0 not in use, 1 just started, 2 running, as for any mind, [saved state](saved-state.toml#orders-and-minds)), then its own version and fields:
+- move (up to 2), a leg to fly: u1 whether it has a leg to start; the thing it's flying to (thing id, 0 for a place); the point it's flying to (vec3); the way it's to arrive pointed (vec3) and a u1 whether it asks one; the speed to fly at as a share of top speed (f4); a u1 whether it flies with its sortie (always 0 in AA); at version 1 five ignored bytes;
+- guard (0), defending its home: the airfield it defends and the intruder it's fighting (thing ids);
 - recon (0): u1 whether it has arrived, the spot it's scouting (vec2);
-- escort (0): the escorted sortie's id, a u4;
-- attack (up to 4): its target's thing id; from 1 a u1 whether it has arrived and its range (f4); from 2 a u4, a u1 and a vec3; at 2 only a u1, from 3 a u4, the part of its attack run it's in; from 4 a u4, which way it turns to come round;
-- join (up to 1): a u4; from 1 two vec3s and a u1;
-- take-off (0): a u1 and a u4; landing (0): a u4; waiting (0): nothing more;
+- escort (0): the escorted sortie's id, and the enemy it's fighting (thing id);
+- attack (up to 4): its target's thing id; from 1 a u1 whether it has reached the end of its leg and its weapon range (f4); from 2 the unit of a regiment it's going for (thing id), a u1 whether its target is a thing rather than a place, and the point it's aiming at (vec3); at 2 only an ignored u1; from 3 the part of its pass it's in (u4: 0 the approach, 1 the run in, 2 and 3 the climb out, 4 the turn away; [airfields](airfields.toml#attack-passes)); from 4 which way the next turn away goes (u4);
+- home (up to 1): the home it's heading for (thing id); from 1 where that home stood when the approach point was last worked out and the approach point (vec3 each), and a u1 whether it's near enough to re-aim at any move ([airfields](airfields.toml#approach-follows-home));
+- take-off (0): u1 whether it has flown all its legs, and its home (thing id); landing (0): its home (thing id); waiting (0): nothing more;
 - delivery (0): u1 whether it has started dropping; a vec2 that's overwritten; where the load is going (vec2); how far short of it the drop starts (f4); where its run starts, its direction and where it lets the next unit go (vec2 each).
-Fields described only by type have no known meaning.
 '''
 
 [[topic.rule]]
 id = "layout-sorties"
-tags = ["code"]
-text = '''DENIZEN_GROUPS holds the sorties under way: planes sent out together from a building to attack, defend, scout, escort or deliver. A count, then each: its id (u4), which planes, plane minds and buildings name it by (a building's `sorties` are these ids), and the sortie: version (up to 2); its planes (count, then thing ids); the middle of their formation places (vec3); at version 0 an ignored u4; what it was sent to do (u4, a bit each: 0x10 attack, 0x20 defend, 0x40 recon, 0x80 escort, 0x100 delivery by runway); the thing id of its home building; the id of the sortie it escorts, 0 for none; from version 2 its target's thing id and what sort of thing that is (s4, 0 to 7, -1 for none).'''
+tags = ["code", "game"]
+text = '''DENIZEN_GROUPS holds the sorties under way: planes sent out together from a building to attack, defend, scout, escort or deliver. A count, then each: its id (u4), which plane minds and buildings name it by (a building's `sorties` are these ids), and the sortie: version (up to 2); its planes (count, then thing ids); the middle of its group's formation places (vec3, not used once the sortie is out); at version 0 an ignored u4; what it was sent to do (u4, a bit each: 0x10 attack, 0x20 defend, 0x40 recon, 0x80 escort, 0x100 delivery by runway); the thing id of its home building; the id of the escort sent with it, 0 for none (only an attack or a runway delivery gets one); from version 2 a target's thing id and what sort of thing that is (s4, 0 to 7, -1 for none), which only sallies use: a plane's target is in its own mind. A save with no sorties under way has a count of 0.'''
 
 [[topic.rule]]
 id = "layout-flare"
@@ -193,7 +196,7 @@ The technologies a side has, whether researched, captured or given, are saved in
 [[topic]]
 title = "Orders and minds after loading"
 under = "What loading keeps and what it makes again"
-intro = '''What a regiment or a lone unit does once a save has loaded. Here "mind" means the record the save holds for each (`mind_base` and the rest of its mind, [saved state](saved-state.toml#orders-and-minds)). Planes and groups keep their own records ([layout-aircraft-mind](#layout-aircraft-mind), [layout-group](#layout-group)) and aren't covered here.'''
+intro = '''What a regiment or a lone unit does once a save has loaded. Here "mind" means the record the save holds for each (`mind_base` and the rest of its mind, [saved state](saved-state.toml#orders-and-minds)). Groups keep their own records ([layout-group](#layout-group)) and aren't covered here; planes are under [Planes in flight after loading](#planes-in-flight-after-loading).'''
 
 [[topic.rule]]
 id = "load-minds-carry-on"
@@ -314,6 +317,88 @@ The sight component (bit 22) comes from the `Projectile` template, which gives e
 AA gives it an id of its own, with an entry in the 16-tick queue (`periodic[1]`). It needs neither: an `updatable` of −1 with no entry works too. The shell moves every tick, and its sight follows it each time it moves.
 
 Leaving bit 22 out of both `components` and `template_components` also works: a fresh sight is made as the shell loads ([load-missing-components](#load-missing-components)).
+'''
+
+[[topic]]
+title = "Planes in flight after loading"
+under = "What loading keeps and what it makes again"
+intro = '''What happens to a plane saved away from its stock, from waiting for the runway to landing, and to its sortie and its place in the stock ([layout-aircraft](#layout-aircraft), [layout-aircraft-mind](#layout-aircraft-mind), [layout-sorties](#layout-sorties)). What a save must write for one is under [save-plane](#save-plane).'''
+
+[[topic.rule]]
+id = "load-plane-carries-on"
+tags = ["code", "game"]
+text = '''
+A plane carries on exactly where it was, whatever its job; nothing is started again:
+- Its mind's list of states, every state's block with its activity, its queued orders and when it next thinks all come back as saved, as for any mind ([load-minds-carry-on](#load-minds-carry-on)).
+- Its flight path comes back as saved: the pieces, how far along the current one it is, the height, target speed, length and speed, and whether it's circling. It flies on along that path from the first step, at the saved speed and height (the shares times its template's top speed and `operational_height`). A new leg is planned only when the path runs out or its job asks for one, as in play ([airfields](airfields.toml#leg-path)).
+
+So, by job:
+- Waiting for the runway (`aai_queued`): it stays where it is and takes off when its airfield's runway launches it in turn ([airfields](airfields.toml#runway-takeoff)), which needs it in that airfield's `waiting` list. Its job is its first queued order, taken once it has taken off.
+- Taking off (`aai_takeoff`, its job queued as above): it flies on along its saved take-off legs and takes up its job at their end.
+- Air attack (`aai_attack`), recon (`aai_recon`, the leg in its `move` block), escort (`aai_escort`, with `attack` in use while it fights), airfield defence (`aai_guard`, likewise): it goes on in the same part of the same pass or leg, against the same target, intruder or spot, and heads home when that job would have sent it.
+- Coming home (`aai_join`) and landing (`aai_landing`): it flies on to the saved approach point, re-aiming as the home moves ([airfields](airfields.toml#approach-follows-home)), and lands along its saved legs.
+- A delivery, by runway or from the map's edge (`aai_transport`, its `move` block flying the run): it drops the next unit at the saved release point and goes on as in [deliveries](deliveries.toml), then heads home or back to the edge.
+
+Where the save's target, intruder, escorted sortie or home is missing, it behaves as when that thing has gone in play: a target or intruder as dead ([airfields](airfields.toml#attack-then-home), [defender-targets](airfields.toml#defender-targets)); an escort with no escorted sortie heads home; a plane whose home is missing as when its airfield is destroyed ([airfields](airfields.toml#airfield-destroyed)): heading home, it looks for another home or dies; waiting for the runway or taking off, it dies.
+'''
+
+[[topic.rule]]
+id = "load-plane-worked-out"
+tags = ["code"]
+text = '''
+A few things about a plane aren't saved and are worked out again as it loads:
+- Whether it makes passes or flies straight runs ([airfields](airfields.toml#strafers-and-bombers)), from its weapons.
+- The attack it picked to fire on the next step isn't saved. A plane saved in that one step fires a step later than it would have, if it's still pointed and in reach then.
+- Which sortie each plane belongs to, for an escort watching for hits on its own sortie ([airfields](airfields.toml#escort-retaliation)), comes from the buildings: every sortie in a building's `sorties` list claims the planes it lists. A plane in no listed sortie has none, so an escort in that state answers only hits on the planes it escorts.
+
+A plane whose mind lists no state at all loads waiting for the runway (`aai_queued`). A delivery plane from the map's edge then starts its run at its first think; any other waits for a launch that only its airfield's `waiting` list can give, and dies when its home goes.
+'''
+
+[[topic.rule]]
+id = "load-sorties"
+tags = ["code"]
+text = '''
+A sortie is tied to the rest by ids, each matched once everything has loaded:
+- A building runs the sorties in its own `sorties` list, and only those: it drops a plane from a sortie when that plane is gone, drops the sortie when it has none left, sends a recon's or an escort's planes home when their job is done, and sends an escort with an attack while Escort is on ([airfields](airfields.toml#escort-group)). The sortie's own home field isn't used for this. A sortie no building lists stays in DENIZEN_GROUPS, unrun; its planes still fly their jobs and come home by themselves.
+- An attack's escort is the sortie its escort id names. While that id is set, Escort being on sends no other ([airfields](airfields.toml#escort-once)), even if the escort's planes are gone; with 0, one goes as soon as the escort group is ready.
+- Any sortie id (in a building's list, an escort id, an escort's block) that names no sortie in DENIZEN_GROUPS counts as none. A plane id in a sortie that names no plane is dropped at the building's next update.
+- A plane's home is its mind's `target`, not the sortie's: a sortie whose home isn't in the save changes nothing for its planes.
+'''
+
+[[topic.rule]]
+id = "load-plane-stock"
+tags = ["code"]
+text = '''
+A building's stock is matched to its data by order, not by kind: the saved entries fill the places of its `[Inventory]` in the order the data lists them, and entries past the data's count are dropped. Each place keeps its saved health (a share of its kind's maximum) and its `outside` thing id ([saved state](saved-state.toml#denizen-item-outside)).
+
+A plane is matched to its place by that id alone:
+- Coming home, it goes back into the place holding its id. If none does, it takes a place of its kind with no plane out and no health, keeping its own health, as a plane landing at a strange airfield does ([airfields](airfields.toml#landing-elsewhere)); with none, it's removed.
+- Dying, it frees the place holding its id; with none, nothing is freed.
+- A place whose id names no plane in the save stays out for the rest of the match: it's never ready, never repaired and never rebuilt.
+'''
+quirk = '''Nothing checks a place's id against the planes that loaded, so a stale id costs the building that plane for good. AA's own saves never hold one, since a plane that dies frees its place at once and dead things aren't saved.'''
+
+[[topic.rule]]
+id = "save-plane"
+tags = ["code", "game"]
+text = '''
+What a save writes for a plane in flight, as AA's own saves do:
+- **Thing**: the plane's actor, its head `position` where it is on its path and `facing` its heading, with thing flag bit 2 (value 4) set, as every plane an airfield sends out and every delivery plane has, so selection cycling passes over it.
+- **Mover** (bit 3): the main component, and its `updatable` an id of its own with one entry in the every-tick queue (`periodic[0]`, argument 0). That entry is what moves the plane: without it the plane hangs where it is for the rest of the match. An entry made in play isn't made again on loading.
+- **Plane** (bit 23): version 3; the vec3 and the three sortie ids 0; `updatable` -1.
+- **Mind**: version 3, its `updatable` an id of its own with an entry in `delayed[1]`, like any mind ([load-updatable-ids](#load-updatable-ids)). `mind_base` `target` its home; `denizen_jobs` 0 will do (it's read only for denizens that aren't planes); the sortie id 0. The list holds the state it's in, the running state first as for any mind ([saved state](saved-state.toml#state-names)), and the job it's to take up next is its first queued order. The blocks in use (the listed state and any it's working through, such as `move` under recon or delivery, `attack` under escort or defence) have activity 2, and every other block activity 0. An unused block left at 2 isn't harmless: an attack under it doesn't head home when it ends, but waits on a guard or escort that isn't running.
+- **Building**: its stock entry for the plane holds the plane's id; a plane waiting for the runway is in its `waiting` list, in turn order; `last_takeoff` the game time of the last take-off.
+
+A delivery plane from the map's edge has no home, no sortie and no stock entry: its `target` is 0.
+'''
+
+[[topic.rule]]
+id = "save-sortie"
+tags = ["code"]
+text = '''
+What a save writes for a sortie: a DENIZEN_GROUPS entry at version 2 with its planes, its jobs bit, its home building and its escort's id (0 for none), and its id in its home building's `sorties` list. Its id may be any number other than 0 that no other sortie has. The formation middle may be 0, and the target and its kind matter only for a sally. Every plane in it should be listed, since a building sends home only the planes its sortie lists.
+
+A plane that was sent alone (a recon or attack of one) still has a sortie of its own; a delivery plane from the map's edge has none.
 '''
 
 [[topic]]
@@ -492,7 +577,7 @@ by = "analysis"
 asked = 2026-12-07
 
 [[open]]
-q = '''What the unnamed fields of a plane's flight and its mind's activities, and a flare's unnamed fields, mean. The samples have a transport plane on a drop (its move's second vec3 then holds its heading), and building queues (research and units), but no plane on any other errand, and no flare, recruit, group or sortie, so those layouts are untested.'''
+q = '''What a flare's unnamed fields mean. The samples have a transport plane on a drop and building queues (research and units), but no plane on any other errand, and no flare, recruit, group or sortie, so those layouts are untested in the game.'''
 by = "analysis"
 asked = 2026-12-07
 

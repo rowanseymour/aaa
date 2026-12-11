@@ -4,6 +4,7 @@ use std::fs;
 use std::io::{Read, Seek};
 use std::path::Path;
 
+use super::flight::Sortie;
 use super::{
     HeightMap, IdManager, Kingdoms, Map, MapHeader, MiscData, MountainHeightMap, Objectives,
     RestrictionGroups, SectionName, Sun, Team, Terrain, Thing, Triggers, Updatables, World,
@@ -36,8 +37,8 @@ pub struct MapFile {
     pub sun: Sun,
     pub updatables: Updatables,
     pub misc_data: MiscData,
-    /// DENIZEN_GROUPS as bytes.
-    pub denizen_groups: Vec<u8>,
+    /// DENIZEN_GROUPS: the sorties under way.
+    pub sorties: Vec<Sortie>,
     pub strings: String,
     /// The sections in file order, for their names and compression.
     sections: Vec<Section>,
@@ -107,7 +108,7 @@ impl MapFile {
             SectionName::UsedRequiredObjects => used_required(Half::Data)?,
             SectionName::UsedRequiredObjectsIndex => used_required(Half::Index)?,
             SectionName::Triggers => self.triggers.to_bytes()?,
-            SectionName::DenizenGroups => self.denizen_groups.clone(),
+            SectionName::DenizenGroups => Sortie::write_all(&self.sorties)?,
             SectionName::Sun => self.sun.to_bytes()?,
             SectionName::Updatables => self.updatables.to_bytes(world_version)?,
             SectionName::MiscData => self.misc_data.to_bytes(world_version)?,
@@ -198,7 +199,7 @@ impl<R: Read + Seek> Map<R> {
             sun: in_section(SectionName::Sun, self.sun())?,
             updatables: in_section(SectionName::Updatables, self.updatables())?,
             misc_data: in_section(SectionName::MiscData, self.misc_data())?,
-            denizen_groups: in_section(SectionName::DenizenGroups, self.denizen_groups())?,
+            sorties: in_section(SectionName::DenizenGroups, self.sorties())?,
             strings: in_section(SectionName::Strings, self.strings())?,
             sections,
         })

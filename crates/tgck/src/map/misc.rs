@@ -10,16 +10,6 @@ pub(super) fn parse_data_version(data: &[u8]) -> Result<u32> {
     Cursor::whole(data, "MAP", |cur| cur.version("map data", 0..=0))
 }
 
-/// Checks DENIZEN_GROUPS reads as a count of sorties followed by them, which
-/// stay undecoded.
-pub(super) fn check_denizen_groups(data: &[u8]) -> Result<()> {
-    let mut cur = Cursor::new(data);
-    match cur.u32()? {
-        0 => cur.finish("DENIZEN_GROUPS"),
-        _ => Ok(()),
-    }
-}
-
 /// The MISC_DATA section, the `misc_data` of `rmp.ksy`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MiscData {
@@ -202,9 +192,5 @@ pub(super) mod tests {
         assert_eq!(parse_data_version(&[0; 4]).unwrap(), 0);
         assert!(parse_data_version(&[1, 0, 0, 0]).is_err());
         assert!(parse_data_version(&[0; 5]).is_err());
-        assert!(check_denizen_groups(&0u32.to_le_bytes()).is_ok());
-        assert!(check_denizen_groups(&[0, 0, 0, 0, 1]).is_err());
-        assert!(check_denizen_groups(&[1, 0, 0, 0, 9, 9]).is_ok(), "sorties");
-        assert!(check_denizen_groups(&[1, 0]).is_err());
     }
 }

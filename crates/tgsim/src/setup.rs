@@ -98,6 +98,7 @@ impl World {
         world.resume_orders(&map.orders);
         world.resume_underway(&map.underway);
         world.resume_flying(&map.flying);
+        world.resume_deliveries(&map.aloft);
         world
     }
 
