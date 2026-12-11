@@ -210,6 +210,11 @@ fn host(
     while host.waiting() {
         greet(&mut host);
         host.wait().into_iter().for_each(said);
+        if host.failed() {
+            // With no lobby to go back to, everyone is let go.
+            host.close();
+            return Err("a client couldn't set the match up".into());
+        }
         std::thread::sleep(IDLE);
     }
     let (mut began, mut due) = (Instant::now(), Duration::ZERO);

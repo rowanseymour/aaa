@@ -583,6 +583,14 @@ pub(crate) fn load(world: &mut bevy::ecs::world::World) {
             world.insert_resource(Readying { wait: from_menu });
             world.resource_mut::<NextState<Screen>>().set(Screen::Match);
         }
+        // A match between machines begins nowhere, but the game waits on
+        // the loading screen, as it stood, for every other to say how it
+        // went before they all go back to the lobby
+        // ([multiplayer#load-failure]).
+        Err(e) if let Some(mut orders) = world.get_resource_mut::<Orders>() => {
+            error!("{e}");
+            orders.fail();
+        }
         Err(e) if let Some(back) = back => {
             error!("{e}");
             let mut screens = world.query_filtered::<Entity, With<LoadingScreen>>();

@@ -202,8 +202,10 @@ struct Seat<L> {
     trusted: bool,
     diverged: bool,
     lost: bool,
-    /// Whether it's said its copy of the match is set up.
+    /// Whether it's said its copy of the match is set up, or that it
+    /// couldn't be.
     ready: bool,
+    failed: bool,
     /// How many actions it's asked for, and how many of those it's been
     /// told are dealt with.
     asked: u64,
@@ -442,6 +444,7 @@ impl<L: Link> Host<L> {
                 diverged: false,
                 lost: false,
                 ready: true,
+                failed: false,
                 asked: 0,
                 answered: 0,
                 heard: None,
@@ -601,7 +604,21 @@ impl<L: Link> Host<L> {
     /// its copy of the match is set up. A match begun before then leaves
     /// those clients behind from the start.
     pub fn waiting(&self) -> bool {
-        !self.built || self.gathering || self.clients.iter().any(|c| !c.ready)
+        let failed = self.clients.iter().any(|c| c.failed);
+        !self.built || self.gathering || failed || self.clients.iter().any(|c| !c.ready)
+    }
+
+    /// Whether the match can't begin, as one of those in it couldn't set
+    /// its copy up, now that every other has said how it went
+    /// ([multiplayer#load-failure]). Those running it then
+    /// [close](Host::close) it.
+    ///
+    /// [multiplayer#load-failure]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
+    pub fn failed(&self) -> bool {
+        !self.begun
+            && !self.gathering
+            && self.clients.iter().any(|c| c.failed)
+            && self.clients.iter().all(|c| c.ready)
     }
 
     /// Has it carry out whatever `client` asks from here on: any player's
@@ -736,6 +753,7 @@ impl<L: Link> Host<L> {
             diverged: false,
             lost: false,
             ready: false,
+            failed: false,
             asked: 0,
             answered: 0,
             heard: None,
@@ -1411,6 +1429,7 @@ impl<L: Link> Host<L> {
                         seat.asked += 1;
                     }
                     Some(ToHost::Ready) => seat.ready = true,
+                    Some(ToHost::Failed) => (seat.ready, seat.failed) = (true, true),
                     Some(ToHost::Played(played)) => seat.played = seat.played.max(played),
                     Some(ToHost::Vote(vote)) => {
                         heard.votes_changed |= seat.vote != vote;
@@ -2752,6 +2771,23 @@ pub(crate) mod tests {
         clients[0].ready().unwrap();
         play(&mut host, &mut clients, 2);
         assert_eq!(clients[1].world().steps, 2);
+    }
+
+    #[test]
+    fn one_failing_to_set_up_fails_the_match_once_everyone_has_said() {
+        let (mut host, mut clients) = hosted(&[&[1], &[2], &[]]);
+        clients[0].ready().unwrap();
+        clients[1].fail().unwrap();
+        host.wait();
+        // Not until the last has said how it went.
+        assert!(host.waiting() && !host.failed());
+        clients[2].ready().unwrap();
+        host.wait();
+        assert!(host.waiting() && host.failed());
+        // Should the one that failed go, it begins without it.
+        drop(clients.remove(1));
+        host.wait();
+        assert!(!host.waiting() && !host.failed());
     }
 
     #[test]
