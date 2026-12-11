@@ -439,6 +439,12 @@ impl<L: Link> Client<L> {
         self.send(ToHost::Ready)
     }
 
+    /// Tells the host that its copy of the match couldn't be set up, so
+    /// the match can't begin.
+    pub fn fail(&mut self) -> Result<(), Lost> {
+        self.send(ToHost::Failed)
+    }
+
     /// How many actions it's asked the host for.
     pub fn asked(&self) -> u64 {
         self.asked

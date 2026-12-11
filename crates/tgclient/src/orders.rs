@@ -397,6 +397,24 @@ impl Orders {
         let _ = self.client.ready();
     }
 
+    /// Tells the host that the game's copy of the match couldn't be set
+    /// up, so the match can't begin anywhere.
+    pub(crate) fn fail(&mut self) {
+        // A host that's gone is found so as the game next hears from it.
+        let _ = self.client.fail();
+    }
+
+    /// Whether the match hosted here can't begin, as a copy of it couldn't
+    /// be set up, now that every copy has said how it went.
+    pub(crate) fn failed(&self) -> bool {
+        match &self.host {
+            Hosted::Shared {
+                host: Some(host), ..
+            } => host.failed(),
+            _ => false,
+        }
+    }
+
     /// Whether the host has gone, and with it the match.
     pub(crate) fn gone(&self) -> bool {
         self.gone
@@ -1493,6 +1511,20 @@ mod tests {
         let ann = (&vec![1], &"Player 1".to_string(), &"Ann".to_string());
         assert_eq!(renames, [ann]);
         assert_eq!(world.sides.people.get(&1).map(String::as_str), Some("Ann"));
+    }
+
+    #[test]
+    fn a_game_that_fails_to_set_its_copy_up_waits_to_be_sent_back_with_everyone() {
+        let (mut host, mut orders, _) = joined(&[1]);
+        orders.fail();
+        host.wait();
+        assert!(host.failed());
+        orders.wait();
+        assert!(orders.waiting() && !orders.ended());
+        host.close();
+        orders.wait();
+        // Before the match began, so straight back to the lobby.
+        assert!(orders.ended() && orders.waiting() && !orders.gone());
     }
 
     #[test]

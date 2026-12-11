@@ -17,7 +17,7 @@ use crate::{Refusal, Setup};
 
 /// The version of all this that this build speaks: a host lets in only
 /// clients that speak its own.
-pub const PROTOCOL: u32 = 46;
+pub const PROTOCOL: u32 = 47;
 
 /// The longest message taken from a client, in bytes, which is well over
 /// what anything it has to say comes to. A longer one is taken as
@@ -82,6 +82,9 @@ pub enum ToHost {
     /// The client has set its copy of the match up, and plays it as soon
     /// as the host says to.
     Ready,
+    /// The client couldn't set its copy of the match up, so the match
+    /// can't begin anywhere.
+    Failed,
     /// How the client's copy of the match stood once it had played
     /// `step` ticks.
     Check { step: u64, hash: u64 },
@@ -351,6 +354,7 @@ mod tests {
         };
         let to_host = [
             ToHost::Ready,
+            ToHost::Failed,
             ToHost::Leave,
             ToHost::Played(12),
             ToHost::Vote(true),
