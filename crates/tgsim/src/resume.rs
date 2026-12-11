@@ -177,6 +177,7 @@ impl World {
     /// and never lands.
     ///
     /// [saved-games#load-shell-carries-on]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-shell-fields]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
     pub(crate) fn resume_flying(&mut self, flying: &[tgmap::Flying]) {
         let named = self.named_ids();
         // A lone unit's id names its organization, which is only the unit.
@@ -206,14 +207,14 @@ impl World {
                 Some(Err(r)) => (None, Some(r)),
                 None => (None, None),
             };
-            // A record from before damage was saved has its weapon's own.
-            let plain = || shot.main_damage().map(|d| d.amount).sum();
             self.flying.push(Projectile {
                 from,
                 by: f.kingdom,
                 weapon,
                 shot: shot.clone(),
-                damage: p.damage.unwrap_or_else(plain),
+                // A record from before damage was saved lands with none
+                // ([saved-games#load-shell-fields]).
+                damage: p.damage.unwrap_or(0.0),
                 target,
                 regiment,
                 set_off: [p.start[0], p.start[1]],
@@ -695,6 +696,28 @@ mod tests {
         assert_eq!(w.units[1].health, 55.0);
         assert_eq!(w.units[1].struck.map(|s| (s.from, s.by)), Some((None, 1)));
         assert_eq!(w.landings[0].from, None);
+    }
+
+    #[test]
+    fn a_shell_saved_before_its_damage_was_lands_with_the_least() {
+        let mortar = crate::Weapon {
+            id: Some("gbr_mortar_bombard".into()),
+            ..rifle(1.0, 30.0)
+        };
+        let mut w = battle(
+            &[1, 2],
+            vec![soldier(vec![mortar.clone()]), soldier(vec![])],
+            at_war(),
+        );
+        w.time = 100.0;
+        w.rules.weapons.insert("gbr_mortar_bombard".into(), mortar);
+        w.units[0].id = w.organizations[0].id;
+        let mut saved = shell(1, "gbr_mortar_bombard", 4, 0.5);
+        (saved.projectile.version, saved.projectile.damage) = (1, None);
+        w.resume_flying(&[saved]);
+        assert_eq!(w.flying[0].damage, 0.0);
+        run(&mut w, 0.5 + crate::TICK / 2.0);
+        assert_eq!(w.units[1].health, 99.0);
     }
 
     /// `w` as a saved game keeps it, loaded into `fresh`, the match as it
