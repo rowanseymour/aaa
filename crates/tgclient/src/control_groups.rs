@@ -339,8 +339,8 @@ pub fn press(
     };
 }
 
-/// Works out what each button on the strip shows, afresh each frame, so
-/// it follows deaths and groups saved over at once.
+/// Works out what each button on the strip shows, afresh as the sim or
+/// the groups change, so it follows deaths and groups saved over at once.
 pub fn picture(
     groups: Res<ControlGroups>,
     sim: Res<Sim>,
@@ -351,6 +351,10 @@ pub fn picture(
     let (Some(looks), Some(drawn)) = (looks, drawn) else {
         return;
     };
+    let changed = [groups.is_changed(), sim.is_changed(), strip.is_changed()];
+    if !changed.contains(&true) && !looks.is_changed() && !drawn.is_changed() {
+        return;
+    }
     let sim = &sim.0;
     let shown = std::array::from_fn(|n| match groups.left(sim, n) {
         None => Shown::Unassigned,

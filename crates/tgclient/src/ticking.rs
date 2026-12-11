@@ -21,7 +21,25 @@ pub(crate) fn log_refused(refused: Vec<(u32, tgsim::Refused)>) {
 pub(crate) fn carry_out(mut sim: ResMut<Sim>, mut orders: ResMut<Orders>) {
     // Those given this frame as one group go together.
     orders.send_gathered();
-    log_refused(orders.carry_out(&mut sim.0));
+    log_refused(changing(&mut sim, &mut orders, Orders::carry_out));
+}
+
+/// Has `play` change the sim, marking it changed only if a tick or an
+/// action was played: this runs every frame, and what's drawn from the sim
+/// skips its work on a frame it hasn't changed.
+fn changing<T>(
+    sim: &mut ResMut<Sim>,
+    orders: &mut Orders,
+    play: impl FnOnce(&mut Orders, &mut World) -> T,
+) -> T {
+    let played = |orders: &Orders, world: &World| (world.steps, orders.record().given.len());
+    let world = &mut sim.bypass_change_detection().0;
+    let before = played(orders, world);
+    let out = play(orders, world);
+    if played(orders, &sim.0) != before {
+        sim.set_changed();
+    }
+    out
 }
 
 /// The match has been drawn once, so the sim may step: its first tick
@@ -97,7 +115,9 @@ pub(crate) fn step(
     // Only a real change counts as one, as the display goes back from a
     // unit shown on its own when the selection changes.
     let (mut now, mut building) = (selected.0.clone(), chosen.0);
-    step_world(&mut sim.0, &mut orders, &mut now, &mut building);
+    changing(&mut sim, &mut orders, |orders, world| {
+        step_world(world, orders, &mut now, &mut building)
+    });
     if now != selected.0 {
         selected.0 = now;
     }
@@ -194,6 +214,51 @@ mod tests {
         assert_eq!(drawn(&app).0, 1);
         app.update();
         assert_eq!(drawn(&app).0, 3);
+    }
+
+    #[test]
+    fn the_sim_counts_as_changed_only_on_a_frame_that_plays_something() {
+        #[derive(Resource, Default)]
+        struct Changed(Vec<bool>);
+        let (mut host, orders, sim) = orders::testing::joined(&[1]);
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Sim(sim))
+            .insert_resource(orders)
+            .init_resource::<Selected>()
+            .init_resource::<SelectedBuilding>()
+            .init_resource::<Changed>()
+            .insert_resource(Time::<Fixed>::from_seconds(TICK.into()))
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::from_secs_f32(TICK * 1.5),
+            ))
+            .add_systems(FixedUpdate, step)
+            .add_systems(Update, carry_out)
+            .add_systems(Last, |sim: Res<Sim>, mut changed: ResMut<Changed>| {
+                changed.0.push(sim.is_changed())
+            });
+        let changed = |app: &mut App| {
+            app.update();
+            app.world_mut().resource_mut::<Changed>().0.pop().unwrap()
+        };
+        // New, then idle while the host says nothing.
+        assert!(changed(&mut app));
+        assert!(!changed(&mut app));
+        assert!(!changed(&mut app));
+        host.turn();
+        assert!(changed(&mut app));
+        assert!(!changed(&mut app));
+        // An order between ticks, once the host has passed it on.
+        let stop = tgsim::Command::Stop { organization: 0 };
+        let order = tgsim::Action::Order {
+            player: 1,
+            command: stop,
+        };
+        app.world_mut().resource_mut::<Orders>().act(order);
+        assert!(!changed(&mut app));
+        host.relay();
+        assert!(changed(&mut app));
+        assert!(!changed(&mut app));
     }
 
     #[test]

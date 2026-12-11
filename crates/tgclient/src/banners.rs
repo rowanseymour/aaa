@@ -303,14 +303,18 @@ pub fn show_hq_banners(
     mut banners: Query<(Entity, &HqBanner, &mut Node, &mut ZIndex, &mut Visibility)>,
     mut layers: Query<(&mut ImageNode, &mut Visibility), Without<HqBanner>>,
     fog: Res<crate::fog::Fog>,
+    mut short: bevy::prelude::Local<HashMap<u32, bool>>,
 ) {
     let Ok((camera, transform)) = cameras.single() else {
         return;
     };
     let global = GlobalTransform::from(*transform);
     let side = camera.logical_viewport_size().map_or(0.0, |s| s.y * SIZE);
-    // Whether each owner met so far can't pay its upkeep.
-    let mut short: HashMap<u32, bool> = HashMap::new();
+    // Whether each owner met since the sim last changed can't pay its
+    // upkeep.
+    if sim.is_changed() {
+        short.clear();
+    }
     for (entity, banner, mut node, mut z, mut visibility) in &mut banners {
         let b = banner.building;
         let building = &sim.0.buildings[b];
@@ -454,6 +458,7 @@ pub fn show_banners(
     mut banners: Query<(&Banner, &mut Node, &mut ZIndex, &mut Visibility)>,
     mut layers: Query<(&mut ImageNode, &mut Visibility), Without<Banner>>,
     fog: Res<crate::fog::Fog>,
+    mut short: bevy::prelude::Local<HashMap<u32, bool>>,
 ) {
     let Ok((camera, transform)) = cameras.single() else {
         return;
@@ -465,8 +470,11 @@ pub fn show_banners(
     let ground = &loaded.map.ground;
     // The letterbox hides them with the interface.
     let letterboxed = crate::curtains::hides_interface(&sim, &fixed);
-    // Whether each owner met so far can't pay its upkeep.
-    let mut short: HashMap<u32, bool> = HashMap::new();
+    // Whether each owner met since the sim last changed can't pay its
+    // upkeep.
+    if sim.is_changed() {
+        short.clear();
+    }
     for (banner, mut node, mut z, mut visibility) in &mut banners {
         if letterboxed {
             visibility.set_if_neq(Visibility::Hidden);
@@ -550,9 +558,11 @@ pub fn badge_banners(
     mut images: (ResMut<BannerImages>, ResMut<Assets<Image>>),
     mut banners: Query<&mut Banner>,
     mut layers: Query<(&mut ImageNode, &mut Visibility), Without<Banner>>,
+    new: Query<(), Added<Banner>>,
 ) {
-    // Attachments and HQs change only as the sim does.
-    if !sim.is_changed() {
+    // Attachments and HQs change only as the sim does, and a banner raised
+    // since it last did needs its badge all the same.
+    if !sim.is_changed() && new.is_empty() {
         return;
     }
     let hqs = sim.0.hqs();

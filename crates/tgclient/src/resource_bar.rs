@@ -148,11 +148,16 @@ pub fn show(
     mut cells: Query<CellParts>,
     mut holders: Query<&mut Visibility>,
     mut spans: Query<SpanParts>,
+    fresh: Query<(), (With<Cell>, CellChanged)>,
 ) {
     let Some(player) = local.0 else {
         previewing.0 = false;
         return;
     };
+    let changed = [sim.is_changed(), local.is_changed(), preview.is_changed()];
+    if !changed.contains(&true) && fresh.is_empty() {
+        return;
+    }
     let sim = &sim.0;
     let now = (sim.stockpile(player), sim.balance(player));
     let previewed = preview.0.as_ref().and_then(|p| {
@@ -202,6 +207,15 @@ pub fn show(
         paint(&mut commands, entity, children, style, parts, &mut spans);
     }
 }
+
+/// What a cell has had change, which the figures it shows and its hint
+/// are redrawn for.
+type CellChanged = Or<(
+    Added<Cell>,
+    Changed<Children>,
+    Changed<TextFont>,
+    Changed<Hovered>,
+)>;
 
 /// A cell's parts: its text's, the parent holding it and its glyph, and,
 /// on the bar rather than the preview, its hint.

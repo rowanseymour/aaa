@@ -77,6 +77,10 @@ pub fn show_border(
     if sim.is_added() {
         *traced = Traced::default();
     }
+    let changed = [sim.is_changed(), local.is_changed(), border.is_changed()];
+    if !changed.contains(&true) && !look.is_changed() {
+        return;
+    }
     let sim = &sim.0;
     let zone = |b: usize| sim.buildings[b].supply.zone.as_ref();
     let laid = |b: usize| {
