@@ -48,7 +48,7 @@ impl Place<'_, '_> {
         };
         let (attacker, own) = match *source {
             Source::Thing(t) => (Some(Subject::Thing(t)), Some(Subject::Thing(t))),
-            Source::Projectile(t) => (Some(Subject::Thing(t)), None),
+            Source::Projectile(t) => (t.map(Subject::Thing), None),
             Source::Scenery(e) => (None, Some(Subject::Scenery(e))),
             Source::Operation => (None, None),
         };

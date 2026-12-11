@@ -360,6 +360,10 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
             .filter_map(|s| Some((s.ids?, [s.diffuse, s.ambient, s.specular])))
             .collect(),
         ability_definitions: game.ability_definitions(),
+        weapons: (game.fighters().values())
+            .flat_map(|f| f.weapons.iter().chain(&f.on_death))
+            .filter_map(|w| Some((w.id.clone()?, w.clone())))
+            .collect(),
         bodies: (game.bodies().into_iter())
             .map(|(id, b)| {
                 let body = tgsim::Body {
