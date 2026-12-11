@@ -301,6 +301,27 @@ mod tests {
     }
 
     #[test]
+    fn a_building_sold_out_of_sight_is_remembered_as_dead() {
+        let house = building(9, 2, [40.0, 10.0]);
+        let mut w = with_buildings(battle(&[1, 2], vec![soldier(vec![])], at_war()), &[house]);
+        let sight = |w: &mut crate::World, range| {
+            let sight = tgdata::Sight { range, remote: 0.0 };
+            w.rules.sights.insert(Id::from("squad"), sight);
+        };
+        sight(&mut w, 40.0);
+        w.set_fog(tgdata::FogSetting::Full);
+        w.tick();
+        sight(&mut w, 5.0);
+        w.tick();
+        w.buildings[0].state = State::Sold(w.time);
+        w.tick();
+        assert!(!w.building_on_map(0));
+        let found = w.by_id(9);
+        assert_eq!(found, Some(crate::targets::Thing::Building(0)));
+        assert!(w.dying(found.unwrap()));
+    }
+
+    #[test]
     fn a_destroyed_building_is_on_the_map_until_its_remains_sink_away() {
         let house = building(9, 2, [40.0, 10.0]);
         let mut w = with_buildings(battle(&[1, 2], vec![soldier(vec![])], at_war()), &[house]);
