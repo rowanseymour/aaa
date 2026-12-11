@@ -831,11 +831,16 @@ impl World {
     }
 
     /// Whether `t` is dying or has died.
-    fn dying(&self, t: Thing) -> bool {
+    pub(crate) fn dying(&self, t: Thing) -> bool {
         match t {
             Thing::Unit(u) => self.units[u].died.is_some(),
             Thing::Organization(r) => self.destroyed(r),
-            Thing::Building(b) => matches!(self.buildings[b].state, State::Destroyed(_)),
+            // Sold and still remembered, it's dead to triggers
+            // (triggers#things-after-death).
+            Thing::Building(b) => matches!(
+                self.buildings[b].state,
+                State::Destroyed(_) | State::Sold(_)
+            ),
             Thing::Prop(p) => !self.props[p].standing(),
         }
     }
