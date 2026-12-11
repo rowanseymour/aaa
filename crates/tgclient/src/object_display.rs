@@ -2774,14 +2774,21 @@ pub(crate) fn captain(sim: &World, looks: &Looks, r: usize) -> usize {
     unit.unwrap_or_else(|| leader(sim, r))
 }
 
-/// The organization at `r`'s units that have cards, all but an officer
-/// `captain`, who has the portrait: grouped by their slots' property,
-/// the groups in the order the layout first has them.
+/// The organization at `r`'s units that have cards, all but `captain`
+/// where its layout has a primary slot, as he has the portrait: grouped
+/// by their slots' property, the groups in the order the layout first
+/// has them.
 pub(crate) fn card_groups(sim: &World, looks: &Looks, r: usize, captain: usize) -> Vec<Vec<usize>> {
     let organization = &sim.organizations[r];
-    let officer = is_officer(sim.units[captain].template.as_str());
+    let primary = looks.primaries.get(&organization.template);
     let kinds = looks.kinds.get(&organization.template).map(Vec::as_slice);
-    grouped(&organization.units, kinds, officer.then_some(captain))
+    grouped(&organization.units, kinds, without_card(primary, captain))
+}
+
+/// The unit the portrait stands for, so without a card: `captain`, for an
+/// organization whose layout has a primary slot, whatever his template.
+fn without_card(primary: Option<&Option<Id>>, captain: usize) -> Option<usize> {
+    primary.is_some_and(Option::is_some).then_some(captain)
 }
 
 /// `units` but `without`, grouped by their `kinds`, given in the same
@@ -2911,7 +2918,7 @@ pub(crate) fn small_bars(sim: &World, looks: &Looks, r: usize) -> Vec<Option<usi
         // Without its layout, a bar for each of its units but the captain,
         // where it has a primary slot.
         let primary = looks.primaries.get(&organization.template);
-        let wide = primary.is_some_and(Option::is_some).then_some(captain);
+        let wide = without_card(primary, captain);
         let units = organization.units.iter().copied().take(MOST_SMALL_BARS);
         return units.filter(|&u| Some(u) != wide).map(Some).collect();
     };
@@ -2970,20 +2977,10 @@ fn small(
 /// looks at for its small bars.
 const MOST_SMALL_BARS: usize = 9;
 
-/// An organization's commanding officer, else its first unit.
+/// The unit leading an organization, else its first unit.
 fn leader(sim: &World, r: usize) -> usize {
-    let units = &sim.organizations[r].units;
-    let officer = units
-        .iter()
-        .copied()
-        .find(|&u| is_officer(sim.units[u].template.as_str()));
-    officer.unwrap_or(units[0])
-}
-
-/// Whether a unit template is an organization's commanding officer, which the
-/// game names `..._co`.
-pub(crate) fn is_officer(template: &str) -> bool {
-    template.to_ascii_lowercase().ends_with("_co")
+    let organization = &sim.organizations[r];
+    (organization.leader_unit()).unwrap_or(organization.units[0])
 }
 
 fn ordinal(n: u32) -> String {
@@ -3481,6 +3478,14 @@ mod tests {
     }
 
     #[test]
+    fn the_captain_has_no_card_whatever_his_template() {
+        let tank = Some(Id::from("rus_tank_heavy"));
+        assert_eq!(without_card(Some(&tank), 8), Some(8));
+        assert_eq!(without_card(Some(&None), 8), None);
+        assert_eq!(without_card(None, 8), None);
+    }
+
+    #[test]
     fn cards_are_grouped_by_slot_unless_the_slots_dont_fit() {
         let (front, support) = (Id::from("front"), Id::from("support"));
         let kinds = [
@@ -3561,6 +3566,18 @@ mod tests {
             standing_for(&unlocked, &leaderless),
             Some(Id::from("mortar"))
         );
+    }
+
+    #[test]
+    fn an_organization_is_led_by_its_leader_whatever_its_template() {
+        let mut sim = crate::orders::testing::fresh();
+        let mut officer = sim.units[sim.organizations[0].units[0]].clone();
+        officer.template = Id::from("lieutenant");
+        sim.organizations[0].units.push(sim.units.len());
+        sim.units.push(officer);
+        assert_eq!(leader(&sim, 0), sim.organizations[0].units[0]);
+        sim.organizations[0].leader = Some(1);
+        assert_eq!(leader(&sim, 0), sim.organizations[0].units[1]);
     }
 
     #[test]
