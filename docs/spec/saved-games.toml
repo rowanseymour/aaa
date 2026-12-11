@@ -48,6 +48,12 @@ On a thing, the bits decide its remembered pictures as it loads ([fog](fog.toml#
 '''
 
 [[topic.rule]]
+id = "gone-things-not-saved"
+tags = ["code"]
+text = '''A save holds no record of a thing that has died or left the map, however it went: not a unit dying or a ruin still sinking, not a building sold or packed up, and not a building gone but still remembered under the fog by some side ([fog](fog.toml#remembered-things)). Nothing is written for such a thing, not even a mark that it's gone. So after loading, a ruin that was sinking has vanished, every picture of a building no longer there is lost, the spot showing as it really is to every side, and triggers can't find any of them by id or name. AA's own saves never hold such a record.'''
+quirk = '''A remembered picture is meant to last until its side sees the spot again ([fog](fog.toml#remembered-things)), and the pictures of buildings still standing are saved; losing those of buildings gone is evidently an oversight.'''
+
+[[topic.rule]]
 id = "saved-world-rules"
 tags = ["code"]
 text = '''A save holds the world rules the match was being played with, as chosen when it was launched (Fog of War set to Full in the lobby, say, over the map's Explored), in both copies: MAP_HEADER's, which also carries the save's kind, and the RULES section's. Loading goes by MAP_HEADER's: the Load dialog and the `GameLoad` command take the rules from the file's header and launch with them, and they replace the RULES section's values as the save loads, as any match's chosen rules replace the map's ([match start](match-start.toml#rules-replace-map)). So the RULES section's values make no difference to a loaded save, and MAP_HEADER's must be the match's.'''
