@@ -8,7 +8,7 @@ use tgsim::Researchable;
 use crate::keys::Bindings;
 use crate::resource_bar::{Preview, Previewed};
 use crate::ui::Marked;
-use crate::{Local, Selected, SelectedBuilding, Sim};
+use crate::{Local, Selection, Sim};
 
 use super::aim::{Struck, attack_at};
 use super::layout::builds;
@@ -43,8 +43,7 @@ pub struct Row {
 #[allow(clippy::too_many_arguments)]
 pub fn hover(
     page: Res<Page>,
-    selected: Res<Selected>,
-    chosen: Res<SelectedBuilding>,
+    selection: Res<Selection>,
     sim: Res<Sim>,
     looks: Res<Looks>,
     shown: Res<Shown>,
@@ -58,10 +57,10 @@ pub fn hover(
             refusal.0 = None;
         }
     }
-    let building = chosen.0.filter(|_| selected.0.is_empty());
+    let (selected, building) = (selection.organizations(), selection.building());
     // What was under the cursor goes with the selection.
-    let previewed = match crate::selection::commanded(&sim.0, local.0, &selected.0, building) {
-        true => previewed(*page, &sim.0, &looks, &shown, &selected.0, building, &slots),
+    let previewed = match crate::selection::commanded(&sim.0, local.0, &selection) {
+        true => previewed(*page, &sim.0, &looks, &shown, selected, building, &slots),
         false => None,
     };
     if preview.0 != previewed {
@@ -125,8 +124,7 @@ pub struct Said(pub Option<Tip>);
 #[allow(clippy::too_many_arguments)]
 pub fn tell(
     page: Res<Page>,
-    selected: Res<Selected>,
-    chosen: Res<SelectedBuilding>,
+    selection: Res<Selection>,
     sim: Res<Sim>,
     looks: Res<Looks>,
     shown: Res<Shown>,
@@ -148,17 +146,16 @@ pub fn tell(
         .filter_map(|side| sim.0.sides.player(side))
         .map(|p| leaders.owner(p, &sim.0.sides, &map))
         .collect();
-    let building = chosen.0.filter(|_| selected.0.is_empty());
+    let building = selection.building();
     // Others' things have only the team commands, as if nothing of the
     // player's were selected.
-    let (selection, building) =
-        match crate::selection::commanded(&sim.0, local.0, &selected.0, building) {
-            true => (&selected.0[..], building),
-            false => (&[][..], None),
-        };
+    let (selected, building) = match crate::selection::commanded(&sim.0, local.0, &selection) {
+        true => (selection.organizations(), building),
+        false => (&[][..], None),
+    };
     let tip = match shown.commanded {
         true => {
-            let theirs = selection.is_empty() && building.is_none();
+            let theirs = selected.is_empty() && building.is_none();
             let under = (slots.iter()).find_map(|(slot, hover)| {
                 let entry = shown.entries[slot.0].filter(|_| hover.get())?;
                 // A grid from before the selection changed may still hold
@@ -179,7 +176,7 @@ pub fn tell(
                     sim: &sim.0,
                     looks: &looks,
                     shown: &shown,
-                    selected: selection,
+                    selected,
                     building,
                     refusal: &refusal,
                     bindings: &bindings,
@@ -190,7 +187,7 @@ pub fn tell(
             });
             // What an order being aimed wants is said whatever the option.
             let hovered = hovered.filter(|_| tooltips.0);
-            prompted(hovered, *page, &sim.0, selection, local.0, *focus)
+            prompted(hovered, *page, &sim.0, selected, local.0, *focus)
         }
         false => None,
     };

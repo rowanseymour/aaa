@@ -11,7 +11,7 @@ use tgrender::space::world;
 use crate::actions::{self, Aim, Page};
 use crate::pointing::{Pointer, Pointing};
 use crate::views::thing_at;
-use crate::{Drawn, Loaded, Local, Screen, Selected, Sim};
+use crate::{Drawn, Loaded, Local, Screen, Selection, Sim};
 
 /// The preview shown.
 #[derive(Resource, Default)]
@@ -34,7 +34,7 @@ pub struct Reddened;
 pub fn show(
     mut commands: Commands,
     page: Res<Page>,
-    selected: Res<Selected>,
+    selection: Res<Selection>,
     local: Res<Local>,
     sim: Res<Sim>,
     loaded: Res<Loaded>,
@@ -45,7 +45,7 @@ pub fn show(
     anchor: Res<crate::placing::Anchor>,
     mut transforms: Query<&mut Transform>,
 ) {
-    let unpacks = match (*page, &selected.0[..]) {
+    let unpacks = match (*page, selection.organizations()) {
         (Page::Aiming(Aim::Unpack), &[r]) => sim.0.organizations[r].unpacks.as_ref(),
         _ => None,
     };
@@ -56,8 +56,14 @@ pub fn show(
         (&u.building, p, facing, sim.0.room_to_unpack(u, p, facing))
     });
     let ground_point = pointer.at(&loaded.map.ground).and_then(Pointing::ground);
-    let placing =
-        crate::placing::placed(*page, &sim.0, &selected.0, local.0, anchor.0, ground_point);
+    let placing = crate::placing::placed(
+        *page,
+        &sim.0,
+        selection.organizations(),
+        local.0,
+        anchor.0,
+        ground_point,
+    );
     let placing = placing.and_then(|(template, at, facing, fits)| {
         Some((sim.0.rules().buildable.get(&template)?, at, facing, fits))
     });
@@ -152,7 +158,7 @@ pub struct Landing(Option<(Vec<Entity>, tgdata::Id, [f32; 2], bool)>);
 pub fn land(
     mut commands: Commands,
     page: Res<Page>,
-    chosen: Res<crate::SelectedBuilding>,
+    selection: Res<Selection>,
     looks: Res<actions::Looks>,
     local: Res<Local>,
     sim: Res<Sim>,
@@ -163,7 +169,7 @@ pub fn land(
     pointer: Pointer,
     mut transforms: Query<&mut Transform>,
 ) {
-    let organization = looks.delivered(&sim.0, chosen.0, *page);
+    let organization = looks.delivered(&sim.0, selection.building(), *page);
     // The minimap doesn't aim one: it stays where it was.
     let point = (pointer.at(&loaded.map.ground).and_then(Pointing::ground))
         .or_else(|| landing.0.as_ref().map(|(_, _, at, _)| *at));

@@ -10,7 +10,7 @@ use tgrender::space::world;
 
 use crate::intent::{Asked, Intent};
 use crate::keys;
-use crate::{Loaded, Local, Selected, SelectedBuilding, Sim};
+use crate::{Loaded, Local, Selection, Sim};
 
 /// What an idle button steps through.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
@@ -121,8 +121,7 @@ pub struct CycleParts<'w, 's> {
     sim: Res<'w, Sim>,
     local: Res<'w, Local>,
     loaded: Res<'w, Loaded>,
-    selected: ResMut<'w, Selected>,
-    chosen: ResMut<'w, SelectedBuilding>,
+    selection: ResMut<'w, Selection>,
     scenery: Res<'w, crate::banners::Scenery>,
     cameras: Query<'w, 's, &'static mut RtsCamera>,
 }
@@ -137,11 +136,10 @@ impl CycleParts<'_, '_> {
         let mut candidates = idle.candidates(&self.sim.0, player);
         // Those that can't be selected are passed over.
         candidates.retain(|&r| !self.scenery.has(&self.sim.0, r));
-        let Some(r) = next(&candidates, &self.selected.0) else {
+        let Some(r) = next(&candidates, self.selection.organizations()) else {
             return;
         };
-        self.selected.0 = vec![r];
-        self.chosen.0 = None;
+        *self.selection = Selection::Organizations(vec![r]);
         let [x, y] = self.sim.0.leader_position(r);
         for mut camera in &mut self.cameras {
             camera.send_to(world(x, y, self.loaded.map.ground.height_at([x, y])));

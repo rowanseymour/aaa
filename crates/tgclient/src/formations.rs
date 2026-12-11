@@ -11,7 +11,7 @@ use tgdata::Id;
 use crate::intent::Intent;
 use crate::orders::Orders;
 use crate::ui::{Edge, Hint, Marked, Shade, Surface};
-use crate::{Loaded, Local, Selected, Sim};
+use crate::{Loaded, Local, Selection, Sim};
 
 /// What the hotkey files call the buttons beside one organization's
 /// display and beside several's, numbered from the top, e.g.
@@ -217,34 +217,35 @@ fn shared(sim: &tgsim::World, player: Option<u32>, selected: &[usize]) -> Shared
 pub fn light(
     sim: Res<Sim>,
     local: Res<Local>,
-    selected: Res<Selected>,
+    selection: Res<Selection>,
     mut formations: ResMut<Formations>,
 ) {
     let sim = &sim.0;
     let state = &mut *formations;
-    if state.selection != selected.0 {
-        state.selection.clone_from(&selected.0);
+    let selected = selection.organizations();
+    if state.selection != selected {
+        state.selection = selected.to_vec();
         state.seen = None;
         state.was = None;
         state.pressed = None;
     }
-    let offered = offered(sim, local.0, &selected.0);
+    let offered = offered(sim, local.0, selected);
     if state.offered != offered {
         state.offered = offered;
     }
-    state.several = selected.0.len() > 1;
+    state.several = selected.len() > 1;
     if state.offered.is_empty() {
         state.held.clear();
         return;
     }
     let held: Vec<Id> = (state.offered.iter())
-        .filter(|f| in_formation(sim, local.0, &selected.0).any(|g| g == **f))
+        .filter(|f| in_formation(sim, local.0, selected).any(|g| g == **f))
         .cloned()
         .collect();
     if state.held != held {
         state.held = held;
     }
-    let now = shared(sim, local.0, &selected.0);
+    let now = shared(sim, local.0, selected);
     let opened = state.was.is_none();
     let played = state.pressed.is_some_and(|step| sim.steps > step);
     if played {
@@ -276,7 +277,7 @@ pub fn press(
     mut intents: MessageReader<Intent>,
     sim: Res<Sim>,
     local: Res<Local>,
-    selected: Res<Selected>,
+    selection: Res<Selection>,
     mut formations: ResMut<Formations>,
     mut orders: ResMut<Orders>,
     mut sounds: ResMut<crate::sound::Sounds>,
@@ -300,9 +301,13 @@ pub fn press(
         return;
     }
     let sim = &sim.0;
-    give_formation(sim, &mut orders, player, &selected.0, |offered| {
-        offered.iter().position(|f| f.id == formation.as_str())
-    });
+    give_formation(
+        sim,
+        &mut orders,
+        player,
+        selection.organizations(),
+        |offered| offered.iter().position(|f| f.id == formation.as_str()),
+    );
     // Whichever display it's pressed in, the formation names itself.
     let look = looks
         .as_ref()
@@ -538,7 +543,7 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(Sim(sim))
             .insert_resource(Local(Some(1)))
-            .insert_resource(Selected(vec![0, 1]))
+            .insert_resource(Selection::Organizations(vec![0, 1]))
             .init_resource::<Formations>()
             .add_systems(Update, light);
         assert_eq!(lit(&mut app).as_deref(), Some("assault"));
@@ -564,7 +569,7 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(Sim(sim))
             .insert_resource(Local(Some(1)))
-            .insert_resource(Selected(vec![0]))
+            .insert_resource(Selection::Organizations(vec![0]))
             .insert_resource(orders)
             .insert_resource(crate::sound::Sounds::of(Default::default(), &[]))
             .init_resource::<Time>()
@@ -609,7 +614,7 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(Sim(sim))
             .insert_resource(Local(Some(1)))
-            .insert_resource(Selected(vec![0, 1]))
+            .insert_resource(Selection::Organizations(vec![0, 1]))
             .init_resource::<Formations>()
             .add_systems(Update, light);
         assert_eq!(lit(&mut app), None);

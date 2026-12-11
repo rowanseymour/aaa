@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use tgsim::{State, World};
 
 use crate::orders::Orders;
-use crate::{Screen, Selected, SelectedBuilding, Sim, messages};
+use crate::{Screen, Selection, Sim, messages};
 
 /// Says which of the orders carried out were refused.
 pub(crate) fn log_refused(refused: Vec<(u32, tgsim::Refused)>) {
@@ -107,23 +107,17 @@ pub(crate) struct Ticks;
 pub(crate) fn step(
     mut sim: ResMut<Sim>,
     mut orders: ResMut<Orders>,
-    mut selected: ResMut<Selected>,
-    mut chosen: ResMut<SelectedBuilding>,
+    mut selection: ResMut<Selection>,
     mut fixed: ResMut<Time<Fixed>>,
 ) {
     let played = sim.0.steps;
     // Only a real change counts as one, as the display goes back from a
     // unit shown on its own when the selection changes.
-    let (mut now, mut building) = (selected.0.clone(), chosen.0);
+    let mut now = selection.clone();
     changing(&mut sim, &mut orders, |orders, world| {
-        step_world(world, orders, &mut now, &mut building)
+        step_world(world, orders, &mut now)
     });
-    if now != selected.0 {
-        selected.0 = now;
-    }
-    if building != chosen.0 {
-        chosen.0 = building;
-    }
+    selection.set_if_neq(now);
     if sim.0.steps == played {
         wait_for_tick(&mut fixed);
     }
@@ -144,24 +138,20 @@ fn wait_for_tick(fixed: &mut Time<Fixed>) {
 /// dropping destroyed organizations from the selection. A packed building
 /// selected on its own that unpacks hands the selection to the building,
 /// and a building that packs to what it packed into.
-pub(crate) fn step_world(
-    sim: &mut World,
-    orders: &mut Orders,
-    selected: &mut Vec<usize>,
-    chosen: &mut Option<usize>,
-) {
+pub(crate) fn step_world(sim: &mut World, orders: &mut Orders, selection: &mut Selection) {
     log_refused(orders.step(sim));
-    if let &[r] = &selected[..]
-        && let Some(b) = sim.organizations[r].unpacked_into
-    {
-        *chosen = Some(b);
+    let unpacked = match selection.organizations() {
+        &[r] => sim.organizations[r].unpacked_into,
+        _ => None,
+    };
+    selection.retain_organizations(|&r| !sim.destroyed(r));
+    if let (Some(b), Selection::Nothing) = (unpacked, &selection) {
+        *selection = Selection::Building(b);
     }
-    selected.retain(|&r| !sim.destroyed(r));
-    if let Some(b) = *chosen
+    if let Selection::Building(b) = *selection
         && let State::Packed(_, r) = sim.buildings[b].state
     {
-        *chosen = None;
-        *selected = vec![r];
+        *selection = Selection::Organizations(vec![r]);
     }
 }
 
@@ -179,8 +169,7 @@ mod tests {
         app.add_plugins(MinimalPlugins)
             .insert_resource(Sim(sim))
             .insert_resource(orders)
-            .init_resource::<Selected>()
-            .init_resource::<SelectedBuilding>()
+            .init_resource::<Selection>()
             .insert_resource(Time::<Fixed>::from_seconds(TICK.into()))
             // Three frames to a tick and a bit.
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
@@ -225,8 +214,7 @@ mod tests {
         app.add_plugins(MinimalPlugins)
             .insert_resource(Sim(sim))
             .insert_resource(orders)
-            .init_resource::<Selected>()
-            .init_resource::<SelectedBuilding>()
+            .init_resource::<Selection>()
             .init_resource::<Changed>()
             .insert_resource(Time::<Fixed>::from_seconds(TICK.into()))
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(

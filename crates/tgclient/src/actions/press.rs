@@ -9,7 +9,7 @@ use tgdata::{CommandId, Id};
 use crate::control_groups::ControlGroups;
 use crate::intent::{Asked, Intent};
 use crate::messages::{About, Failed};
-use crate::{Local, Orders, Screen, Selected, SelectedBuilding, Sim};
+use crate::{Local, Orders, Screen, Selection, Sim};
 
 use super::card_buttons::{AimedFor, CARD_BUTTON, CardOrder, card_order};
 use super::layout::{allies, builds};
@@ -79,9 +79,7 @@ pub(crate) fn bound(
 #[derive(SystemParam)]
 pub struct Presser<'w, 's> {
     shown: Res<'w, Shown>,
-    selected: ResMut<'w, Selected>,
-    chosen: ResMut<'w, SelectedBuilding>,
-    flare: Res<'w, crate::SelectedFlare>,
+    selection: ResMut<'w, Selection>,
     looks: Res<'w, Looks>,
     local: Res<'w, Local>,
     sim: Res<'w, Sim>,
@@ -152,7 +150,7 @@ impl Presser<'_, '_> {
                     self.aimed_for.0 = None;
                 }
                 Some(Give::Stop) => {
-                    let selected = &self.selected.0;
+                    let selected = self.selection.organizations();
                     let ground = self.loaded.as_ref().map(|l| &l.map.ground);
                     crate::commanding::acknowledge(
                         sim,
@@ -173,8 +171,8 @@ impl Presser<'_, '_> {
                     let mut given = false;
                     let mut short = Vec::new();
                     self.groups
-                        .gather(&mut self.orders, player, &self.selected.0);
-                    for &organization in &self.selected.0 {
+                        .gather(&mut self.orders, player, self.selection.organizations());
+                    for &organization in self.selection.organizations() {
                         if let Some(command) = give.command(organization) {
                             let check = sim.check(player, &command);
                             if give == Give::Attach && check == Err(tgsim::Refused::Unaffordable) {
@@ -185,7 +183,7 @@ impl Presser<'_, '_> {
                     }
                     // An order refused outright gets no reply.
                     if given {
-                        let selected = &self.selected.0;
+                        let selected = self.selection.organizations();
                         let ground = self.loaded.as_ref().map(|l| &l.map.ground);
                         crate::commanding::acknowledge(
                             sim,
@@ -205,7 +203,11 @@ impl Presser<'_, '_> {
                 // Heroes are chosen from their own menu, so a press here
                 // alone only says one is wanted.
                 Some(Give::AttachHero) => {
-                    let about = self.selected.0.first().map(|&r| About::Organization(r));
+                    let about = self
+                        .selection
+                        .organizations()
+                        .first()
+                        .map(|&r| About::Organization(r));
                     let text = self.looks.choose_hero.clone();
                     self.failed.write(Failed {
                         text,
@@ -214,7 +216,8 @@ impl Presser<'_, '_> {
                     });
                 }
                 Some(Give::Disband) => {
-                    let disband = match (&self.selected.0[..], self.chosen.0) {
+                    let disband = match (self.selection.organizations(), self.selection.building())
+                    {
                         (&[organization], _) => Some(tgsim::Command::Disband { organization }),
                         // An unpacked HQ, through its building.
                         ([], Some(b)) => super::layout::hq_disband(sim, b),
@@ -225,12 +228,12 @@ impl Presser<'_, '_> {
                     }
                 }
                 Some(Give::Build) => *self.page = Page::Menu(Menu::Build),
-                Some(Give::GroupBehavior) => self.groups.toggle(&self.selected.0),
+                Some(Give::GroupBehavior) => self.groups.toggle(self.selection.organizations()),
                 None => {}
             },
             Entry::Build(i) => *self.page = Page::Placing(i),
             Entry::CancelSite => {
-                if let Some(building) = self.chosen.0 {
+                if let Some(building) = self.selection.building() {
                     let cancel = tgsim::Command::CancelConstruction { building };
                     if let Err(e) = self.orders.give(sim, player, cancel) {
                         debug!("can't cancel {}: {e:?}", sim.buildings[building].template);
@@ -238,7 +241,7 @@ impl Presser<'_, '_> {
                 }
             }
             Entry::CancelFlare => {
-                if let Some(flare) = self.flare.0 {
+                if let Some(flare) = self.selection.flare() {
                     let cancel = tgsim::Command::CancelFlare { flare };
                     if let Err(e) = self.orders.give(sim, player, cancel) {
                         debug!("can't cancel flare {flare}: {e:?}");
@@ -280,7 +283,7 @@ impl Presser<'_, '_> {
                 // Each base with an escort group takes what the button
                 // shows: the switch of the building, or of the first such
                 // carrier.
-                let bases = super::air_bases(sim, &self.selected.0, self.chosen.0);
+                let bases = super::air_bases(sim, &self.selection);
                 let escorts = |&base: &tgsim::Target| {
                     sim.airfield(base)
                         .is_some_and(|a| a.group(tgdata::AirJob::Escort).is_some())
@@ -297,26 +300,25 @@ impl Presser<'_, '_> {
                 }
             }
             Entry::CommandAll => {
-                let building = self.chosen.0.filter(|_| self.selected.0.is_empty());
+                let building = self.selection.building();
                 // One thing alone: an HQ, or a regiment attached to one.
-                let one = match &self.selected.0[..] {
+                let one = match self.selection.organizations() {
                     &[r] => sim.organizations[r].hq,
                     _ => None,
                 };
-                if let Some(hq) = shown_hq(sim, &self.selected.0, building).or(one) {
+                if let Some(hq) = shown_hq(sim, self.selection.organizations(), building).or(one) {
                     // As the game does, even where that leaves nothing
                     // selected.
-                    self.selected.0 = sim.attached(hq).collect();
-                    self.chosen.0 = None;
+                    *self.selection = Selection::of(sim.attached(hq).collect());
                 }
             }
             Entry::Sell => {
-                if let Some(b) = self.chosen.0 {
+                if let Some(b) = self.selection.building() {
                     self.ask(slot, player, sell_command(b));
                 }
             }
             Entry::Pack => {
-                if let Some(b) = self.chosen.0
+                if let Some(b) = self.selection.building()
                     && let Err(e) =
                         (self.orders).give(sim, player, tgsim::Command::Pack { building: b })
                 {
@@ -324,7 +326,7 @@ impl Presser<'_, '_> {
                 }
             }
             Entry::Recruit(i) => {
-                let Some(b) = self.chosen.0 else {
+                let Some(b) = self.selection.building() else {
                     return;
                 };
                 let Some(recruit) = self.looks.menu(sim, Some(b)).get(i) else {
@@ -374,7 +376,7 @@ impl Presser<'_, '_> {
                 }
             }
             Entry::Research(i) => {
-                let Some(b) = self.chosen.0 else {
+                let Some(b) = self.selection.building() else {
                     return;
                 };
                 let Some(item) = sim.research_list(b).get(i) else {
@@ -519,10 +521,10 @@ pub fn act(mut intents: MessageReader<Intent>, mut presser: Presser) {
         presser.press_card(id);
     }
     let wanted = |name: &str| asked.wants(name);
-    let building = presser.chosen.0.filter(|_| presser.selected.0.is_empty());
+    let building = presser.selection.building();
     let menu = presser.looks.menu(&presser.sim.0, building);
     let list = building.map_or(&[][..], |b| presser.sim.0.research_list(b));
-    let builds = builds(&presser.sim.0, &presser.selected.0);
+    let builds = builds(&presser.sim.0, presser.selection.organizations());
     let team = &presser.looks.team;
     let page = *presser.page;
     let slot = (0..SLOTS).find(|&slot| {

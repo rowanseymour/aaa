@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use tgsim::{Command, Piece};
 
 use crate::intent::Intent;
-use crate::{Local, Orders, PerMatch, Screen, Selected, SelectedBuilding, Sim};
+use crate::{Local, Orders, PerMatch, Screen, Selection, Sim};
 
 pub struct HeardPlugin;
 
@@ -88,8 +88,7 @@ const RUNS: &[(&str, &str)] = &[
 /// Tells the triggers what's selected whenever it changes, while any
 /// trigger tests it.
 fn tell_selected(
-    selected: Res<Selected>,
-    building: Res<SelectedBuilding>,
+    selection: Res<Selection>,
     sim: Res<Sim>,
     local: Res<Local>,
     orders: Option<ResMut<Orders>>,
@@ -101,7 +100,7 @@ fn tell_selected(
     if !sim.0.triggers.watches_selection {
         return;
     }
-    let pieces = pieces(&selected.0, building.0);
+    let pieces = pieces(selection.organizations(), selection.building());
     if said.0.as_ref() == Some(&pieces) {
         return;
     }
