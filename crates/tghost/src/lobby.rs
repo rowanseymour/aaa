@@ -21,7 +21,9 @@ use crate::protocol::{
 };
 use crate::sending::{Holding, Incoming, Outgoing, sendable};
 use crate::slots::{Slots, chosen};
-use crate::{Clock, Host, Link, Lost, Naming, NotJoined, Refusal, Setup, ping, refuse, typeable};
+use crate::{
+    Clock, Host, Link, Lost, Naming, NotJoined, Refusal, Setup, ping, refuse, typeable, unheard,
+};
 
 /// The seconds a launch counts down, unless the game's data says
 /// otherwise.
@@ -1515,7 +1517,7 @@ impl<L: Link> Entry<L> {
                 Err(_) => return Err(NotJoined::Lost),
             };
             let Some(message) = heard else {
-                self.lost |= now >= self.heard_at + UNHEARD;
+                self.lost |= unheard(&self.link, self.heard_at, now, UNHEARD);
                 return Ok(None);
             };
             self.heard_at = now;

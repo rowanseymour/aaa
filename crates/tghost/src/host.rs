@@ -16,7 +16,7 @@ use crate::protocol::{
     Bundle, Follow, Gone, Hearers, KickVote, LONGEST_HEARD, Machine, Said, Seated, Standing,
     Status, ToClient, ToHost, Welcome, decode, encode,
 };
-use crate::{Clock, Link, Naming, Setup, majority, ping, typeable};
+use crate::{Clock, Link, Naming, Setup, majority, ping, typeable, unheard};
 
 /// Makes the computer player for a side of the match set up as given, by
 /// the side's player id.
@@ -1554,13 +1554,16 @@ impl<L: Link> Host<L> {
         // The client of whoever runs the host is never lost to it.
         // One yet to say anything since it was let in is still starting
         // up, and is found gone only if its link is.
-        let unheard = seat.heard.is_some_and(|heard| self.now >= heard + UNHEARD);
+        let silent = seat.heard.is_some_and(|heard| match &seat.link {
+            Some(link) => unheard(link, heard, self.now, UNHEARD),
+            None => self.now >= heard + UNHEARD,
+        });
         // One left behind by the old host is lost to one that's taken over
         // until it follows, and has handed on what it had.
         let unfollowed = seat.link.is_none() || seat.handing;
         if seat.departing {
             None
-        } else if !seat.trusted && (unheard || unfollowed) {
+        } else if !seat.trusted && (silent || unfollowed) {
             Some(Standing::Disconnected)
         } else if seat.diverged {
             Some(Standing::OutOfSync)
@@ -1727,6 +1730,9 @@ pub(crate) mod tests {
 
     use tgmap::{Domain, Formation, Member, Organization, Pathing};
     use tgsim::{Batch, Command, Given, Pausing, Record, Refused, Sides, Turns, Votes};
+
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use super::*;
     use crate::door::GREETED;
@@ -2587,6 +2593,92 @@ pub(crate) mod tests {
         // Gone for that long once the client has played, it's lost.
         clock.pass(unheard);
         assert_eq!(client.advance(&mut world, usize::MAX), Err(crate::Lost));
+    }
+
+    /// A link kept alive by a thread of its own, which goes on hearing the
+    /// other end for as long as `kept` says that end's program is there.
+    struct Kept {
+        link: Local,
+        kept: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl Link for Kept {
+        fn send(&mut self, message: Vec<u8>) -> Result<(), crate::Lost> {
+            self.link.send(message)
+        }
+
+        fn receive(&mut self) -> Result<Option<Vec<u8>>, crate::Lost> {
+            self.link.receive()
+        }
+
+        fn silent(&self) -> Option<Duration> {
+            let kept = self.kept.load(std::sync::atomic::Ordering::Relaxed);
+            Some(if kept { Duration::ZERO } else { Duration::MAX })
+        }
+    }
+
+    /// Both ends of a link kept alive for as long as the flag each comes
+    /// with is set, which says the program at the other end is there.
+    fn kept_pair() -> ((Kept, Arc<AtomicBool>), (Kept, Arc<AtomicBool>)) {
+        let (a, b) = pair();
+        let kept = |link| {
+            let there = Arc::new(AtomicBool::new(true));
+            let kept = there.clone();
+            (Kept { link, kept }, there)
+        };
+        (kept(a), kept(b))
+    }
+
+    #[test]
+    fn a_client_waits_out_a_host_stalled_for_seconds_while_its_link_hears_it() {
+        let clock = Clock::stopped();
+        let mut host = Host::new(setup(), fresh());
+        host.clock(clock.clone());
+        let ((ours, _), (mut theirs, host_there)) = kept_pair();
+        host.admit(ours, vec![1], "Player 1").unwrap();
+        welcome(&mut theirs).unwrap().unwrap();
+        let mut client = Client::new(theirs);
+        client.clock(clock.clone());
+        let mut world = fresh();
+        host.turn();
+        assert_eq!(client.advance(&mut world, usize::MAX), Ok(()));
+        // The host's game stalls, a long frame saying nothing, while its
+        // link goes on being heard.
+        for _ in 0..10 {
+            clock.pass(Duration::from_secs(1));
+            assert_eq!(client.advance(&mut world, usize::MAX), Ok(()));
+        }
+        assert!(!client.host_lost());
+        host.turn();
+        assert_eq!(client.advance(&mut world, usize::MAX), Ok(()));
+        assert_eq!(world.steps, host.world().steps);
+        // Once neither the game nor its link is heard, the host is lost.
+        host_there.store(false, Ordering::Relaxed);
+        clock.pass(crate::client::UNHEARD);
+        assert_eq!(client.advance(&mut world, usize::MAX), Err(crate::Lost));
+    }
+
+    #[test]
+    fn a_client_stalled_for_seconds_holds_nothing_while_its_link_is_heard() {
+        let clock = Clock::stopped();
+        let mut host = Host::new(setup(), fresh());
+        host.clock(clock.clone());
+        let ((ours, client_there), (mut theirs, _)) = kept_pair();
+        host.admit(ours, vec![1], "Player 1").unwrap();
+        welcome(&mut theirs).unwrap().unwrap();
+        let mut client = Client::new(theirs);
+        client.clock(clock.clone());
+        let mut world = fresh();
+        host.turn();
+        assert_eq!(client.advance(&mut world, usize::MAX), Ok(()));
+        for _ in 0..10 {
+            clock.pass(Duration::from_secs(1));
+            assert_eq!(host.turn(), []);
+        }
+        // Unheard by its link too, it holds the match.
+        client_there.store(false, Ordering::Relaxed);
+        clock.pass(Duration::from_secs(1));
+        assert_eq!(host.turn(), [Event::Held(true)]);
     }
 
     #[test]

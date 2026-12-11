@@ -13,7 +13,7 @@ use crate::protocol::{
     Bundle, Gone, Join, KickVote, Machine, PROTOCOL, Said, Status, ToClient, ToHost, Welcome,
     decode, encode,
 };
-use crate::{Clock, Link, Lost, Refusal, Setup};
+use crate::{Clock, Link, Lost, Refusal, Setup, unheard};
 
 /// Why a client hasn't joined a match.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,8 +99,10 @@ pub(crate) const KEPT: usize = 1000;
 /// ([multiplayer#disconnect-timeout]): longer than it takes the host to
 /// find a client lost, so that it's the host that holds the match for one
 /// cut off rather than the client giving up. A running host says
-/// something every tenth of a second, so only one that has stopped goes
-/// this long unheard; the time this copy spends playing doesn't count.
+/// something every tenth of a second, and its link keeps saying it's
+/// there however long its game goes without, so only one that has gone
+/// goes this long unheard; the time this copy spends playing doesn't
+/// count.
 ///
 /// [multiplayer#disconnect-timeout]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
 pub(crate) const UNHEARD: Duration = Duration::from_secs(3);
@@ -471,7 +473,8 @@ impl<L: Link> Client<L> {
         while !self.lost && self.heard.len() < TAKEN_IN {
             let message = match self.link.receive() {
                 Ok(None) => {
-                    self.lost |= now >= self.heard_at.max(self.played_at) + UNHEARD;
+                    let heard = self.heard_at.max(self.played_at);
+                    self.lost |= unheard(&self.link, heard, now, UNHEARD);
                     break;
                 }
                 Ok(Some(message)) => {

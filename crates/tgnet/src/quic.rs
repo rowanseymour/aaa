@@ -1,18 +1,20 @@
 //! Links to other machines, over QUIC: each a connection with one stream
 //! either way, carrying a message as its length, a little-endian `u32`,
-//! and then its bytes.
+//! and then its bytes. A length of [`STILL_HERE`] alone, sent when there's
+//! been nothing else to send for a while, says only that the end is there.
 //!
 //! What crosses is encrypted, but nothing vouches for the host: it makes
 //! itself a certificate as it starts, and a client takes whatever it's
 //! shown. The connections are kept by threads of their own, so that
-//! neither end of a link ever waits, and those threads last as long as
-//! any link or listener using them.
+//! neither end of a link ever waits, and so that a link goes on being
+//! heard however long its program goes without sending; those threads
+//! last as long as any link or listener using them.
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use quinn::crypto::rustls::{QuicClientConfig, QuicServerConfig};
 use quinn::{Connection, Endpoint, RecvStream, SendStream};
@@ -48,6 +50,12 @@ const CONNECTING: Duration = Duration::from_secs(10);
 /// word from the other before the link is taken as lost.
 const KEPT_ALIVE: Duration = Duration::from_secs(2);
 const SILENT: Duration = Duration::from_secs(10);
+
+/// What's sent in place of a message's length when there's been nothing to
+/// send for [`STILL_THERE`]: often enough that the other end, which may
+/// count a link quiet for a few seconds as lost, hears it all the while.
+const STILL_HERE: u32 = u32::MAX;
+const STILL_THERE: Duration = Duration::from_millis(100);
 
 /// How long an end that's done with a link waits for what it sent to get
 /// there.
@@ -92,6 +100,8 @@ struct Carried {
     from: tokio::sync::mpsc::Receiver<Vec<u8>>,
     /// Whether nothing more will come, and so nothing more is sent.
     lost: Arc<AtomicBool>,
+    /// When anything last came from the other end.
+    heard: Arc<Mutex<Instant>>,
     /// What's sending for it; `None` only as it's dropped.
     sending: Option<JoinHandle<()>>,
     connection: Connection,
@@ -120,6 +130,11 @@ impl Link for Remote {
     fn address(&self) -> Option<SocketAddr> {
         Some(self.carried.connection.remote_address())
     }
+
+    fn silent(&self) -> Option<Duration> {
+        let heard = self.carried.heard.lock().unwrap_or_else(|e| e.into_inner());
+        Some(heard.elapsed())
+    }
 }
 
 impl Drop for Remote {
@@ -147,8 +162,10 @@ fn carry(connection: Connection, send: SendStream, recv: RecvStream) -> Carried 
     let (incoming, from) = tokio::sync::mpsc::channel(HELD);
     let lost = Arc::new(AtomicBool::new(false));
     let ended = lost.clone();
+    let heard = Arc::new(Mutex::new(Instant::now()));
+    let hearing = heard.clone();
     tokio::spawn(async move {
-        receiving(recv, incoming).await;
+        receiving(recv, incoming, &hearing).await;
         ended.store(true, Ordering::Relaxed);
     });
     let sending = tokio::spawn(sending(connection.clone(), send, outgoing));
@@ -156,6 +173,7 @@ fn carry(connection: Connection, send: SendStream, recv: RecvStream) -> Carried 
         to: Some(to),
         from,
         lost,
+        heard,
         sending: Some(sending),
         connection,
     }
@@ -165,13 +183,22 @@ fn carry(connection: Connection, send: SendStream, recv: RecvStream) -> Carried 
 /// end sends what isn't one, or nobody's left to pass them to. With
 /// [`HELD`] waiting to be taken it reads no more, and the other end finds
 /// it can send no more.
-async fn receiving(mut recv: RecvStream, incoming: tokio::sync::mpsc::Sender<Vec<u8>>) {
+async fn receiving(
+    mut recv: RecvStream,
+    incoming: tokio::sync::mpsc::Sender<Vec<u8>>,
+    heard: &Mutex<Instant>,
+) {
     loop {
         let mut length = [0; 4];
         if recv.read_exact(&mut length).await.is_err() {
             return;
         }
-        let length = u32::from_le_bytes(length) as usize;
+        *heard.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+        let length = u32::from_le_bytes(length);
+        if length == STILL_HERE {
+            continue;
+        }
+        let length = length as usize;
         if length > LONGEST {
             return;
         }
@@ -182,14 +209,25 @@ async fn receiving(mut recv: RecvStream, incoming: tokio::sync::mpsc::Sender<Vec
     }
 }
 
-/// Sends each message given until there are no more to come, then closes
-/// the connection once they've got there.
+/// Sends each message given until there are no more to come, saying it's
+/// still there whenever none has been for a while, then closes the
+/// connection once they've got there.
 async fn sending(
     connection: Connection,
     mut send: SendStream,
     mut outgoing: UnboundedReceiver<Vec<u8>>,
 ) {
-    while let Some(message) = outgoing.recv().await {
+    loop {
+        let message = match tokio::time::timeout(STILL_THERE, outgoing.recv()).await {
+            Ok(Some(message)) => message,
+            Ok(None) => break,
+            Err(_) => {
+                if send.write_all(&STILL_HERE.to_le_bytes()).await.is_err() {
+                    break;
+                }
+                continue;
+            }
+        };
         let Ok(length) = u32::try_from(message.len()) else {
             break;
         };
@@ -568,6 +606,31 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         };
         assert_eq!(next(&mut found), Ok(b"back".to_vec()));
+    }
+
+    #[test]
+    fn an_end_that_sends_nothing_is_still_heard() {
+        let mut listener = listen(([127, 0, 0, 1], 0).into()).unwrap();
+        let mut client = connect(listener.at().unwrap()).unwrap();
+        client.send(b"hello".to_vec()).unwrap();
+        let began = Instant::now();
+        let mut host = loop {
+            if let Some(link) = listener.accept() {
+                break link;
+            }
+            assert!(began.elapsed() < Duration::from_secs(20), "nobody came");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(next(&mut host), Ok(b"hello".to_vec()));
+        // Neither end's program says anything for a while, as one busy
+        // with a long frame wouldn't, but each still hears the other.
+        std::thread::sleep(Duration::from_secs(1));
+        for link in [&host, &client] {
+            assert!(link.silent().unwrap() < Duration::from_millis(500));
+        }
+        // Nothing comes of it but that.
+        assert_eq!(host.receive(), Ok(None));
+        assert_eq!(client.receive(), Ok(None));
     }
 
     #[test]
