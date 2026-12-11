@@ -285,17 +285,29 @@ pub(crate) fn run(world: &mut World) {
         console.say("screenshot: no frame came to save");
     }
     // Nor while a map loads, when what most commands are about isn't there,
-    // nor until the match's interface is laid out.
+    // nor until the match's interface is laid out: only those about what's
+    // on the screen, such as the connection dialog over the loading screen.
     if loading {
-        console.settling = SETTLE_FRAMES;
+        console.settling = 0;
+        run_queued(world, true);
+        world.resource_mut::<Console>().settling = SETTLE_FRAMES;
         return;
     }
     if console.settling > 0 {
         console.settling -= 1;
         return;
     }
+    run_queued(world, false);
+}
+
+/// Runs what's queued until something's waited for, or while `loading`
+/// only what [runs while loading](runs_while_loading).
+fn run_queued(world: &mut World, loading: bool) {
     while !world.resource::<Console>().waiting() {
         let mut console = world.resource_mut::<Console>();
+        if loading && !console.queued.front().is_some_and(runs_while_loading) {
+            break;
+        }
         let Some(step) = console.queued.pop_front() else {
             break;
         };
@@ -327,6 +339,19 @@ pub(super) fn fail(world: &mut World, text: &str) {
         console.queued.clear();
         error!("{text}");
         world.write_message(AppExit::error());
+    }
+}
+
+/// Whether `step` is only about what's on the screen, so runs while a
+/// match loads.
+fn runs_while_loading(step: &Step) -> bool {
+    let on_screen = |words: &Vec<String>| {
+        (words.first()).is_some_and(|verb| ["ui", "click", "screenshot"].contains(&verb.as_str()))
+    };
+    match step {
+        Step::Line(line, _) => commands(line).iter().all(on_screen),
+        Step::Command(words, _) => on_screen(words),
+        Step::Answer(_) => true,
     }
 }
 
@@ -460,6 +485,22 @@ mod tests {
         let keys = keys.drain();
         let states: Vec<ButtonState> = keys.map(|k| k.state).collect();
         assert_eq!(states, [ButtonState::Pressed, ButtonState::Released]);
+    }
+
+    #[test]
+    fn only_what_is_about_the_screen_runs_while_a_match_loads() {
+        let mut world = console();
+        world.insert_resource(State::new(Screen::Loading));
+        enter(&mut world, "click missing");
+        enter(&mut world, "echo after");
+        run(&mut world);
+        let refused = said(&world);
+        assert!(refused.len() == 1 && refused[0].starts_with("click: no button"));
+        world.insert_resource(State::new(Screen::Match));
+        for _ in 0..=SETTLE_FRAMES {
+            run(&mut world);
+        }
+        assert_eq!(said(&world)[1..], ["after"]);
     }
 
     #[test]

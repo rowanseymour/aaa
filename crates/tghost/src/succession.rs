@@ -342,6 +342,8 @@ mod tests {
         clock: Clock,
         /// Cuts its link to the original host.
         cut: Arc<AtomicBool>,
+        /// Whether its copy is still being set up, before the match begins.
+        loading: bool,
     }
 
     impl Machine {
@@ -354,9 +356,15 @@ mod tests {
             }
             if let Some(host) = &mut self.host {
                 host.seat();
-                host.turn();
+                match host.waiting() {
+                    true => _ = host.wait(),
+                    false => _ = host.turn(),
+                }
             }
-            let _ = self.client.advance(&mut self.world, usize::MAX);
+            match self.loading {
+                true => _ = self.client.wait(),
+                false => _ = self.client.advance(&mut self.world, usize::MAX),
+            }
             let lost = self.client.host_lost();
             if lost
                 && self
@@ -366,9 +374,8 @@ mod tests {
             {
                 let now = self.clock.now();
                 let succession = Succession::begin(self.me, &self.client, now);
-                let charge = self
-                    .client
-                    .charge(Setup::default(), self.me, self.world.clone());
+                let world = (!self.loading).then(|| self.world.clone());
+                let charge = self.client.charge(Setup::default(), self.me, world);
                 let (ours, theirs) = pair();
                 let mut host = Host::take_charge(charge, Box::new(ours) as Line);
                 host.clock(self.clock.clone());
@@ -401,9 +408,22 @@ mod tests {
     }
 
     fn hosted(players: &[u32]) -> Match {
+        let mut game = launched(players);
+        let host = game.host.as_mut().unwrap();
+        host.build(fresh());
+        for machine in &mut game.machines {
+            machine.client.ready().unwrap();
+            machine.loading = false;
+        }
+        game
+    }
+
+    /// As [`hosted`], with every copy yet to be set up and the match yet
+    /// to begin.
+    fn launched(players: &[u32]) -> Match {
         let clock = Clock::stopped();
         let board = Switchboard::default();
-        let mut host: Host<Line> = Host::new(setup(), fresh());
+        let mut host: Host<Line> = Host::awaiting(setup(), fresh().sides);
         host.clock(clock.clone());
         host.multiplayer();
         let machines = (players.iter().enumerate())
@@ -439,10 +459,12 @@ mod tests {
                     },
                     clock: clock.clone(),
                     cut,
+                    loading: true,
                 }
             })
             .collect();
         host.trust(1);
+        host.want(players.len());
         Match {
             clock,
             board,
@@ -456,7 +478,10 @@ mod tests {
         fn play(&mut self, turns: usize) {
             for _ in 0..turns {
                 if let Some(host) = &mut self.host {
-                    host.turn();
+                    match host.waiting() {
+                        true => _ = host.wait(),
+                        false => _ = host.turn(),
+                    }
                 }
                 for machine in &mut self.machines {
                     machine.turn();
@@ -530,6 +555,61 @@ mod tests {
         let seats: Vec<_> = status.seats.iter().map(|s| (s.client, s.host)).collect();
         assert_eq!(seats, [(2, true), (3, false)]);
         assert!(!status.held);
+    }
+
+    #[test]
+    fn one_taking_over_before_the_match_begins_waits_for_every_copy_to_be_set_up() {
+        let mut game = launched(&[1, 2, 3]);
+        game.play(5);
+        game.machine(3).client.ready().unwrap();
+        game.play(5);
+        game.host_leaves();
+        game.play(20);
+        assert_eq!(game.machine(3).client.take_succeeded(), [2]);
+        // Its own copy isn't set up yet, so nothing begins.
+        assert!(game.machine(2).host.as_ref().unwrap().waiting());
+        assert_eq!(game.machine(3).world.steps, 0);
+        let machine = game.machine(2);
+        machine.host.as_mut().unwrap().build(fresh());
+        machine.client.ready().unwrap();
+        machine.loading = false;
+        game.machine(3).loading = false;
+        game.play(10);
+        // The other's copy was set up before the host went, and the new
+        // host heard so as it followed.
+        assert!(game.machine(3).world.steps > 0);
+        assert!(game.machine(3).world.sides.computers.contains_key(&1));
+        assert!(game.agree());
+    }
+
+    #[test]
+    fn one_taking_over_that_missed_the_match_beginning_does_not_begin_it_again() {
+        let mut game = launched(&[1, 2, 3]);
+        game.host.as_mut().unwrap().build(fresh());
+        for machine in &mut game.machines {
+            machine.client.ready().unwrap();
+        }
+        game.play(2);
+        for machine in &mut game.machines {
+            machine.loading = false;
+        }
+        // The best-ranked machine left hears nothing more from the host,
+        // which begins the match without it hearing.
+        game.machine(2).cut.store(true, Ordering::Relaxed);
+        let host = game.host.as_mut().unwrap();
+        for _ in 0..3 {
+            host.turn();
+            for machine in &mut game.machines[2..] {
+                let _ = machine.client.advance(&mut machine.world, usize::MAX);
+            }
+        }
+        assert_eq!(game.machine(2).world.steps, 0);
+        assert!(game.machine(3).world.steps > 0);
+        game.host_leaves();
+        game.play(20);
+        assert_eq!(game.machine(3).client.take_succeeded(), [2]);
+        game.play(10);
+        assert!(game.agree());
     }
 
     #[test]

@@ -730,7 +730,7 @@ impl Orders {
             }
         };
         let lost = self.lost(played.is_err());
-        self.hand_over(world);
+        self.hand_over(Some(world));
         self.played(lost)
     }
 
@@ -757,7 +757,7 @@ impl Orders {
             }
         };
         let lost = self.lost(played.is_err());
-        self.hand_over(world);
+        self.hand_over(Some(world));
         let refused = self.played(lost);
         self.think(world);
         refused
@@ -823,6 +823,7 @@ impl Orders {
         }
         let failed = self.client.wait().is_err();
         let lost = self.lost(failed);
+        self.hand_over(None);
         // Nothing's carried out before then, so nothing is refused.
         self.played(lost);
     }
@@ -874,11 +875,11 @@ impl Orders {
 
 impl Orders {
     /// Carries the match on once its host has gone, `world` being the
-    /// game's copy: takes charge of it, letting in the others as they
-    /// follow, until it's settled who takes over, then follows that one
-    /// if it's another. Nothing more of it's played meanwhile but what the
+    /// game's copy, if it's set up yet: takes charge of it, letting in the
+    /// others as they follow, until it's settled who takes over, then
+    /// follows that one if it's another. Nothing more of it's played meanwhile but what the
     /// host had said, so the copy stands as the host's last left it.
-    fn hand_over(&mut self, world: &World) {
+    fn hand_over(&mut self, world: Option<&World>) {
         let Some(handover) = &mut self.handover else {
             return;
         };
@@ -901,7 +902,7 @@ impl Orders {
         // Only once all the host said is played.
         if handover.succession.is_none() && self.client.behind() == 0 && self.client.host_lost() {
             let succession = Succession::begin(self.me, &self.client, std::time::Instant::now());
-            let charge = (self.client).charge(self.setup.clone(), self.me, world.clone());
+            let charge = (self.client).charge(self.setup.clone(), self.me, world.cloned());
             let received = charge.received;
             let (ours, theirs) = tghost::pair();
             let mut taken = Host::take_charge(charge, Box::new(ours) as Line);

@@ -157,9 +157,9 @@ pub struct Charge {
     pub setup: Setup,
     /// What the old host knew the machine's client as.
     pub me: u32,
-    /// The machine's copy of the match and its schedule, having played
-    /// `played` bundles.
-    pub world: World,
+    /// The machine's copy of the match, if it's set up yet, and its
+    /// schedule, having played `played` bundles.
+    pub world: Option<World>,
     pub schedule: Schedule,
     pub played: u64,
     /// The bundles the machine kept, by which they were, and how many it
@@ -411,7 +411,17 @@ impl<L: Link> Host<L> {
             host,
             host_left,
         } = charge;
+        // A copy still being set up is given it once it is, with Host::build.
+        let built = world.is_some();
+        let world = world.unwrap_or_else(|| {
+            let pathing = tgmap::Pathing::uniform(1, tgmap::Domain::Land);
+            World::from_organizations(Default::default(), pathing, &[])
+        });
         let mut taken = Host::new(setup, world);
+        // Before the match begins, each tells this one afresh as it
+        // follows whether its copy is set up.
+        let given = schedule.record().steps > 0 || !schedule.record().given.is_empty();
+        let begun = given || !kept.is_empty();
         taken.schedule = schedule;
         // Ticks, as its client tells them.
         let ticks = taken.schedule.record().steps;
@@ -443,7 +453,7 @@ impl<L: Link> Host<L> {
                 trusted: ours,
                 diverged: false,
                 lost: false,
-                ready: true,
+                ready: begun,
                 failed: false,
                 asked: 0,
                 answered: 0,
@@ -485,7 +495,7 @@ impl<L: Link> Host<L> {
         taken.pauses = Some(Pauses::paused_by(pauser.map(|c| c.id)));
         taken.next = taken.clients.iter().map(|c| c.id + 1).max().unwrap_or(1);
         taken.wanted = Some(taken.clients.len());
-        (taken.begun, taken.built, taken.held) = (true, true, true);
+        (taken.begun, taken.built, taken.held) = (begun, built, true);
         (taken.successor, taken.succeeding) = (true, true);
         taken.old_host = host.filter(|h| taken.clients.iter().any(|c| c.id == *h));
         taken.machines_changed = true;
@@ -1276,6 +1286,9 @@ impl<L: Link> Host<L> {
     /// Has its copy of the match play `bundle`, the next of those the old
     /// host gave, keeping it to hand on.
     fn catch_up(&mut self, bundle: Bundle) {
+        // One that took over before its own copy heard the match begin
+        // hears it from those that did, and doesn't begin it again.
+        self.begun = true;
         for action in &bundle.actions {
             self.schedule.act(action.clone());
         }

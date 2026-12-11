@@ -175,6 +175,9 @@ pub struct Client<L> {
     /// The clients its copy has heard take over as host since this was
     /// last asked.
     succeeded: Vec<u32>,
+    /// What it's told the host of setting its copy up, to tell any host
+    /// that takes over before the match begins.
+    set_up: Option<ToHost>,
     schedule: Schedule,
     /// How many of its record's hashes the host has been sent.
     checked: usize,
@@ -241,6 +244,7 @@ impl<L: Link> Client<L> {
             kicking: Vec::new(),
             said: VecDeque::new(),
             ended: None,
+            set_up: None,
             refused: Vec::new(),
             asked: 0,
             answered: 0,
@@ -380,7 +384,8 @@ impl<L: Link> Client<L> {
     /// How the match stood as the host went, for this machine, known to
     /// the host as `me`, to take charge of it with `world`, its copy,
     /// which the host set up as `setup`.
-    pub fn charge(&self, setup: Setup, me: u32, world: World) -> Charge {
+    /// None for a copy not yet set up, given the host once it is.
+    pub fn charge(&self, setup: Setup, me: u32, world: Option<World>) -> Charge {
         Charge {
             setup,
             me,
@@ -419,6 +424,9 @@ impl<L: Link> Client<L> {
             let _ = self.send(message);
         }
         let _ = self.send(ToHost::Handed);
+        if let Some(set_up) = self.set_up.clone() {
+            let _ = self.send(set_up);
+        }
         let now = self.clock.now();
         (self.lost, self.host_left, self.host) = (false, false, None);
         (self.heard_at, self.sent) = (now, now);
@@ -436,12 +444,14 @@ impl<L: Link> Client<L> {
     /// Tells the host that its copy of the match is set up, which a host
     /// may wait for before the match begins.
     pub fn ready(&mut self) -> Result<(), Lost> {
+        self.set_up = Some(ToHost::Ready);
         self.send(ToHost::Ready)
     }
 
     /// Tells the host that its copy of the match couldn't be set up, so
     /// the match can't begin.
     pub fn fail(&mut self) -> Result<(), Lost> {
+        self.set_up = Some(ToHost::Failed);
         self.send(ToHost::Failed)
     }
 
