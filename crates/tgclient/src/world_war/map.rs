@@ -11,7 +11,7 @@ use tgdata::{Id, TerritoryKind};
 use tgrender::MapAssets;
 use tgrender::camera::{self, RtsCamera};
 use tgrender::models::Models;
-use tgrender::space::world;
+use tgrender::space::{map_point, world};
 use tgsim::metagame::{Army, ArmyId, Place, Side};
 
 use super::{Definitions, LineKind, WorldWar, date_label};
@@ -424,8 +424,7 @@ fn pointed(
     let (camera, transform) = cameras.single().ok()?;
     let ray = camera.viewport_to_world(transform, cursor).ok()?;
     let along = ray.intersect_plane(Vec3::ZERO, InfinitePlane3d::new(Vec3::Y))?;
-    let p = ray.get_point(along);
-    Some([p.x, -p.z])
+    Some(map_point(ray.get_point(along)))
 }
 
 /// A left click selects the army or territory under the pointer, or with

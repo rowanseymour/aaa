@@ -352,9 +352,11 @@ pub(crate) fn show_focus(
                 if material.0 != m {
                     material.0 = m;
                 }
-                *visibility = Visibility::Inherited;
+                visibility.set_if_neq(Visibility::Inherited);
             }
-            None => *visibility = Visibility::Hidden,
+            None => {
+                visibility.set_if_neq(Visibility::Hidden);
+            }
         }
     }
     for (transform, material) in wanted {
@@ -484,9 +486,11 @@ pub(crate) fn show_health(
                 if image.image != frame {
                     image.image = frame;
                 }
-                *visibility = Visibility::Inherited;
+                visibility.set_if_neq(Visibility::Inherited);
             }
-            None => *visibility = Visibility::Hidden,
+            None => {
+                visibility.set_if_neq(Visibility::Hidden);
+            }
         }
     }
     for (rect, frame) in wanted {

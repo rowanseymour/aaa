@@ -329,15 +329,15 @@ pub fn show_hq_banners(
             .then_some(over)
             .and_then(|over| on_view(camera, &global, side, over))
         else {
-            *visibility = Visibility::Hidden;
+            visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
-        *visibility = Visibility::Inherited;
+        visibility.set_if_neq(Visibility::Inherited);
         crate::ui_scale::place_in_view(&mut node, camera, rect, &ui);
         // As near as an organization's banner there, flying lower, would be.
         let low = over - Vec3::Y * (HQ_HEIGHT - HEIGHT);
         let near = camera.world_to_viewport(&global, low).map_or(p.y, |p| p.y);
-        *z = ZIndex(near as i32);
+        z.set_if_neq(ZIndex(near as i32));
         let shown = [banner.plate, banner.shortage, banner.focus];
         let focused = *focus == Focus::Building(b);
         let owner = building.owner;
@@ -469,7 +469,7 @@ pub fn show_banners(
     let mut short: HashMap<u32, bool> = HashMap::new();
     for (banner, mut node, mut z, mut visibility) in &mut banners {
         if letterboxed {
-            *visibility = Visibility::Hidden;
+            visibility.set_if_neq(Visibility::Hidden);
             continue;
         }
         let organization = &sim.0.organizations[banner.organization];
@@ -506,13 +506,13 @@ pub fn show_banners(
             || dropping && fog.at(organization.position) == tgsim::Seen::Visible;
         let at = at.filter(|_| seen);
         let Some((p, rect)) = at.and_then(|at| on_view(camera, &global, side, at)) else {
-            *visibility = Visibility::Hidden;
+            visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
-        *visibility = Visibility::Inherited;
+        visibility.set_if_neq(Visibility::Inherited);
         crate::ui_scale::place_in_view(&mut node, camera, rect, &ui);
         // Lower on the screen is nearer the camera.
-        *z = ZIndex(p.y as i32);
+        z.set_if_neq(ZIndex(p.y as i32));
         if let Ok((_, mut v)) = layers.get_mut(banner.engaged) {
             v.set_if_neq(visible(!organization.engaged.is_empty()));
         }
@@ -600,7 +600,7 @@ pub fn badge_banners(
                 .flatten()
                 .and_then(|level| banners.rank(&loaded.game, assets, flies, level));
             if let Ok((mut node, mut visibility)) = layers.get_mut(banner.rank) {
-                *visibility = visible(image.is_some());
+                visibility.set_if_neq(visible(image.is_some()));
                 // Made with no image, it starts clear.
                 node.color = Color::WHITE;
                 node.image = image.unwrap_or_default();
@@ -620,7 +620,7 @@ pub fn badge_banners(
         let badge = wears.and_then(|(hq, _)| {
             badge(&sim.0, banners, &loaded.game, assets, template.as_str(), hq)
         });
-        *visibility = visible(badge.is_some());
+        visibility.set_if_neq(visible(badge.is_some()));
         // Made with no image, it starts clear.
         image.color = Color::WHITE;
         image.image = badge.unwrap_or_default();

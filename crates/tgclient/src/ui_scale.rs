@@ -37,7 +37,7 @@ pub(crate) const MARGIN: f32 = 12.0;
 
 /// How big the player wants the interface drawn; [`UiScale`] is this, less
 /// as a narrow window needs to fit the bottom of the screen in.
-#[derive(Resource)]
+#[derive(Resource, PartialEq)]
 pub(crate) struct UiScaleSetting(pub(crate) f32);
 
 /// How wide our interface's row along the top of the window is at its

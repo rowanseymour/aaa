@@ -475,12 +475,13 @@ fn ask_play(
     match unfinished {
         Some(before) if !remembered.dependencies_waived => {
             let strings = data.0.strings();
-            let question = crate::ui::said(&strings)(
-                "campaign_dependent_campaign_confirm|ss",
-                "Playing the %s is recommended before playing %s. Do you wish to continue?",
-            )
-            .replacen("%s", &before.name, 1)
-            .replacen("%s", &c.name, 1);
+            let question = crate::actions::fill(
+                &crate::ui::said(&strings)(
+                    "campaign_dependent_campaign_confirm|ss",
+                    "Playing the %s is recommended before playing %s. Do you wish to continue?",
+                ),
+                &[&before.name, &c.name],
+            );
             let yes =
                 |_: On<Activate>, mut commands: Commands, mut remembered: ResMut<Remembered>| {
                     remembered.dependencies_waived = true;

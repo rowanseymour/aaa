@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use crate::START_LOCATION as START;
 use tgck::map::Terrain;
 use tgdata::{Around, Body, Id, ObjectGroup, RandomMapSetup, Shape, TerrainKind};
 
@@ -955,8 +956,6 @@ impl<'w, 'a, 's> Placing<'w, 'a, 's> {
         }
     }
 }
-
-const START: &str = "start_loc";
 
 /// The groups placement places, in order: the actor groups that take part
 /// in the match, then every doodad group.

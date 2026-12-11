@@ -531,10 +531,7 @@ fn march(
         let of_one = |n: u32| chance([body, lap, m.place as u32, n]);
         let count = 7 + (of_body(0) * 10.0) as usize;
         let files = 2 + (of_body(1) * 3.0) as usize;
-        visibility.set_if_neq(match m.place < count {
-            true => Visibility::Inherited,
-            false => Visibility::Hidden,
-        });
+        visibility.set_if_neq(crate::ui::visible(m.place < count));
         let (rank, file) = ((m.place / files) as f32, (m.place % files) as f32);
         let mut back = rank * SPACING + (of_one(0) - 0.5) * 0.9 * SPACING;
         if of_one(1) < 0.1 {
@@ -591,10 +588,7 @@ fn fly(
     for (f, mut transform, mut visibility, playing) in &mut planes {
         let crossing = 2.0 * PASS / f.speed;
         let into = t.rem_euclid(PLANE_WAIT + crossing) - PLANE_WAIT;
-        visibility.set_if_neq(match into >= 0.0 {
-            true => Visibility::Inherited,
-            false => Visibility::Hidden,
-        });
+        visibility.set_if_neq(crate::ui::visible(into >= 0.0));
         // High up, it's seen further up the screen than the ground under
         // it: its line runs nearer the camera to be seen over the focus,
         // and left of it, clear of the menu.

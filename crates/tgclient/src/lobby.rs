@@ -1262,11 +1262,8 @@ fn choose_saved(world: &mut World) {
         Ok(chosen) => chosen,
         Err(said) => return crate::saves::tell(world, said),
     };
-    if save.header.world_war() {
-        return crate::saves::tell(world, words.wrong_kind.replacen("%s", &shown, 1));
-    }
-    if save.header.campaign.is_some() {
-        return crate::saves::tell(world, words.other_campaign(&shown));
+    if let Some(said) = words.not_plain(&save.header, &shown) {
+        return crate::saves::tell(world, said);
     }
     let kind = dialog.kind;
     (world.resource_mut::<crate::saves::LastUsed>()).used(kind, save.file.clone());

@@ -474,7 +474,7 @@ fn parts(
     for (side, at) in &placement.starts {
         things.push(actor(
             id(),
-            "start_loc",
+            crate::START_LOCATION,
             owner(side),
             *at,
             [0.0, -1.0],

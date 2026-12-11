@@ -113,8 +113,10 @@ pub(crate) fn load(world: &mut World) {
         Ok(brief) => brief,
         Err(e) => {
             error!("{e}");
-            let said = words.not_loaded.replacen("%s", &shown, 1);
-            return tell(world, said.replacen("%s", &e, 1));
+            return tell(
+                world,
+                crate::actions::fill(&words.not_loaded, &[&shown, &e]),
+            );
         }
     };
     world.resource_mut::<LastUsed>().used(kind, file.clone());

@@ -1299,15 +1299,6 @@ struct SpeedSlider;
 #[derive(Component)]
 struct SpeedLevel;
 
-/// What the speed slider moves in, as a power of two.
-const SPEED_STEP: f32 = 0.5;
-
-/// `power`, a speed as a power of two, to the slider's nearest step
-/// within `speeds`.
-fn stepped(power: f32, speeds: &std::ops::RangeInclusive<f32>) -> f32 {
-    ((power / SPEED_STEP).round() * SPEED_STEP).clamp(*speeds.start(), *speeds.end())
-}
-
 /// The match whose speed the slider sets, while this machine may set it.
 fn speed_set_by<'a>(
     screen: &State<Screen>,
@@ -1333,7 +1324,7 @@ fn show_speed(
 ) {
     let set_by = speed_set_by(&screen, orders.as_deref(), sim.as_deref());
     let speeds = &options.speeds;
-    let power = stepped(set_by.map_or(0.0, |o| o.speeding().log2()), speeds);
+    let power = crate::clock::stepped(set_by.map_or(0.0, |o| o.speeding().log2()), 0.0, speeds);
     for (slider, value, disabled) in &sliders {
         let at = share(speeds, power);
         if value.0 != at {
@@ -1380,7 +1371,7 @@ fn set_speed(
     if speed_set_by(&screen, Some(orders), sim.as_deref()).is_none() {
         return;
     }
-    let power = stepped(along(&options.speeds, change.value), &options.speeds);
+    let power = crate::clock::stepped(along(&options.speeds, change.value), 0.0, &options.speeds);
     if (orders.speeding().log2() - power).abs() > f32::EPSILON {
         let asked = vec![Action::Speed(power.exp2())];
         crate::clock::ask(orders, displays.as_deref_mut(), asked);
@@ -1737,9 +1728,7 @@ fn choose_ui_scale(
     mut open: ResMut<Open>,
 ) {
     if let Ok(choice) = choices.get(activate.entity) {
-        if setting.0 != choice.0 {
-            setting.0 = choice.0;
-        }
+        setting.set_if_neq(UiScaleSetting(choice.0));
         *open = Open::Nothing;
     }
 }

@@ -270,8 +270,8 @@ pub(crate) fn setup(
     };
     let start = || {
         let mut things = map.things.iter();
-        let start =
-            things.find(|t| t.head.template == "start_loc" && tgmap::owner(t).is_some_and(own));
+        let start = things
+            .find(|t| t.head.template == tgmap::START_LOCATION && tgmap::owner(t).is_some_and(own));
         start.map(|t| [t.head.position[0], t.head.position[1]])
     };
     let cam = match organization.or_else(building).or_else(start) {
@@ -743,7 +743,9 @@ pub(crate) fn show_units(
                 p.use_ability(ids);
             }
         }
-        (transform.translation, transform.rotation) = pose(
+        // Set only as it changes, so units standing still aren't moved anew.
+        let mut placed = *transform;
+        (placed.translation, placed.rotation) = pose(
             &loaded.map.ground,
             unit.drawn_at(t),
             unit.facing,
@@ -756,10 +758,11 @@ pub(crate) fn show_units(
             let ground = &loaded.map.ground;
             let at = unit.drawn_at(t);
             let (over, turned) = pose(ground, at, unit.facing, None, Footing::Ground);
-            transform.translation = over + Vec3::Y * taxi;
-            transform.rotation = crate::deliveries::nose_down(unit.facing, dive) * turned;
+            placed.translation = over + Vec3::Y * taxi;
+            placed.rotation = crate::deliveries::nose_down(unit.facing, dive) * turned;
         }
-        transform.translation.y -= view.depth * sunk.unwrap_or(1.0);
+        placed.translation.y -= view.depth * sunk.unwrap_or(1.0);
+        transform.set_if_neq(placed);
         if unit.alive() && unit.moving() != view.moving {
             view.moving = unit.moving();
             let event: fn(&tgdata::ObjectAudio) -> &Vec<_> = match view.moving {
@@ -864,8 +867,10 @@ fn turn_turrets(
     steps: u64,
     t: f32,
 ) {
-    let aims: Vec<f32> = aims.iter().map(|aim| aim.yaw).collect();
-    drawn.update(steps, turret_yaws(fighter, &aims));
+    if drawn.steps != Some(steps) {
+        let aims: Vec<f32> = aims.iter().map(|aim| aim.yaw).collect();
+        drawn.update(steps, turret_yaws(fighter, &aims));
+    }
     for (node, yaw) in turret_turns(fighter, drawn, t) {
         playing.turn(node.as_str(), yaw);
     }

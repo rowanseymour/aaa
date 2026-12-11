@@ -489,7 +489,11 @@ pub(crate) fn write_whole(path: &Path, text: impl AsRef<[u8]>) -> Result<(), Str
     partial.push(".new");
     let partial = PathBuf::from(partial);
     std::fs::write(&partial, text).map_err(|e| e.to_string())?;
-    std::fs::rename(&partial, path).map_err(|e| e.to_string())
+    std::fs::rename(&partial, path).map_err(|e| {
+        // Not left beside the files for whatever reads the folder next.
+        let _ = std::fs::remove_file(&partial);
+        e.to_string()
+    })
 }
 
 /// Keeps the options the player changes in [`Saved`], writing them once
