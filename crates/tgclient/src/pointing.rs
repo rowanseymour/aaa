@@ -37,7 +37,7 @@ impl GroundCursor<'_, '_> {
     pub(crate) fn at(&self, ground: &Ground) -> Option<[f32; 2]> {
         match self.placed.as_ref().and_then(|p| p.0) {
             Some(p) => Some(p),
-            None => pointed(&self.windows, &self.cameras, ground),
+            None => pick_ground(ground, self.ray()?),
         }
     }
 
@@ -53,6 +53,7 @@ impl GroundCursor<'_, '_> {
             return None;
         };
         let cursor = window.cursor_position()?;
+        // Not beside the view, where it's cut narrower than the window.
         if !camera.logical_viewport_rect()?.contains(cursor) {
             return None;
         }
@@ -137,23 +138,6 @@ pub(crate) fn nearest(
 }
 
 /// The point on the ground under the window's cursor, in world units.
-fn pointed(
-    windows: &Query<&Window, With<PrimaryWindow>>,
-    cameras: &Query<(&Camera, &GlobalTransform, &RtsCamera)>,
-    ground: &Ground,
-) -> Option<[f32; 2]> {
-    let (Ok(window), Ok((camera, transform, _))) = (windows.single(), cameras.single()) else {
-        return None;
-    };
-    let cursor = window.cursor_position()?;
-    // Not beside the view, where it's cut narrower than the window.
-    if !camera.logical_viewport_rect()?.contains(cursor) {
-        return None;
-    }
-    let ray = camera.viewport_to_world(transform, cursor).ok()?;
-    pick_ground(ground, ray)
-}
-
 /// Finds what the cursor is over: the organization or HQ whose banner it's on,
 /// else the organization of the nearest unit within reach of the ground it
 /// points at, else the building standing there; nothing while it's on the

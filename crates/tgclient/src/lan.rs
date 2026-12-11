@@ -608,8 +608,8 @@ fn refresh_now(mut browser: ResMut<Browser>) {
     start_search(&mut browser, false);
 }
 
-fn refresh(_: On<Activate>, mut browser: ResMut<Browser>) {
-    start_search(&mut browser, false);
+fn refresh(_: On<Activate>, browser: ResMut<Browser>) {
+    refresh_now(browser);
 }
 
 /// Starts a search, stopping any under way: a fresh one empties the list,

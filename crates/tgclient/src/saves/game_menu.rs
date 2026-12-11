@@ -134,8 +134,10 @@ fn save(world: &mut World, file: PathBuf, shown: String) {
         Ok(()) => ("GENERIC_EVENT", words.saved_game.replacen("%s", &shown, 1)),
         Err(e) => {
             error!("saving {}: {e}", file.display());
-            let said = words.not_saved.replacen("%s", &shown, 1);
-            ("GENERIC_ERROR", said.replacen("%s", &e, 1))
+            (
+                "GENERIC_ERROR",
+                crate::actions::fill(&words.not_saved, &[&shown, &e]),
+            )
         }
     };
     let now = world.resource::<Time>().elapsed_secs();
@@ -185,20 +187,18 @@ fn load(world: &mut World) {
         Err(said) => return super::tell(world, said),
     };
     let kind = dialog.kind;
-    if save.header.world_war() {
-        return super::tell(world, words.wrong_kind.replacen("%s", &shown, 1));
-    }
-    // One of a campaign's, which only a campaign loads.
-    if save.header.campaign.is_some() {
-        return super::tell(world, words.other_campaign(&shown));
+    if let Some(said) = words.not_plain(&save.header, &shown) {
+        return super::tell(world, said);
     }
     let file = save.file;
     let brief = match tgmap::Brief::load_saved(&game, &file) {
         Ok(brief) => brief,
         Err(e) => {
             error!("{e}");
-            let said = words.not_loaded.replacen("%s", &shown, 1);
-            return super::tell(world, said.replacen("%s", &e, 1));
+            return super::tell(
+                world,
+                crate::actions::fill(&words.not_loaded, &[&shown, &e]),
+            );
         }
     };
     (world.resource_mut::<super::LastUsed>()).used(kind, file.clone());

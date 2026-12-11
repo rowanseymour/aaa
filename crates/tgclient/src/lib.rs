@@ -149,7 +149,7 @@ use views::{
 };
 
 /// What a game's program says of it that its data doesn't.
-#[derive(Resource, Clone)]
+#[derive(Clone)]
 pub struct Program {
     /// The program's name, for its usage, errors and the folder its
     /// options are kept in.
@@ -1113,8 +1113,7 @@ pub fn run(program: Program) -> ExitCode {
             .before(hud::original::fit_view)
             .before(bevy::ui::UiSystems::Prepare),
     );
-    app.add_systems(Last, orders::leave_on_exit)
-        .insert_resource(program);
+    app.add_systems(Last, orders::leave_on_exit);
     match app.run() {
         AppExit::Success => ExitCode::SUCCESS,
         AppExit::Error(code) => ExitCode::from(code.get()),

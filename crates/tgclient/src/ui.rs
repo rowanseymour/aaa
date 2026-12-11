@@ -600,46 +600,35 @@ pub fn backed(surface: Surface, node: Node) -> impl Bundle {
 
 /// A [`backed`] box with the interface's rounded corners.
 pub fn panel(surface: Surface, node: Node) -> impl Bundle {
-    backed(
-        surface,
-        Node {
-            border_radius: BorderRadius::all(px(CORNER)),
-            ..node
-        },
-    )
+    rounded(surface, node, BorderRadius::all)
 }
 
 /// A [`panel`] that sits on the window's lower edge, so rounded only at
 /// the top.
 pub fn shelf(surface: Surface, node: Node) -> impl Bundle {
-    backed(
-        surface,
-        Node {
-            border_radius: BorderRadius::top(px(CORNER)),
-            ..node
-        },
-    )
+    rounded(surface, node, BorderRadius::top)
 }
 
 /// A [`panel`] that sits on the window's left edge, so rounded only on
 /// the right.
 pub fn ledge(surface: Surface, node: Node) -> impl Bundle {
-    backed(
-        surface,
-        Node {
-            border_radius: BorderRadius::right(px(CORNER)),
-            ..node
-        },
-    )
+    rounded(surface, node, BorderRadius::right)
 }
 
 /// A [`panel`] hung from the window's top edge, so rounded only at the
 /// bottom.
 pub fn hanging(surface: Surface, node: Node) -> impl Bundle {
+    rounded(surface, node, BorderRadius::bottom)
+}
+
+/// A [`backed`] box with the interface's corner rounded where `radius`
+/// puts it.
+fn rounded(surface: Surface, node: Node, radius: fn(Val) -> BorderRadius) -> impl Bundle {
+    let border_radius = radius(px(CORNER));
     backed(
         surface,
         Node {
-            border_radius: BorderRadius::bottom(px(CORNER)),
+            border_radius,
             ..node
         },
     )

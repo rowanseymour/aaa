@@ -189,8 +189,22 @@ impl Words {
     ///
     /// [saved-games#load-refusals]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
     pub(crate) fn other_campaign(&self, shown: &str) -> String {
-        let said = self.not_loaded.replacen("%s", shown, 1);
-        said.replacen("%s", &self.other_campaign, 1)
+        crate::actions::fill(&self.not_loaded, &[shown, &self.other_campaign])
+    }
+
+    /// What's said of loading the save shown as `shown` outside the
+    /// campaigns, if it's one only a campaign loads
+    /// ([saved-games#load-refusals]).
+    ///
+    /// [saved-games#load-refusals]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    pub(crate) fn not_plain(&self, header: &SaveHeader, shown: &str) -> Option<String> {
+        if header.world_war() {
+            Some(self.wrong_kind.replacen("%s", shown, 1))
+        } else if header.campaign.is_some() {
+            Some(self.other_campaign(shown))
+        } else {
+            None
+        }
     }
 }
 

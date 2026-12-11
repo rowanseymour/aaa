@@ -13,6 +13,7 @@ use bevy::ui_widgets::Activate;
 use tgdata::{DynamicCampaign, Id, MetaGameArmy, MetaGameMap, MgDivision, Strings};
 use tgsim::metagame::{Arrival, Campaign, Place, Posted, Refusal, Side};
 
+use crate::actions::fill;
 use crate::ui::{Font, Ink, SpawnButton, Surface, called, disabled, label, panel, toggle};
 use crate::{Data, Screen, Seed, menu};
 
@@ -183,15 +184,6 @@ pub(crate) fn date_label((month, year): (u32, i32)) -> String {
     ];
     let month = MONTHS[(month as usize).clamp(1, 12) - 1];
     format!("{month} {:02}", year.rem_euclid(100))
-}
-
-/// `format` with each `%s` filled from `words` in turn.
-fn fill(format: &str, words: &[&str]) -> String {
-    let mut out = format.to_string();
-    for w in words {
-        out = out.replacen("%s", w, 1);
-    }
-    out
 }
 
 /// What's posted, as the log words it; none for what it doesn't show.

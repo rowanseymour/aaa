@@ -93,8 +93,13 @@ impl Volumes {
     }
 
     pub fn get(&self, channel: Channel) -> f32 {
-        let mut copy = *self;
-        *copy.level_mut(channel)
+        let v = &self.levels;
+        match channel {
+            Channel::Main => v.main,
+            Channel::Fx => v.fx,
+            Channel::Speech => v.speech,
+            Channel::Music => v.music,
+        }
     }
 
     pub fn set(&mut self, channel: Channel, to: f32) {

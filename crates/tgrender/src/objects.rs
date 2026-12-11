@@ -31,7 +31,7 @@ const UNOWNED: [f32; 3] = [0.5, 0.5, 0.5];
 
 fn kind(thing: &Thing, organizations: &HashSet<Id>, should_have_model: bool) -> Kind {
     let template = Id::from(thing.head.template.as_str());
-    if template == Id::from("start_loc") {
+    if template == Id::from(tgmap::START_LOCATION) {
         Kind::Start
     } else if organizations.contains(&template) {
         Kind::Organization(tgmap::owner(thing).unwrap_or(0))

@@ -1961,7 +1961,7 @@ pub fn state(
             {
                 None
             }
-            Status::Building(b) => hq_state(sim, b).unwrap_or_else(|| Some(building_state(sim, b))),
+            Status::Building(b) => Some(hq_state(sim, b).unwrap_or_else(|| building_state(sim, b))),
             Status::Structure(b) => Some(building_state(sim, b)),
             Status::Unit(u) => unit_state(sim, u),
         };
@@ -2043,12 +2043,12 @@ fn doing(sim: &World, r: usize) -> &'static str {
 /// What an HQ's building is doing, where that's its organization's state:
 /// all but packing and unpacking, which are the building's own, and not
 /// once another side has taken the building from it.
-fn hq_state(sim: &World, b: usize) -> Option<Option<&'static str>> {
+fn hq_state(sim: &World, b: usize) -> Option<&'static str> {
     let building = &sim.buildings[b];
     let r = building.unpacked_from?;
     let moving = building.packing.is_some() || building.unpacking.is_some();
     let held = sim.organizations[r].owner == building.owner;
-    (held && !moving).then(|| Some(doing(sim, r)))
+    (held && !moving).then(|| doing(sim, r))
 }
 
 /// What a building's doing, as the game's actor state ids. One that packs
@@ -3282,7 +3282,7 @@ mod tests {
     #[test]
     fn an_hq_says_what_its_organization_is_doing_but_while_it_moves_in_or_out() {
         let mut sim = unpacked_hq();
-        assert_eq!(hq_state(&sim, 0), Some(Some("mind_resting")));
+        assert_eq!(hq_state(&sim, 0), Some("mind_resting"));
         sim.buildings[0].unpacking = Some((0.0, 10.0));
         assert_eq!(hq_state(&sim, 0), None);
         sim.buildings[0].unpacking = None;

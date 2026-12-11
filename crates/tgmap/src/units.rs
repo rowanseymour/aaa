@@ -302,6 +302,9 @@ pub(crate) fn ranges_of(ranges: &HashMap<Id, Ranges>, template: &str) -> Ranges 
     ranges.get(&Id::from(template)).copied().unwrap_or_default()
 }
 
+/// The template of the object marking where a player starts.
+pub const START_LOCATION: &str = "start_loc";
+
 /// The player that owns a placed object, where the map records one.
 pub fn owner(thing: &Thing) -> Option<u32> {
     thing.actor().map(|a| a.kingdom).filter(|&k| k != 0)

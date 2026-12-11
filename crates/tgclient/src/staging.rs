@@ -179,8 +179,6 @@ struct Log(Vec<String>);
 /// Where the lobby's multiplayer controls go, and its log.
 #[derive(Component)]
 pub(crate) struct Controls;
-#[derive(Component)]
-pub(crate) struct LogPanel;
 /// Where the log's latest lines are listed, in the lobby and in the
 /// connection dialog over it.
 #[derive(Component)]
@@ -245,7 +243,6 @@ pub(crate) fn spawn_log(commands: &mut Commands, parent: Entity) {
     let log = commands
         .spawn((
             ChildOf(parent),
-            LogPanel,
             panel(
                 Surface::Panel,
                 Node {
@@ -649,9 +646,7 @@ fn take_saved(user: Option<&Path>, name: &str, bytes: &[u8]) {
     else {
         return warn!("{name}: nowhere to put it");
     };
-    let written = (path.parent().map_or(Ok(()), std::fs::create_dir_all))
-        .and_then(|()| std::fs::write(&path, bytes));
-    if let Err(e) = written {
+    if let Err(e) = crate::saved::write_whole(&path, bytes) {
         warn!("{}: {e}", path.display());
     }
 }
@@ -663,9 +658,7 @@ fn take_map(data: &mut Data, name: &str, bytes: &[u8]) {
     let Some(path) = data.0.work_path(name) else {
         return warn!("{name}: nowhere to put it");
     };
-    let written = (path.parent().map_or(Ok(()), std::fs::create_dir_all))
-        .and_then(|()| std::fs::write(&path, bytes));
-    if let Err(e) = written {
+    if let Err(e) = crate::saved::write_whole(&path, bytes) {
         return warn!("{}: {e}", path.display());
     }
     match data.0.reopen() {

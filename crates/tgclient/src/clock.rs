@@ -71,8 +71,8 @@ fn wanted(
         wanted.push(Action::Pause(!paused));
     }
     for (name, to) in [
-        (SPEED_UP, stepped(now, 0.5, speeds)),
-        (SPEED_DOWN, stepped(now, -0.5, speeds)),
+        (SPEED_UP, stepped(now, SPEED_STEP, speeds)),
+        (SPEED_DOWN, stepped(now, -SPEED_STEP, speeds)),
         (SPEED, 0.0f32.clamp(*speeds.start(), *speeds.end())),
     ] {
         if wants(name) {
@@ -82,10 +82,13 @@ fn wanted(
     wanted
 }
 
+/// What speed moves in, as a power of two.
+const SPEED_STEP: f32 = 0.5;
+
 /// The speed, as a power of two, a step `by` from `now` comes to: from
-/// `now` to the nearest half, kept within `speeds`.
-fn stepped(now: f32, by: f32, speeds: &RangeInclusive<f32>) -> f32 {
-    let nearest = (now * 2.0).round() / 2.0;
+/// `now` to the nearest [`SPEED_STEP`], kept within `speeds`.
+pub(crate) fn stepped(now: f32, by: f32, speeds: &RangeInclusive<f32>) -> f32 {
+    let nearest = (now / SPEED_STEP).round() * SPEED_STEP;
     (nearest + by).clamp(*speeds.start(), *speeds.end())
 }
 

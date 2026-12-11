@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+use bevy::image::TRANSPARENT_IMAGE_HANDLE;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
@@ -675,14 +676,18 @@ fn fill_in<C: Connected>(
     for (mut image, PingGlyphOf(client)) in &mut glyphs {
         let ms = seat(*client).and_then(|s| s.ping);
         let glyph = ms.and_then(|ms| look.pings.get(look.ping.glyph(ms)?));
-        let glyph = glyph.cloned().unwrap_or_else(none);
+        let glyph = glyph.cloned().unwrap_or(TRANSPARENT_IMAGE_HANDLE);
         if image.image != glyph {
             image.image = glyph;
         }
     }
     for (mut image, mut hint, StandingOf(client)) in &mut marks {
         let standing = seat(*client).map_or(Standing::Ok, |s| s.standing);
-        let mark = look.standings.get(&standing).cloned().unwrap_or_else(none);
+        let mark = look
+            .standings
+            .get(&standing)
+            .cloned()
+            .unwrap_or(TRANSPARENT_IMAGE_HANDLE);
         if image.image != mark {
             image.image = mark;
         }
@@ -705,12 +710,6 @@ fn row() -> Node {
         column_gap: px(6),
         ..default()
     }
-}
-
-/// What an icon with nothing to draw draws: nothing, where a default
-/// handle would draw white.
-fn none() -> Handle<Image> {
-    ImageNode::default().image
 }
 
 /// An icon, or the room for one where there's none to draw.

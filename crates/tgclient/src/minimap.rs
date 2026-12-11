@@ -552,21 +552,24 @@ fn draw_ground(map: &Map, colours: &[[f32; 3]]) -> Vec<u8> {
     let size = map.ground.size();
     let tile = size / terrain.side as f32;
     let mut pixels = vec![0; PIXELS * PIXELS * 4];
-    for row in 0..PIXELS {
-        for col in 0..PIXELS {
-            let centre = (Vec2::new(col as f32, row as f32) + 0.5) / PIXELS as f32;
-            let [x, y] = from_image(size, centre);
-            if !(0.0..size).contains(&x) || !(0.0..size).contains(&y) {
-                continue;
-            }
-            let (tx, ty) = ((x / tile) as usize, (y / tile) as usize);
-            let kind = terrain.at(tx, ty).terrain as usize;
-            let [r, g, b] = rgb(colours.get(kind).copied().unwrap_or([0.5; 3]));
-            let at = (row * PIXELS + col) * 4;
-            pixels[at..at + 4].copy_from_slice(&[r, g, b, 255]);
-        }
+    for (at, x, y) in pixels_on_map(size) {
+        let (tx, ty) = ((x / tile) as usize, (y / tile) as usize);
+        let kind = terrain.at(tx, ty).terrain as usize;
+        let [r, g, b] = rgb(colours.get(kind).copied().unwrap_or([0.5; 3]));
+        pixels[at..at + 4].copy_from_slice(&[r, g, b, 255]);
     }
     pixels
+}
+
+/// Each of the image's pixels that lies on the map: where its bytes start,
+/// and the point on the map at its centre.
+fn pixels_on_map(size: f32) -> impl Iterator<Item = (usize, f32, f32)> {
+    (0..PIXELS * PIXELS).filter_map(move |i| {
+        let (row, col) = (i / PIXELS, i % PIXELS);
+        let centre = (Vec2::new(col as f32, row as f32) + 0.5) / PIXELS as f32;
+        let [x, y] = from_image(size, centre);
+        ((0.0..size).contains(&x) && (0.0..size).contains(&y)).then_some((i * 4, x, y))
+    })
 }
 
 /// A pixel on the map and the tiles its fog blends between: those whose
@@ -581,44 +584,30 @@ struct Sample {
 
 fn samples(size: f32) -> Vec<Sample> {
     let tile = tgck::map::CELL_SIZE;
-    let mut samples = Vec::new();
-    for row in 0..PIXELS {
-        for col in 0..PIXELS {
-            let centre = (Vec2::new(col as f32, row as f32) + 0.5) / PIXELS as f32;
-            let [x, y] = from_image(size, centre);
-            if !(0.0..size).contains(&x) || !(0.0..size).contains(&y) {
-                continue;
-            }
+    pixels_on_map(size)
+        .map(|(pixel, x, y)| {
             let (fx, fy) = (x / tile - 0.5, y / tile - 0.5);
             let (x0, y0) = (fx.floor(), fy.floor());
-            samples.push(Sample {
-                pixel: (row * PIXELS + col) * 4,
+            Sample {
+                pixel,
                 tile: Tile::new(x0 as i32, y0 as i32),
                 across: fx - x0,
                 up: fy - y0,
-            });
-        }
-    }
-    samples
+            }
+        })
+        .collect()
 }
 
 /// Each pixel of the image on the map and the picture's pixel under it
 /// (`minimap#picture-size`).
 fn spots(size: f32, [width, height]: [usize; 2]) -> Vec<(usize, usize)> {
-    let mut spots = Vec::new();
-    for row in 0..PIXELS {
-        for col in 0..PIXELS {
-            let centre = (Vec2::new(col as f32, row as f32) + 0.5) / PIXELS as f32;
-            let [x, y] = from_image(size, centre);
-            if !(0.0..size).contains(&x) || !(0.0..size).contains(&y) {
-                continue;
-            }
+    pixels_on_map(size)
+        .map(|(pixel, x, y)| {
             let px = ((x * width as f32 / size) as usize).min(width - 1);
             let py = ((y * height as f32 / size) as usize).min(height - 1);
-            spots.push(((row * PIXELS + col) * 4, py * width + px));
-        }
-    }
-    spots
+            (pixel, py * width + px)
+        })
+        .collect()
 }
 
 /// How bright the minimap's ground is under the fog, of its full
