@@ -13,6 +13,10 @@ use crate::abilities::Rating;
 use crate::combat::Aimed;
 use crate::delivery::Plunge;
 use crate::targets::User;
+mod saved;
+
+pub use saved::{SavedAir, SavedGroup, SavedJob, SavedPhase, SavedSortie, SavedStock};
+
 use crate::{
     Footing, Left, Notice, Piece, Refused, Relation, State, Target, World, ahead, bounding_radius,
     distance, dot, rotated, turn_between, within, within_strictly,
@@ -79,6 +83,8 @@ pub struct Airbase {
     pub hangar: Vec<Berth>,
     /// Whether its air attacks take an escort.
     pub escort: bool,
+    /// When its runway last launched a plane, as a saved game had it.
+    pub launched: Option<f32>,
     /// The enemies it has noticed near it, in the order it noticed them.
     pub intruders: Vec<Piece>,
     /// What's in its guard zone, by the tile each is on and whose it is.
@@ -1455,11 +1461,10 @@ impl World {
         if delay <= 0.0 || !self.base_standing(base) {
             return;
         }
-        let last = (self.sorties.iter())
-            .filter(|o| o.airfield == base && !o.elsewhere)
-            .filter_map(|o| o.took_off)
-            .reduce(f32::max);
-        if last.is_some_and(|t| self.time < t + delay) {
+        if self
+            .last_takeoff(base)
+            .is_some_and(|t| self.time < t + delay)
+        {
             return;
         }
         let alive = |o: &Sortie| o.plane.is_some_and(|u| self.units[u].died.is_none());
@@ -1468,9 +1473,29 @@ impl World {
         else {
             return;
         };
-        let strip = self.strip(base);
+        let legs = self.takeoff_legs(s);
         let template = self.sorties[s].template.clone();
         let taxi = self.taxi(&template);
+        let sortie = &mut self.sorties[s];
+        (sortie.stage, sortie.took_off, sortie.legs) = (Stage::TakingOff, Some(self.time), legs);
+        sortie.speed = taxi.taxi_speed;
+        log::debug!("{template} took off from {base:?}");
+    }
+
+    /// When `base`'s runway last launched a plane, if it has.
+    fn last_takeoff(&self, base: Target) -> Option<f32> {
+        (self.sorties.iter())
+            .filter(|o| o.airfield == base && !o.elsewhere)
+            .filter_map(|o| o.took_off)
+            .chain(self.airbase(base).launched)
+            .reduce(f32::max)
+    }
+
+    /// The legs sortie `s`'s plane flies from its hangar, along its
+    /// airfield's runway and up to its height.
+    fn takeoff_legs(&self, s: usize) -> Vec<Plan> {
+        let strip = self.strip(self.sorties[s].airfield);
+        let taxi = self.taxi(&self.sorties[s].template);
         let full = self.sorties[s].plane.map_or(0.0, |u| self.flying_speed(u));
         // Each leg on the ground at its runway point's height.
         let ground = |to, way, raised: f32, speed| Plan {
@@ -1504,10 +1529,7 @@ impl World {
             height: taxi.height,
             speed: full,
         });
-        let sortie = &mut self.sorties[s];
-        (sortie.stage, sortie.took_off, sortie.legs) = (Stage::TakingOff, Some(self.time), legs);
-        sortie.speed = taxi.taxi_speed;
-        log::debug!("{template} took off from {base:?}");
+        legs
     }
 
     /// How fast the plane at `u` flies: its top speed as its properties
@@ -2521,17 +2543,7 @@ impl World {
     fn another_home(&self, s: usize) -> Option<Target> {
         let sortie = &self.sorties[s];
         let at = sortie.plane.map_or([0.0; 2], |u| self.units[u].position);
-        (self.bases().into_iter())
-            .filter(|&base| base != sortie.airfield)
-            .filter(|&base| {
-                self.base_standing(base)
-                    && self.owner(base) == sortie.owner
-                    && (self.airbase(base).hangar.iter()).any(|p| p.template == sortie.template)
-            })
-            .min_by(|&a, &c| {
-                let d = |base: Target| distance(at, self.base_place(base).0);
-                d(a).total_cmp(&d(c))
-            })
+        self.nearest_base(at, sortie.owner, &sortie.template, Some(sortie.airfield))
     }
 
     /// Has the plane of sortie `s`, with nowhere to come home to, die
@@ -2906,6 +2918,7 @@ crate::hash::digest!(Berth {
 crate::hash::digest!(Airbase {
     hangar,
     escort,
+    launched,
     intruders,
     inside
 });

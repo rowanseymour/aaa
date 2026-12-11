@@ -54,6 +54,7 @@ pub enum Component {
     Hq(Hq),
     Aircraft(Aircraft),
     Transport(Box<Transport>),
+    Denizen(Denizen),
     Mind(Box<Mind>),
     /// Not decoded, but read to its exact end.
     Framed {
@@ -190,6 +191,7 @@ decoded! {
     HQ => Hq,
     AIRCRAFT => Aircraft,
     TRANSPORT => Transport,
+    DENIZEN => Denizen,
 }
 
 /// A component's state that decodes into a type of its own.
@@ -229,6 +231,7 @@ decode_plain! {
     Hq: |h| Some(h.updatable);
     Projectile: |p| Some(p.updatable);
     Aircraft: |a| Some(a.updatable);
+    Denizen: |d| Some(d.updatable);
 }
 
 impl Decode for Box<Transport> {
@@ -348,6 +351,101 @@ pub struct Supply {
     pub updatable: Option<Updatable>,
     pub stockpile: Option<f32>,
     pub organization: Option<u32>,
+}
+
+/// The Denizen component, the `denizen` of `rmp.ksy`: what a building or
+/// carrier keeps for the things it houses, such as its planes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Denizen {
+    pub updatable: Updatable,
+    pub version: u32,
+    pub sallied: Option<bool>,
+    pub escort: Option<bool>,
+    /// From version 3, a place for each thing it houses.
+    pub inventory: Option<Vec<DenizenItem>>,
+    /// The game time its runway last launched a plane.
+    pub last_takeoff: Option<f32>,
+    /// From version 3, the thing ids of the planes waiting for its runway,
+    /// in turn, and the ids of its sorties under way.
+    pub waiting: Option<Vec<u32>>,
+    pub sorties: Option<Vec<u32>>,
+}
+
+/// A place in a [`Denizen`]'s inventory.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DenizenItem {
+    /// Its thing's id while it's out; 0 while it's in.
+    pub outside: u32,
+    /// Its health as a share of its most.
+    pub health: f32,
+}
+
+impl Denizen {
+    fn parse(cur: &mut Cursor) -> Result<Self> {
+        let updatable = Updatable::parse(cur)?;
+        let version = cur.version("denizen", 0..=4)?;
+        let sallied = cur.optional(version >= 1, |c| c.bool("denizen's sallied"))?;
+        let escort = cur.optional(version >= 2, |c| c.bool("denizen's escort"))?;
+        let inventory = cur.optional(version >= 3, |c| {
+            c.list(|c| {
+                Ok(DenizenItem {
+                    outside: c.u32()?,
+                    health: c.f32()?,
+                })
+            })
+        })?;
+        let last_takeoff = cur.optional(version >= 4, Cursor::f32)?;
+        let waiting = cur.optional(version >= 3, Cursor::u32s)?;
+        let sorties = cur.optional(version >= 3, Cursor::u32s)?;
+        Ok(Denizen {
+            updatable,
+            version,
+            sallied,
+            escort,
+            inventory,
+            last_takeoff,
+            waiting,
+            sorties,
+        })
+    }
+
+    fn write(&self, w: &mut Writer) -> Result<()> {
+        let v = self.version;
+        self.updatable.write(w);
+        w.u32(v);
+        w.optional(v >= 1, "denizen's sallied", self.sallied, Writer::bool)?;
+        w.optional(v >= 2, "denizen's escort", self.escort, Writer::bool)?;
+        w.optional(
+            v >= 3,
+            "denizen's inventory",
+            self.inventory.as_deref(),
+            |w, items| {
+                w.list("denizen items", items, |w, item| {
+                    w.u32(item.outside);
+                    w.f32(item.health);
+                    Ok(())
+                })
+            },
+        )?;
+        w.optional(
+            v >= 4,
+            "denizen's last take-off",
+            self.last_takeoff,
+            Writer::f32,
+        )?;
+        w.optional(
+            v >= 3,
+            "denizen's waiting",
+            self.waiting.as_deref(),
+            |w, ids| w.u32s("waiting planes", ids),
+        )?;
+        w.optional(
+            v >= 3,
+            "denizen's sorties",
+            self.sorties.as_deref(),
+            |w, ids| w.u32s("sorties", ids),
+        )
+    }
 }
 
 /// The Experience component, the `experience` of `rmp.ksy`.
@@ -1147,7 +1245,6 @@ fn skip_component(cur: &mut Cursor, bit: u32) -> Result<()> {
             Updatable::parse(cur)?;
             cur.expect("component version", 0).map(drop)
         }
-        DENIZEN => skip_denizen(cur),
         STRUCTURE => skip_structure(cur),
         RECRUIT => skip_recruit(cur),
         MOBILE_DEPLOYMENT => skip_mobile_deployment(cur),
@@ -1242,26 +1339,6 @@ fn skip_performer(cur: &mut Cursor) -> Result<()> {
     }
     if v >= 7 {
         cur.u8()?;
-    }
-    Ok(())
-}
-
-fn skip_denizen(cur: &mut Cursor) -> Result<()> {
-    Updatable::parse(cur)?;
-    let v = cur.version("denizen", 0..=4)?;
-    if v >= 1 {
-        cur.u8()?;
-    }
-    if v >= 2 {
-        cur.u8()?;
-    }
-    if v >= 3 {
-        skip_items(cur, 8)?;
-        if v >= 4 {
-            cur.u32()?;
-        }
-        cur.u32s()?;
-        cur.u32s()?;
     }
     Ok(())
 }
@@ -1479,6 +1556,21 @@ impl Actor {
     pub fn aircraft_mut(&mut self) -> Option<&mut Aircraft> {
         self.component_mut(|c| match c {
             Component::Aircraft(a) => Some(a),
+            _ => None,
+        })
+    }
+
+    /// What it keeps for the things it houses, if it houses any.
+    pub fn denizen(&self) -> Option<&Denizen> {
+        self.decoded()?.iter().find_map(|c| match c {
+            Component::Denizen(d) => Some(d),
+            _ => None,
+        })
+    }
+
+    pub fn denizen_mut(&mut self) -> Option<&mut Denizen> {
+        self.component_mut(|c| match c {
+            Component::Denizen(d) => Some(d),
             _ => None,
         })
     }

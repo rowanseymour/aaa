@@ -40,6 +40,7 @@ pub use regions::{Region, RegionKind, Regions};
 pub use tgck::map::Relation;
 pub use tgck::map::Remembered;
 pub use tgck::map::Sun;
+pub use tgck::map::{Denizen, Sortie as SortieRecord};
 pub use underway::{Route as SavedRoute, Spirit, Underway};
 
 /// A map's triggers, as its file holds them.
@@ -157,7 +158,10 @@ pub struct Map {
     /// what they carry. Each is among its things too, as a unit.
     pub aloft: Vec<Aloft>,
     /// For a saved game, its sorties under way.
-    pub sorties: Vec<tgck::map::Sortie>,
+    pub sorties: Vec<SortieRecord>,
+    /// For a saved game, what each building or unit that houses planes
+    /// keeps for them, by its thing id.
+    pub stocks: HashMap<u32, Denizen>,
     /// Past every id the map has given out, including those of things it
     /// left out, since triggers name things by id.
     first_free: u32,
@@ -435,6 +439,10 @@ impl Map {
             .filter_map(Aloft::of)
             .collect();
         let sorties = map.sorties().map_err(err)?;
+        let stocks: HashMap<u32, tgck::map::Denizen> = (things.iter())
+            .flat_map(|t| std::iter::once(t).chain(t.members()))
+            .filter_map(|t| Some((t.head.id, t.actor()?.denizen()?.clone())))
+            .collect();
         let parts = Parts {
             title: title(&mut map, &header, name),
             heights: map.height_map().map_err(err)?,
@@ -486,6 +494,7 @@ impl Map {
             made.flying = flying;
             made.aloft = aloft;
             made.sorties = sorties;
+            made.stocks = stocks;
             made.explored = explored;
             made.remembered = saved_remembered(&made.things, &slots);
             made.explored_things = saved_explored_things(&made.things, &slots);
@@ -717,6 +726,7 @@ impl Map {
             flying: Vec::new(),
             aloft: Vec::new(),
             sorties: Vec::new(),
+            stocks: HashMap::new(),
             generals: HashMap::new(),
             orders: HashMap::new(),
             underway: HashMap::new(),

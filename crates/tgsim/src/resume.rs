@@ -19,7 +19,7 @@ const STRAY_RINGS: u32 = 32;
 /// What a thing id names: an organization or building, or a unit of an
 /// organization's.
 #[derive(Clone, Copy)]
-enum Named {
+pub(crate) enum Named {
     Piece(Piece),
     Unit(usize),
 }
@@ -227,7 +227,7 @@ impl World {
     }
 
     /// What each thing id names in the match.
-    fn named_ids(&self) -> HashMap<u32, Named> {
+    pub(crate) fn named_ids(&self) -> HashMap<u32, Named> {
         let units = (self.units.iter().enumerate()).map(|(u, unit)| (unit.id, Named::Unit(u)));
         let buildings = (self.buildings.iter().enumerate())
             .map(|(b, building)| (building.id, Named::Piece(Piece::Building(b))));
