@@ -1,7 +1,9 @@
 //! Links to other machines, over QUIC: each a connection with one stream
 //! either way, carrying a message as its length, a little-endian `u32`,
 //! and then its bytes. A length of [`STILL_HERE`] alone, sent when there's
-//! been nothing else to send for a while, says only that the end is there.
+//! been nothing else to send for a while, says only that the end is there;
+//! it's sent only once the other end has said something, so an older
+//! build, which can't read it, hears why it's refused first.
 //!
 //! What crosses is encrypted, but nothing vouches for the host: it makes
 //! itself a certificate as it starts, and a client takes whatever it's
@@ -100,8 +102,8 @@ struct Carried {
     from: tokio::sync::mpsc::Receiver<Vec<u8>>,
     /// Whether nothing more will come, and so nothing more is sent.
     lost: Arc<AtomicBool>,
-    /// When anything last came from the other end.
-    heard: Arc<Mutex<Instant>>,
+    /// When anything last came from the other end, once anything has.
+    heard: Arc<Mutex<Option<Instant>>>,
     /// What's sending for it; `None` only as it's dropped.
     sending: Option<JoinHandle<()>>,
     connection: Connection,
@@ -133,7 +135,7 @@ impl Link for Remote {
 
     fn silent(&self) -> Option<Duration> {
         let heard = self.carried.heard.lock().unwrap_or_else(|e| e.into_inner());
-        Some(heard.elapsed())
+        heard.map(|heard| heard.elapsed())
     }
 }
 
@@ -162,13 +164,14 @@ fn carry(connection: Connection, send: SendStream, recv: RecvStream) -> Carried 
     let (incoming, from) = tokio::sync::mpsc::channel(HELD);
     let lost = Arc::new(AtomicBool::new(false));
     let ended = lost.clone();
-    let heard = Arc::new(Mutex::new(Instant::now()));
+    let heard = Arc::new(Mutex::new(None));
     let hearing = heard.clone();
+    let answering = heard.clone();
     tokio::spawn(async move {
         receiving(recv, incoming, &hearing).await;
         ended.store(true, Ordering::Relaxed);
     });
-    let sending = tokio::spawn(sending(connection.clone(), send, outgoing));
+    let sending = tokio::spawn(sending(connection.clone(), send, outgoing, answering));
     Carried {
         to: Some(to),
         from,
@@ -186,14 +189,14 @@ fn carry(connection: Connection, send: SendStream, recv: RecvStream) -> Carried 
 async fn receiving(
     mut recv: RecvStream,
     incoming: tokio::sync::mpsc::Sender<Vec<u8>>,
-    heard: &Mutex<Instant>,
+    heard: &Mutex<Option<Instant>>,
 ) {
     loop {
         let mut length = [0; 4];
         if recv.read_exact(&mut length).await.is_err() {
             return;
         }
-        *heard.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+        *heard.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
         let length = u32::from_le_bytes(length);
         if length == STILL_HERE {
             continue;
@@ -210,19 +213,21 @@ async fn receiving(
 }
 
 /// Sends each message given until there are no more to come, saying it's
-/// still there whenever none has been for a while, then closes the
-/// connection once they've got there.
+/// still there whenever none has been for a while once the other end has
+/// been `heard`, then closes the connection once they've got there.
 async fn sending(
     connection: Connection,
     mut send: SendStream,
     mut outgoing: UnboundedReceiver<Vec<u8>>,
+    heard: Arc<Mutex<Option<Instant>>>,
 ) {
     loop {
         let message = match tokio::time::timeout(STILL_THERE, outgoing.recv()).await {
             Ok(Some(message)) => message,
             Ok(None) => break,
             Err(_) => {
-                if send.write_all(&STILL_HERE.to_le_bytes()).await.is_err() {
+                let answered = heard.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+                if answered && send.write_all(&STILL_HERE.to_le_bytes()).await.is_err() {
                     break;
                 }
                 continue;
