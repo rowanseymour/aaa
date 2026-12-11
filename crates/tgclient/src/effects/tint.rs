@@ -31,13 +31,13 @@ impl Effects {
         &self,
         sim: &World,
         me: Target,
-        template: &str,
+        template: &Id,
         seen: &Seen,
     ) -> Vec<Shown<'_>> {
         let held = (seen.held.iter())
             .flat_map(|p| self.properties.get(p).into_iter().flatten())
             .filter(|c| fits(sim, &c.targets, Some(me), Some(Aim::Thing(me))));
-        let entered = (self.objects.get(&Id::from(template)).into_iter())
+        let entered = (self.objects.get(template).into_iter())
             .flat_map(|o| &o.entered)
             .filter(|(state, _)| seen.states.contains(state))
             .map(|(_, c)| c);
@@ -101,7 +101,7 @@ pub(super) fn tint_things(
             ),
             (None, None) => continue,
         };
-        let tints = effects.tints(sim, me, template.as_str(), seen);
+        let tints = effects.tints(sim, me, template, seen);
         let tinted = tinting.is_some() || tint.is_some();
         let colour = match tinting {
             Some(mut t) => t.colour(&tints, clocks),
@@ -122,4 +122,3 @@ pub(super) fn tint_things(
         }
     }
 }
-

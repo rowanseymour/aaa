@@ -1504,7 +1504,7 @@ mod tests {
                 states: states.iter().map(|&s| Id::from(s)).collect(),
                 ..Seen::default()
             };
-            let tints = effects.tints(&sim, me, "depot", &seen);
+            let tints = effects.tints(&sim, me, &Id::from("depot"), &seen);
             let ids: Vec<String> = tints.iter().map(|(id, ..)| id.to_string()).collect();
             (ids, Tinting::default().colour(&tints, [0.0, 0.0]))
         };
@@ -1518,7 +1518,11 @@ mod tests {
             states: vec![Id::from("under_siege")],
             ..Seen::default()
         };
-        assert!(effects.tints(&sim, me, "bunker", &seen).is_empty());
+        assert!(
+            effects
+                .tints(&sim, me, &Id::from("bunker"), &seen)
+                .is_empty()
+        );
     }
 
     #[test]
