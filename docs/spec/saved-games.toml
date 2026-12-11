@@ -268,6 +268,54 @@ Nothing of a computer player's own is saved: not its mood, its goals and the uni
 '''
 
 [[topic]]
+title = "Shells in flight after loading"
+under = "What loading keeps and what it makes again"
+intro = '''What happens to a shell, bomb or grenade saved in flight ([layout-projectile](#layout-projectile)). What a save must write for one is under [save-shell](#save-shell).'''
+
+[[topic.rule]]
+id = "load-shell-carries-on"
+tags = ["code", "game"]
+text = '''
+A shell carries on as if the game hadn't stopped. Its seconds left count down from the saved value, and it lands when they run out. It applies the ability it names with the saved damage and its saved reason ([combat](combat.toml#kinds-of-use)), as any projectile does ([combat](combat.toml#projectile-damage-on-landing)). The damage isn't worked out again.
+
+It still follows its target, as in play ([combat](combat.toml#projectile-aim-point)): each tick the aim point is taken afresh from where the target is. So the saved landing point matters only when there's no target to follow. It's used for a shell aimed at the ground, and for one whose target isn't in the save, which lands as one whose target died in flight. A shooter that isn't in the save is the same as one that died in flight ([combat](combat.toml#projectile-shooter-gone)).
+'''
+
+[[topic.rule]]
+id = "load-shell-fields"
+tags = ["code"]
+text = '''
+Every saved field is read back and used as it is. Nothing is worked out again from the shooter, the ability or the template: not the flight time, the start point or the damage. The shooter's own position isn't saved.
+- **Start point and whole flight time**: each tick the shell is placed on the straight line from the start point to the aim point, as far along as (flight − left) ÷ flight. So the whole flight time must be above 0. The position in the thing's head is replaced on the first tick.
+- **Time fired**: used only to draw the shell. Its drawn path runs over the whole flight time from the time fired ([combat](combat.toml#projectile-drawn-path)). It should be the game time at saving less (flight − left), or the picture is out of step with the hit; when and where it lands don't change.
+- **The ability**: looked up by its id as the shell loads. An empty id or one that names no ability drops the shell, with a warning in the debug log, and the rest of the save loads. So does a record at version 0. A dropped shell never lands.
+'''
+
+[[topic.rule]]
+id = "save-shell"
+tags = ["code", "game"]
+text = '''
+What a save writes for a shell, as AA's own saves do:
+- **Thing**: an actor whose template is the projectile the ability fires (its `projectile_ids`, e.g. `mortar01`). Loading doesn't check that the two match. The template decides only how the shell is drawn and its sight.
+- **Owner**: the shooter's side, at the time it fired. The shell belongs to that side, and it lands judged from that side if the shooter is gone ([combat](combat.toml#projectile-shooter-gone)).
+- **Components**: `components` and `template_components` both have exactly bits 1 and 22: the projectile and its sight (below).
+- **Head**: `created_at` is the time fired, `position` where it is now, and `facing` (0, −1, 0). Scale is 1 and variation −1. The states are those of any new thing (AA writes bit 27). The trailer's main component is 1, the projectile, and the rest of the trailer is empty.
+- **Record**: the projectile record at version 4.
+- **Updatable**: an id of its own, and one entry in the every-tick queue: `periodic[0]`, its one slot, with argument 0. Without that entry the shell is never moved or landed after loading. It stays where it is for the rest of the match.
+'''
+
+[[topic.rule]]
+id = "save-shell-sight"
+tags = ["code", "game", "data"]
+text = '''
+The sight component (bit 22) comes from the `Projectile` template, which gives every shell a `detection_range` of 2. The shell sees that far round itself, for its own side. Its record holds nothing but its `updatable` and version 0.
+
+AA gives it an id of its own, with an entry in the 16-tick queue (`periodic[1]`). It needs neither: an `updatable` of −1 with no entry works too. The shell moves every tick, and its sight follows it each time it moves.
+
+Leaving bit 22 out of both `components` and `template_components` also works: a fresh sight is made as the shell loads ([load-missing-components](#load-missing-components)).
+'''
+
+[[topic]]
 title = "What a save must keep consistent"
 
 [[topic.rule]]
