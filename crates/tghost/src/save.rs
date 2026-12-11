@@ -23,6 +23,8 @@ use tgsim::{Standing, Target, World};
 
 use crate::Setup;
 
+mod airfields;
+
 /// MAP_HEADER's `map_type` of a skirmish's or any single map's save.
 const SINGLE_MAP_SAVE: u32 = 2;
 /// MAP_HEADER's `map_type` of a scripted-campaign mission's save.
@@ -98,6 +100,8 @@ impl Saving<'_> {
         for thing in &mut file.things {
             shown_name(thing, &text);
         }
+        let air = self.world.saved_air();
+        airfields::put_air(self.world, &air, &mut file.things, &mut file.sorties);
         schedule_minds(&mut file.updatables, &mut file.things);
         fly_planes(&mut file.updatables, &mut file.things);
         self.shells(&mut file);

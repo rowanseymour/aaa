@@ -88,7 +88,10 @@ pub(crate) use geometry::{
     normalised, onto_map, rotated, squared_distance, turn_between, within, within_strictly, wrap,
 };
 
-pub use airfields::{AirAim, Airbase, Attitude, Berth, Job, Sortie, Stage};
+pub use airfields::{
+    AirAim, Airbase, Attitude, Berth, Job, SavedAir, SavedGroup, SavedJob, SavedPhase, SavedSortie,
+    SavedStock, Sortie, Stage,
+};
 pub use attach::Hq;
 pub use badges::Badge;
 pub use bombard::{Bombardment, Shelled};
