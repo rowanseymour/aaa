@@ -633,12 +633,9 @@ impl<L: Link> Host<L> {
 
     /// Leaves the match, letting its clients go once they've had what it
     /// sent: that the clients it [trusts](Host::trust), those of whoever
-    /// runs it, have left, as any other that quits, after first, of a
-    /// match that's [over](World::over), that it's ended.
+    /// runs it, have left, as any other that quits, for the rest to carry
+    /// on without it.
     pub fn end(&mut self) {
-        if self.world.over {
-            self.tell(&ToClient::Ended);
-        }
         for seat in &mut self.clients {
             seat.lost |= seat.trusted;
         }
@@ -646,10 +643,24 @@ impl<L: Link> Host<L> {
         self.clients.clear();
     }
 
-    /// [Ends](Host::end) its part in the match, leaving its copy as it stands and the
-    /// record of what it was given.
+    /// Ends the match for everyone in it, telling each so, and saying it
+    /// if the match is [over](World::over): nobody quits, and each still
+    /// in it is handed back, by what it knows them as, at the other end of
+    /// their link.
+    pub fn close(&mut self) -> Vec<(u32, L)> {
+        self.tell(&ToClient::Ended {
+            said: self.world.over,
+        });
+        (self.clients.drain(..))
+            .filter(|seat| !seat.lost && !seat.departing)
+            .filter_map(|seat| Some((seat.id, seat.link?)))
+            .collect()
+    }
+
+    /// [Closes](Host::close) the match, leaving its copy as it stands and
+    /// the record of what it was given.
     pub fn finish(mut self) -> (World, Record) {
-        self.end();
+        self.close();
         (self.world, self.schedule.record().clone())
     }
 
@@ -2791,7 +2802,6 @@ pub(crate) mod tests {
         client.play(world, 1).unwrap();
         assert_eq!((world.steps, client.take_left()), (3, left.to_vec()));
         assert!(!client.ended());
-        // Once the match is over, the host leaving it ends it.
         host.trust(1);
         clients[0].ask(Action::Win(1)).unwrap();
         play(&mut host, &mut clients, 1);
@@ -2808,7 +2818,7 @@ pub(crate) mod tests {
         let (mut host, mut clients) = hosted(&[&[1], &[2]]);
         host.trust(1);
         play(&mut host, &mut clients, 2);
-        host.finish();
+        host.end();
         let theirs = &mut clients[1];
         assert_eq!(theirs.advance(usize::MAX), Err(crate::Lost));
         assert!(!theirs.ended());
@@ -2818,16 +2828,27 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_host_leaving_a_match_that_is_over_ends_it_then_is_heard_to_quit() {
-        let (mut host, mut clients) = hosted(&[&[1], &[2]]);
-        host.trust(1);
-        clients[0].ask(Action::Win(1)).unwrap();
-        play(&mut host, &mut clients, 1);
-        host.finish();
-        let theirs = &mut clients[1];
-        assert_eq!(theirs.advance(usize::MAX), Err(crate::Lost));
-        assert!(theirs.ended() && !theirs.client.host_lost());
-        assert_eq!(theirs.take_left(), [gone(1, &[1])]);
+    fn a_host_closing_the_match_ends_it_for_everyone_saying_so_once_it_is_over() {
+        for over in [false, true] {
+            let (mut host, mut clients) = hosted(&[&[1], &[2], &[]]);
+            host.trust(1);
+            if over {
+                clients[0].ask(Action::Win(1)).unwrap();
+            }
+            play(&mut host, &mut clients, 1);
+            // One that went first isn't handed back.
+            drop(clients.remove(2));
+            host.turn();
+            let back: Vec<u32> = host.close().into_iter().map(|(id, _)| id).collect();
+            assert_eq!(back, [1, 2]);
+            for theirs in &mut clients {
+                assert_eq!(theirs.advance(usize::MAX), Err(crate::Lost));
+                assert!(theirs.ended() && !theirs.client.host_lost());
+                assert_eq!(theirs.client.ended_saying(), over);
+                // Nobody quits.
+                assert_eq!(theirs.take_left(), [gone(3, &[])]);
+            }
+        }
     }
 
     #[test]

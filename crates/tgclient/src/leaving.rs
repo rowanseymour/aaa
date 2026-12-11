@@ -10,6 +10,8 @@ use bevy::ui_widgets::Activate;
 use tgsim::{Objective, Outcome, Standing};
 
 use crate::campaigns::{Campaigns, Playing, Progress};
+use crate::lan::{Hosting, Staged};
+use crate::orders::Orders;
 use crate::ui::{Font, Ink, SpawnButton, Surface, label, panel};
 use crate::{Loaded, Local, Screen, Sim, confirm};
 
@@ -54,6 +56,9 @@ pub(crate) struct Debrief {
     icons: [Option<String>; 2],
     /// The campaign mission it was, if one.
     campaign: Option<Debriefed>,
+    /// Whether it was a match between machines, which goes back to the
+    /// game's lobby, or else to the LAN screen for one no longer in it.
+    multiplayer: bool,
 }
 
 /// What the debriefing of a campaign mission adds.
@@ -93,22 +98,39 @@ type InCampaign<'w> = (
 );
 
 /// Leaves the match for its debriefing, or for the menus with none if
-/// it hasn't begun. A campaign mission won is complete from here.
+/// it hasn't begun.
+pub(crate) fn end_mission(_: On<Activate>, mut commands: Commands) {
+    commands.run_system_cached(leave_match);
+}
+
+/// The match hosted here for others, if one, and its game.
+type HostedHere<'w> = (Option<ResMut<'w, Orders>>, Option<ResMut<'w, Hosting>>);
+
+/// Leaves the match for its debriefing, or for the menus with none if
+/// it hasn't begun. A campaign mission won is complete from here, and
+/// a match hosted here for others that's over ends for everyone.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn end_mission(
-    _: On<Activate>,
+pub(crate) fn leave_match(
     mut commands: Commands,
     sim: Option<Res<Sim>>,
     local: Res<Local>,
     loaded: Option<Res<Loaded>>,
     mission: Option<Res<Mission>>,
     campaign: InCampaign<'_>,
+    (mut orders, mut hosting): HostedHere<'_>,
     mut next: ResMut<NextState<Screen>>,
 ) {
     let (Some(sim), Some(loaded)) = (sim, loaded) else {
         next.set(Screen::MainMenu);
         return;
     };
+    let multiplayer = orders.as_ref().is_some_and(|o| o.multiplayer());
+    // Leaving one that isn't over, as an observer, leaves it to the rest.
+    if sim.0.over
+        && let Some(orders) = orders.as_deref_mut()
+    {
+        crate::returning::close(&mut commands, orders, hosting.as_deref_mut());
+    }
     let side = local.0;
     let won = side.is_some_and(|s| sim.0.outcome(s) == Outcome::Won);
     let held = side.and_then(|s| sim.0.objectives.get(&s));
@@ -125,6 +147,7 @@ pub(crate) fn end_mission(
         objectives: held.map(|h| h.0.clone()).unwrap_or_default(),
         icons: [looks.completed.icon, looks.failed.icon],
         campaign: debriefed,
+        multiplayer,
     });
     next.set(Screen::Debriefing);
 }
@@ -359,6 +382,16 @@ fn spawn(
             },
         );
     }
+    if debrief.multiplayer {
+        commands.spawn_button(
+            right,
+            said("debriefing_Client_View_text_5", "Exit"),
+            Font::Large,
+            "debriefing.exit",
+            back_to_lobby,
+        );
+        return;
+    }
     commands.spawn_button(
         right,
         said("debriefing_Client_View_text_5", "Exit"),
@@ -366,6 +399,22 @@ fn spawn(
         "debriefing.exit",
         crate::menu::go(exit),
     );
+}
+
+/// Leaves a multiplayer match's debriefing for the game's lobby, if the
+/// game is back in it, or else the LAN screen
+/// ([multiplayer#left-before-end]).
+///
+/// [multiplayer#left-before-end]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
+fn back_to_lobby(
+    _: On<Activate>,
+    staged: Option<Res<Staged>>,
+    mut next: ResMut<NextState<Screen>>,
+) {
+    next.set(match staged {
+        Some(_) => Screen::Lobby,
+        None => Screen::Lan,
+    });
 }
 
 #[cfg(test)]

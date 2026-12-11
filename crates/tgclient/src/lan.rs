@@ -360,6 +360,8 @@ enum Step {
 pub(crate) struct Hosting {
     listener: tgnet::quic::Listener,
     pub(crate) lobby: Option<Lobby<Line>>,
+    /// Its lobby while the match it launched is played, to go back to.
+    pub(crate) launched: Option<Lobby<Line>>,
     advertiser: Option<Advertiser>,
     port: u16,
     /// This machine's release and language, which its game is advertised
@@ -458,12 +460,14 @@ fn forget(mut commands: Commands) {
     commands.remove_resource::<Joining>();
     commands.remove_resource::<Staged>();
     commands.remove_resource::<Hosting>();
+    commands.remove_resource::<crate::returning::Returning>();
     crate::handover::forget(&mut commands);
 }
 
 fn stop_hosting(mut commands: Commands) {
     commands.remove_resource::<Hosting>();
     commands.remove_resource::<Staged>();
+    commands.remove_resource::<crate::returning::Returning>();
     crate::handover::forget(&mut commands);
 }
 
@@ -1718,6 +1722,7 @@ fn create(
     let mut hosting = Hosting {
         listener,
         lobby: None,
+        launched: None,
         advertiser: None,
         port,
         version,

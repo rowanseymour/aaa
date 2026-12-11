@@ -527,6 +527,9 @@ pub struct Lobby<L> {
     /// Its sending to each machine it's been sent to since it was chosen,
     /// by what the host knows it as.
     outgoing: BTreeMap<u32, Outgoing>,
+    /// Each guest by what the match it launched knows them as, while
+    /// that's played.
+    launched: BTreeMap<u32, u32>,
 }
 
 impl<L: Link> Lobby<L> {
@@ -557,6 +560,7 @@ impl<L: Link> Lobby<L> {
             files: None,
             file: None,
             outgoing: BTreeMap::new(),
+            launched: BTreeMap::new(),
         }
     }
 
@@ -1233,13 +1237,16 @@ impl<L: Link> Lobby<L> {
     /// watch and to run the computer players their machine added, whoever
     /// ran this one trusted to run that one too. Everyone,
     /// whoever runs it included, sets up their copy of the match from
-    /// here, and the host is given its own with [`Host::build`].
-    pub fn launch(self, setup: Setup, sides: tgsim::Sides) -> Host<L> {
+    /// here, and the host is given its own with [`Host::build`]. The lobby
+    /// is kept, with nobody in it, for the match to [go back
+    /// to](Lobby::reopen).
+    pub fn launch(&mut self, setup: Setup, sides: tgsim::Sides) -> Host<L> {
         let mut host = Host::awaiting(setup, sides);
-        host.name_by(self.naming);
-        host.installed(self.install);
+        host.name_by(self.naming.clone());
+        host.installed(self.install.clone());
         host.multiplayer();
-        let (staging, mut links) = (&self.staging, self.links);
+        self.launched.clear();
+        let (staging, mut links) = (&self.staging, std::mem::take(&mut self.links));
         for guest in &staging.guests {
             let Some(link) = links.remove(&guest.client) else {
                 continue;
@@ -1261,12 +1268,58 @@ impl<L: Link> Lobby<L> {
             else {
                 continue;
             };
+            self.launched.insert(id, guest.client);
             if guest.host {
                 host.trust(id);
             }
         }
         host.want(host.clients());
         host
+    }
+
+    /// Takes the game back to its lobby once the match it [launched](Lobby::launch)
+    /// has ended ([multiplayer#back-to-lobby]), with those still in it at
+    /// the other end of `back`, by what the match's host knew them as
+    /// ([`Host::close`]). Each is let in again as they were, on the side
+    /// they launched with, nobody ready; anyone not back is gone from it,
+    /// with the computer players their machine added, and nothing is said
+    /// of it.
+    ///
+    /// [multiplayer#back-to-lobby]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
+    pub fn reopen(&mut self, back: Vec<(u32, L)>) {
+        let launched = std::mem::take(&mut self.launched);
+        let mut back: BTreeMap<u32, L> = (back.into_iter())
+            .filter_map(|(id, link)| Some((*launched.get(&id)?, link)))
+            .collect();
+        let gone = |back: &BTreeMap<u32, L>, guests: &[Guest]| -> Vec<u32> {
+            (guests.iter().map(|g| g.client))
+                .filter(|c| !back.contains_key(c))
+                .collect()
+        };
+        // Those that left the match, before anyone's back to be told.
+        for client in gone(&back, &self.staging.guests) {
+            self.part(client, false);
+        }
+        self.staging.countdown = None;
+        (self.counted, self.told, self.held) = (None, None, None);
+        for guest in &mut self.staging.guests {
+            (guest.ready, guest.receiving, guest.ping) = (false, None, None);
+            let Some(mut link) = back.remove(&guest.client) else {
+                continue;
+            };
+            let entered = ToClient::Entered {
+                client: guest.client,
+                name: guest.name.clone(),
+            };
+            if link.send(encode(&entered)).is_ok() {
+                self.links.insert(guest.client, link);
+            }
+        }
+        for client in gone(&self.links, &self.staging.guests) {
+            self.part(client, false);
+        }
+        self.machines_changed = true;
+        self.tell_staging();
     }
 }
 
@@ -2755,6 +2808,54 @@ mod tests {
         assert!(match_host.waiting());
         match_host.build(world);
         assert!(!match_host.waiting());
+    }
+
+    #[test]
+    fn a_match_ended_goes_back_to_its_lobby_as_launched_without_those_that_left() {
+        let (mut lobby, mut host, _) = hosted();
+        let mut bob = ask(&mut lobby, "Bob", "sesame").unwrap();
+        let mut carol = ask(&mut lobby, "Carol", "sesame").unwrap();
+        bob.choose(Choice::Side(Some(2))).unwrap();
+        bob.choose(Choice::Ready(true)).unwrap();
+        carol.choose(Choice::Side(Some(1))).unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob, &mut carol]);
+        let players = (1..=2).map(|id| crate::testing::player(id, false, true));
+        let sides = tgsim::Sides {
+            players: players.collect(),
+            ..Default::default()
+        };
+        let pathing = tgmap::Pathing::uniform(4, tgmap::Domain::Land);
+        let world = tgsim::World::from_organizations(sides, pathing, &[]);
+        let mut match_host = lobby.launch(Setup::default(), world.sides.clone());
+        let mut clients = [host, bob, carol].map(|mut entry| {
+            entry.listen().unwrap().expect("launched");
+            let mut client = Client::new(entry.into_link());
+            client.ready().unwrap();
+            client
+        });
+        match_host.wait();
+        match_host.build(world.clone());
+        // Carol leaves before the end, and the lobby goes on without her.
+        clients[2].leave().unwrap();
+        match_host.turn();
+        let [mut host, mut bob, _] = clients;
+        lobby.reopen(match_host.close());
+        let mut entries = [&mut host, &mut bob].map(|client| {
+            assert_eq!(client.advance(&mut world.clone(), usize::MAX), Err(Lost));
+            assert!(client.ended());
+            entered(client.swap_link(pair().0))
+        });
+        assert_eq!(entries.each_ref().map(|e| e.me()), [1, 2]);
+        turn(&mut lobby, &mut entries.each_mut());
+        let staging = entries[1].staging();
+        let guests: Vec<_> = (staging.guests.iter())
+            .map(|g| (g.name.as_str(), g.side, g.ready))
+            .collect();
+        assert_eq!(guests, [("Host", None, false), ("Bob", Some(2), false)]);
+        assert!(staging.free(1) && staging.countdown.is_none());
+        // Nothing is said of who's back or gone.
+        assert_eq!(entries[1].take_told(), []);
+        assert_eq!(entries[1].take_left(), []);
     }
 
     #[test]
