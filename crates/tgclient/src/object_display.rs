@@ -1469,8 +1469,9 @@ pub(crate) trait Parts<'a> {
     fn flag(&mut self, r: usize);
     /// An HQ's places, with what `building`'s been asked for.
     fn places(&mut self, building: Option<usize>);
-    /// A card for each of the organization at `r`'s units but `captain`.
-    fn units(&mut self, r: usize, captain: usize);
+    /// A card for each of the organization at `r`'s units but the one
+    /// the portrait stands for.
+    fn units(&mut self, r: usize);
     /// A card for each of the organizations at `rs`.
     fn cards(&mut self, rs: &[usize]);
     fn formation_buttons(&mut self);
@@ -1604,11 +1605,11 @@ pub(crate) trait Parts<'a> {
     /// The company display for the organization at `r`: its units, or as
     /// an HQ its places, and its banner.
     fn organization(&mut self, r: usize) {
-        let captain = self.heading(r);
+        self.heading(r);
         let shows = self.shows();
         // An HQ shows its places where an organization shows its units.
         if !lone(shows.sim, r) && shows.detail.slots.is_empty() {
-            self.units(r, captain);
+            self.units(r);
         }
         // A lone thing has this display only as an HQ, which still shows
         // its banner.
@@ -2743,33 +2744,45 @@ pub(crate) fn lone(sim: &World, r: usize) -> bool {
 /// An organization's captain, whose portrait stands for it: the unit in its
 /// primary slot, else its leader.
 pub(crate) fn captain(sim: &World, looks: &Looks, r: usize) -> usize {
-    let organization = &sim.organizations[r];
-    if let Some(p) = primary_member(looks, organization) {
-        return organization.units[p];
-    }
-    let primary = (looks.primaries.get(&organization.template)).and_then(|p| p.as_ref());
-    let unit = primary.and_then(|template| {
-        let is = |&&u: &&usize| sim.units[u].template == *template;
-        organization.units.iter().find(is).copied()
-    });
-    unit.unwrap_or_else(|| leader(sim, r))
+    in_primary(sim, looks, r).unwrap_or_else(|| leader(sim, r))
 }
 
-/// The organization at `r`'s units that have cards, all but `captain`
-/// where its layout has a primary slot, as he has the portrait: grouped
-/// by their slots' property, the groups in the order the layout first
-/// has them.
-pub(crate) fn card_groups(sim: &World, looks: &Looks, r: usize, captain: usize) -> Vec<Vec<usize>> {
+/// The member of the organization at `r` in its primary position, if it
+/// has one and he can be found.
+fn in_primary(sim: &World, looks: &Looks, r: usize) -> Option<usize> {
     let organization = &sim.organizations[r];
     let primary = looks.primaries.get(&organization.template);
-    let kinds = looks.kinds.get(&organization.template).map(Vec::as_slice);
-    grouped(&organization.units, kinds, without_card(primary, captain))
+    let place = primary_member(looks, organization);
+    let template = |u: usize| &sim.units[u].template;
+    primary_unit(&organization.units, place, primary.and_then(Option::as_ref), template)
 }
 
-/// The unit the portrait stands for, so without a card: `captain`, for an
-/// organization whose layout has a primary slot, whatever his template.
-fn without_card(primary: Option<&Option<Id>>, captain: usize) -> Option<usize> {
-    primary.is_some_and(Option::is_some).then_some(captain)
+/// Which of `units` holds the primary position: the one at `place`, where
+/// that's known, else the first of the `primary` slot's template, whatever
+/// it's called.
+fn primary_unit<'a>(
+    units: &[usize],
+    place: Option<usize>,
+    primary: Option<&Id>,
+    template: impl Fn(usize) -> &'a Id,
+) -> Option<usize> {
+    if let Some(p) = place {
+        return units.get(p).copied();
+    }
+    let primary = primary?;
+    units.iter().copied().find(|&u| template(u) == primary)
+}
+
+/// The organization at `r`'s units that have cards, among its first nine
+/// positions: all but the one in its primary position, who has the
+/// portrait, grouped by their slots' property, the groups in the order
+/// the layout first has them.
+pub(crate) fn card_groups(sim: &World, looks: &Looks, r: usize) -> Vec<Vec<usize>> {
+    let organization = &sim.organizations[r];
+    let units = &organization.units[..organization.units.len().min(MOST_SMALL_BARS)];
+    let kinds = looks.kinds.get(&organization.template);
+    let kinds = kinds.map(|k| &k[..k.len().min(MOST_SMALL_BARS)]);
+    grouped(units, kinds, in_primary(sim, looks, r))
 }
 
 /// `units` but `without`, grouped by their `kinds`, given in the same
@@ -2894,23 +2907,21 @@ fn primary_member(looks: &Looks, organization: &tgsim::Organization) -> Option<u
 /// Each has the unit standing in that position, or none while it's empty.
 pub(crate) fn small_bars(sim: &World, looks: &Looks, r: usize) -> Vec<Option<usize>> {
     let organization = &sim.organizations[r];
-    let captain = captain(sim, looks, r);
+    let wide = in_primary(sim, looks, r);
     let Some((positions, primary)) = looks.positions.get(&organization.template) else {
-        // Without its layout, a bar for each of its units but the captain,
-        // where it has a primary slot.
-        let primary = looks.primaries.get(&organization.template);
-        let wide = without_card(primary, captain);
+        // Without its layout, a bar for each of its units but the one in
+        // its primary position.
         let units = organization.units.iter().copied().take(MOST_SMALL_BARS);
         return units.filter(|&u| Some(u) != wide).map(Some).collect();
     };
-    // The captain has the primary position, and the wide bar, whatever
-    // its template.
+    // The one in the primary position has the wide bar, whatever his
+    // template.
     let mut open = positions.clone();
     if let Some(p) = *primary {
         open[p] = None;
     }
     let units = (organization.units.iter())
-        .filter(|&&u| primary.is_none() || u != captain)
+        .filter(|&&u| primary.is_none() || Some(u) != wide)
         .map(|&u| (u, &sim.units[u].template));
     small(positions, &standing(&open, units), *primary)
 }
@@ -3470,11 +3481,17 @@ mod tests {
     }
 
     #[test]
-    fn the_captain_has_no_card_whatever_his_template() {
-        let tank = Some(Id::from("rus_tank_heavy"));
-        assert_eq!(without_card(Some(&tank), 8), Some(8));
-        assert_eq!(without_card(Some(&None), 8), None);
-        assert_eq!(without_card(None, 8), None);
+    fn the_primary_position_is_found_by_place_else_by_its_template() {
+        let templates = [Id::from("tank"), Id::from("tank"), Id::from("commander")];
+        let template = |u: usize| &templates[u - 5];
+        let units = [5, 6, 7];
+        let commander = Id::from("commander");
+        assert_eq!(primary_unit(&units, Some(2), None, template), Some(7));
+        // Not named `..._co`, yet the primary slot's template.
+        assert_eq!(primary_unit(&units, None, Some(&commander), template), Some(7));
+        // Missing, so no one else stands in for him.
+        assert_eq!(primary_unit(&units[..2], None, Some(&commander), template), None);
+        assert_eq!(primary_unit(&units, None, None, template), None);
     }
 
     #[test]

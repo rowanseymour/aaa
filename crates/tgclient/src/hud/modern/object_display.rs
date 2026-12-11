@@ -501,9 +501,9 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
     }
 
     /// A block of cards for each kind of slot, as the game's has them.
-    fn units(&mut self, r: usize, captain: usize) {
+    fn units(&mut self, r: usize) {
         let (sim, looks) = (self.shows.sim, &*self.shows.looks);
-        let groups = card_groups(sim, looks, r, captain);
+        let groups = card_groups(sim, looks, r);
         let card = Vec2::new(42.0, 47.0);
         let places = card_places(
             &groups,
