@@ -167,7 +167,7 @@ pub struct Rules {
     /// hold.
     pub properties: HashMap<Id, bool>,
     /// The sun definitions triggers can turn the sun's colours to, by id.
-    pub suns: HashSet<Id>,
+    pub suns: HashMap<Id, crate::Colours>,
     /// Every ability definition in the data, by id, which the `Ability`
     /// script command names.
     pub ability_definitions: HashSet<Id>,
@@ -373,7 +373,7 @@ impl Default for Rules {
             kept_from_members: HashSet::new(),
             not_disposable: HashMap::new(),
             properties: HashMap::new(),
-            suns: HashSet::new(),
+            suns: HashMap::new(),
             ability_definitions: HashSet::new(),
             bodies: HashMap::new(),
             sounds: HashSet::new(),

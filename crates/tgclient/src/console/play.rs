@@ -1,7 +1,6 @@
 //! Verbs for the match itself: its kingdoms and outcome, what's on the
 //! map, and the orders given there.
 
-use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use tgrender::camera::RtsCamera;
 use tgrender::space::map_point;
@@ -16,7 +15,8 @@ use super::Console;
 use super::camera::place;
 use super::verbs::{Reply, no_args, number, usage};
 
-/// Lights the map with the preset `args` names, or lists the presets.
+/// Turns the sun's colours to the preset `args` names at once, as a
+/// trigger would, or lists the presets.
 pub(crate) fn sun(world: &mut World, args: &[&str]) -> Reply {
     let game = world.resource::<Loaded>().game.clone();
     let presets = game.sun_presets();
@@ -28,31 +28,16 @@ pub(crate) fn sun(world: &mut World, args: &[&str]) -> Reply {
         };
     };
     let id = Id::from(*id);
-    let Some(preset) = presets.iter().find(|p| p.ids.as_ref() == Some(&id)) else {
+    if presets.iter().all(|p| p.ids.as_ref() != Some(&id)) {
         return Err(format!("no lighting preset \"{id}\""));
-    };
-    // The menu's backdrop has a sun of its own, still up as the match starts.
-    let mut lights = world.query_filtered::<&mut DirectionalLight, (
-        Without<RenderLayers>,
-        Without<crate::backdrop::Backdrop>,
-    )>();
-    if lights.iter(world).next().is_none() {
-        return Err("the map isn't lit yet".into());
     }
-    world.resource_mut::<Loaded>().map.light(preset);
-    let changes = world.resource::<crate::Sim>().0.triggers.suns.len();
-    if let Some(mut sunlight) = world.get_resource_mut::<crate::sunlight::Sunlight>() {
-        sunlight.set([preset.diffuse, preset.ambient, preset.specular], changes);
-    }
-    let night = game.night(preset.diffuse);
-    world
-        .resource_mut::<crate::effects::Effects>()
-        .set_night(night);
-    let mut ambient = world.resource::<GlobalAmbientLight>().clone();
-    for mut light in lights.iter_mut(world) {
-        tgrender::light::color_lights(&mut light, &mut ambient, preset.diffuse, preset.ambient);
-    }
-    world.insert_resource(ambient);
+    let sim = &mut world.resource_mut::<Sim>().0;
+    let at = sim.time;
+    (sim.triggers.suns).push(tgsim::SunChange {
+        sun: id,
+        at,
+        seconds: 0.0,
+    });
     Ok(String::new())
 }
 

@@ -39,6 +39,7 @@ pub use random::{Chosen, RandomMap, Sliders, group_scale, slider_step};
 pub use regions::{Region, RegionKind, Regions};
 pub use tgck::map::Relation;
 pub use tgck::map::Remembered;
+pub use tgck::map::Sun;
 pub use underway::{Route as SavedRoute, Spirit, Underway};
 
 /// A map's triggers, as its file holds them.
@@ -56,7 +57,7 @@ pub use units::{
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use tgck::map::{Rule, RuleValue, Sun, Terrain, Thing, Value};
+use tgck::map::{Rule, RuleValue, Terrain, Thing, Value};
 use tgdata::{GameData, Id, Nation, RuleKind, RuleValues, Shape};
 
 pub struct Map {

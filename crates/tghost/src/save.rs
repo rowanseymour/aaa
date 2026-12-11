@@ -4,7 +4,8 @@
 //!
 //! A save starts from the sections of the file the match was loaded from,
 //! with what the match has changed written over them: where things stand
-//! and who owns them, what each side holds, the clock and the triggers.
+//! and who owns them, what each side holds, the clock, the triggers and
+//! the sun.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::SystemTime;
@@ -67,6 +68,10 @@ impl Saving<'_> {
         self.kingdoms(&mut file, &text);
         shown(&mut file, &text);
         self.triggers(&mut file);
+        // The sun as it stands ([lighting#saved-sun]).
+        //
+        // [lighting#saved-sun]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/lighting.toml
+        self.world.light(&mut file.sun, self.world.time);
         let explored = self.explored_by_bit(&file);
         explored_tiles(&mut file, &explored);
         file.things = self.things()?;
