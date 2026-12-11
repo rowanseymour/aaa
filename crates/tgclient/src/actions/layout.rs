@@ -444,14 +444,10 @@ pub(crate) fn carriers(sim: &tgsim::World, selected: &[usize]) -> Vec<tgsim::Tar
 
 /// What the grid's air buttons send planes from: the selected building,
 /// or else each of the selected carriers.
-pub(crate) fn air_bases(
-    sim: &tgsim::World,
-    selected: &[usize],
-    building: Option<usize>,
-) -> Vec<tgsim::Target> {
-    match building {
+pub(crate) fn air_bases(sim: &tgsim::World, selection: &crate::Selection) -> Vec<tgsim::Target> {
+    match selection.building() {
         Some(b) => vec![tgsim::Target::Building(b)],
-        None => carriers(sim, selected),
+        None => carriers(sim, selection.organizations()),
     }
 }
 

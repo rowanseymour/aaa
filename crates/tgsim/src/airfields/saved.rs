@@ -298,16 +298,6 @@ impl World {
             };
             let place = places.get(&plane.id).filter(|(b, _)| *b == home);
             let berth = place.map(|&(_, berth)| berth);
-            let slot = match (job, group) {
-                (Some(Job::Escort { .. }), Some(g)) => {
-                    let i = g.planes.iter().position(|&p| p == plane.id).unwrap_or(0);
-                    let formation = (self.airfield(home))
-                        .and_then(|a| a.group(AirJob::Escort))
-                        .and_then(|g| g.formation.get(i).copied());
-                    formation.map_or([0.0; 2], |[x, y, _]| [x, y])
-                }
-                _ => [0.0; 2],
-            };
             let flying = self.flying_speed(u);
             let share = plane.aircraft.flight.as_ref().map_or(1.0, |f| f.speed);
             let ground = self.pathing.float_height(at);
@@ -341,7 +331,6 @@ impl World {
                 approached_from: None,
                 path: None,
                 side: 1.0,
-                slot,
                 speed: share * flying,
                 plunge: None,
                 held: false,
@@ -607,7 +596,7 @@ impl World {
         let laid = match &sortie.path {
             Some(path) => Some(path.clone()),
             None if sortie.stage == Stage::Out && sortie.leg == Leg::Circle => {
-                Some(self.circle_path(s, u))
+                Some(self.circle_path(s, u, sortie.height))
             }
             None if sortie.stage == Stage::Out => {
                 (self.next_leg(s, u)).map(|plan| self.lay_path(s, u, from, plan))
@@ -690,6 +679,7 @@ impl World {
     ///
     /// [saved-games#load-plane-reaimed]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
     /// [saved-games#load-plane-path-ends]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-plane-circling]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
     fn resume_leg(
         &mut self,
         s: usize,
@@ -704,18 +694,28 @@ impl World {
         let Some(mut path) = path else {
             return;
         };
+        // Circling, it flies out what's left of its circle; a defender, the
+        // only plane that circles on its job, was caught circling for good
+        // ([saved-games#load-plane-circling]).
+        if circling {
+            let sortie = &mut self.sorties[s];
+            if matches!(sortie.job, Job::Defend { .. }) {
+                (sortie.circling, sortie.cease) = (true, true);
+            }
+            if matches!(sortie.job, Job::Attack(AirAim::Place(_))) && !self.strafes(u) {
+                self.sorties[s].leg = Leg::Circle;
+            }
+            self.sorties[s].path = Some(path);
+            return;
+        }
         let leg = match self.sorties[s].job {
-            Job::Recon(_) if circling => return,
             Job::Recon(to) => {
                 path.plan = self.recon_plan(s, u, to);
                 self.sorties[s].path = Some(path);
                 return;
             }
-            Job::Attack(AirAim::Place(_)) if !self.strafes(u) => match circling {
-                true => Leg::Circle,
-                false => Leg::Over(path.plan),
-            },
-            _ if circling || !self.strafes(u) => return,
+            Job::Attack(AirAim::Place(_)) if !self.strafes(u) => Leg::Over(path.plan),
+            _ if !self.strafes(u) => return,
             _ => match part {
                 Some(1) => Leg::Run(path.plan),
                 Some(2) => Leg::ClimbOut(path.plan),
@@ -781,7 +781,6 @@ impl World {
             approached_from: None,
             path: None,
             side: 1.0,
-            slot: [0.0; 2],
             speed: 0.0,
             plunge: None,
             held: false,
@@ -816,11 +815,11 @@ impl Path {
             height: saved.height,
             speed: last.speed[1],
         };
-        let along = bends[0].length * saved.along.clamp(0.0, 1.0);
         Some(Path {
             plan,
             bends,
-            along,
+            piece: 0,
+            t: saved.along.clamp(0.0, 1.0),
             circling,
         })
     }
@@ -876,7 +875,7 @@ mod tests {
         FlightStates, Guard, Home, MindBase, Recon, TakeOff, Updatable,
     };
 
-    use super::super::tests::{BASE, FIELD, field, strafing};
+    use super::super::tests::{BASE, FIELD, field, running_in_at_a_house, strafing};
     use super::*;
     use crate::testing::*;
 
@@ -1351,6 +1350,20 @@ mod tests {
         assert!(w.sorties[0].path.is_none());
         assert!(w.saved_air().sorties[0].circling);
         flies_on_as_before(w, 6.0);
+    }
+
+    #[test]
+    fn a_defender_saved_caught_circling_circles_on_for_good() {
+        // `saved-games#load-plane-circling`
+        let (mut w, house, _) = running_in_at_a_house();
+        w.buildings[house].state = crate::State::Sold(w.time);
+        w.tick();
+        assert!(w.sorties[0].circling);
+        assert!(w.saved_air().sorties[0].circling);
+        let mut loaded = w.clone();
+        reload(&mut loaded);
+        assert!(loaded.sorties[0].circling && loaded.sorties[0].cease);
+        flies_on_as_before(w, 10.0);
     }
 
     fn attack_at(at: [f32; 2]) -> crate::Command {

@@ -1057,7 +1057,7 @@ impl World {
                 Path::to_point(at, facing, [height, pace], entry, back, turning, now)
             }
         };
-        let flown = home.fly(step, step / seconds.max(f32::MIN_POSITIVE));
+        let flown = home.fly_at(seconds, Some(step / seconds.max(f32::MIN_POSITIVE)));
         let [x, y, z] = flown.at;
         delivery.position = self.pathing.inside([x, y]);
         delivery.height = z;

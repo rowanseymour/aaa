@@ -7,7 +7,7 @@ use tgrender::space::map_point;
 
 use crate::actions::Aim;
 use crate::lobby::Lineup;
-use crate::{Loaded, Local, Orders, Raising, Selected, SelectedBuilding, Sim};
+use crate::{Loaded, Local, Orders, Raising, Selection, Sim};
 use tgdata::Id;
 use tgsim::Action;
 
@@ -279,7 +279,7 @@ pub(super) fn player_kingdom(world: &mut World, args: &[&str]) -> Reply {
             if let Some(mut lineup) = world.get_resource_mut::<Lineup>() {
                 lineup.seat(Some(id));
             }
-            world.resource_mut::<Selected>().0.clear();
+            (world.resource_mut::<Selection>()).retain_organizations(|_| false);
             Ok(String::new())
         }
         _ => Err(usage("playerkingdom")),
@@ -429,24 +429,15 @@ pub(crate) fn after(world: &mut World, id: &str, enemy: &str, aim: Aim) -> Reply
 pub(crate) fn select(world: &mut World, args: &[&str]) -> Reply {
     let sim = &world.resource::<Sim>().0;
     if args.is_empty() {
-        let selected = &world.resource::<Selected>().0;
-        let mut ids: Vec<String> = selected
-            .iter()
-            .map(|&r| sim.organizations[r].id.to_string())
-            .collect();
-        if let Some(b) = world.resource::<SelectedBuilding>().0 {
-            ids.push(sim.buildings[b].id.to_string());
-        }
-        ids.extend(
-            world
-                .resource::<crate::SelectedFlare>()
-                .0
-                .map(|id| id.to_string()),
-        );
-        return Ok(match ids.is_empty() {
-            true => "nothing selected".into(),
-            false => ids.join(" "),
-        });
+        let ids: Vec<String> = match *world.resource::<Selection>() {
+            Selection::Nothing => return Ok("nothing selected".into()),
+            Selection::Organizations(ref rs) => (rs.iter())
+                .map(|&r| sim.organizations[r].id.to_string())
+                .collect(),
+            Selection::Building(b) => vec![sim.buildings[b].id.to_string()],
+            Selection::Flare(id) => vec![id.to_string()],
+        };
+        return Ok(ids.join(" "));
     }
     let local = world.resource::<Local>().0;
     let scenery = world.resource::<crate::banners::Scenery>();
@@ -466,9 +457,7 @@ pub(crate) fn select(world: &mut World, args: &[&str]) -> Reply {
         if !sim.buildings[b].standing() || !seen_building(b) {
             return Err(format!("building {id} isn't standing in sight"));
         }
-        world.resource_mut::<Selected>().0.clear();
-        world.resource_mut::<SelectedBuilding>().0 = Some(b);
-        world.resource_mut::<crate::SelectedFlare>().0 = None;
+        *world.resource_mut::<Selection>() = Selection::Building(b);
         return Ok(String::new());
     }
     if let [id] = args
@@ -478,9 +467,7 @@ pub(crate) fn select(world: &mut World, args: &[&str]) -> Reply {
             return Err(format!("flare {id} isn't in sight"));
         }
         let id = flare.id;
-        world.resource_mut::<Selected>().0.clear();
-        world.resource_mut::<SelectedBuilding>().0 = None;
-        world.resource_mut::<crate::SelectedFlare>().0 = Some(id);
+        *world.resource_mut::<Selection>() = Selection::Flare(id);
         return Ok(String::new());
     }
     let mut ids: Vec<&str> = Vec::new();
@@ -506,24 +493,17 @@ pub(crate) fn select(world: &mut World, args: &[&str]) -> Reply {
         })
         .collect::<Result<Vec<_>, _>>()?;
     // Taken as a click and Shift-clicks would take them.
-    let (mut organizations, mut building, mut flare) = (Vec::new(), None, None);
-    let mut selection = crate::selection::Selection {
-        organizations: &mut organizations,
-        building: &mut building,
-        flare: &mut flare,
-    };
+    let mut selection = Selection::Nothing;
     for &r in &picked {
         let rank = |t| crate::selection::rank(sim, local, t);
         selection.add(rank, crate::selection::Thing::Organization(r));
     }
-    if organizations != picked {
+    if selection.organizations() != picked {
         return Err(
             "organizations of sides standing differently can't be selected together".into(),
         );
     }
-    world.resource_mut::<Selected>().0 = picked;
-    world.resource_mut::<SelectedBuilding>().0 = None;
-    world.resource_mut::<crate::SelectedFlare>().0 = None;
+    *world.resource_mut::<Selection>() = selection;
     Ok(String::new())
 }
 
@@ -754,7 +734,7 @@ pub(crate) fn unpack(world: &mut World, args: &[&str]) -> Reply {
     };
     let point = map_place(world, x, y)?;
     let player = playing(world)?;
-    let &[r] = &world.resource::<Selected>().0[..] else {
+    let &[r] = world.resource::<Selection>().organizations() else {
         return Err("select one packed building".into());
     };
     let command = tgsim::Command::Unpack {
@@ -884,17 +864,18 @@ fn map_place(world: &World, x: &str, y: &str) -> Result<[f32; 2], String> {
 }
 
 fn selected_building(world: &World) -> Result<usize, String> {
-    (world.resource::<SelectedBuilding>().0).ok_or_else(|| "no building selected".into())
+    (world.resource::<Selection>().building()).ok_or_else(|| "no building selected".into())
 }
 
 /// What keeps aircraft that's selected: the selected building, or else
 /// the first unit of the selection with a stock of aircraft, a carrier.
 fn selected_base(world: &World) -> Result<tgsim::Target, String> {
-    if let Some(b) = world.resource::<SelectedBuilding>().0 {
+    let selection = world.resource::<Selection>();
+    if let Some(b) = selection.building() {
         return Ok(tgsim::Target::Building(b));
     }
     let sim = &world.resource::<Sim>().0;
-    (world.resource::<Selected>().0.iter())
+    (selection.organizations().iter())
         .flat_map(|&r| sim.organizations[r].units.iter().copied())
         .map(tgsim::Target::Unit)
         .find(|&t| sim.airfield(t).is_some())
@@ -957,35 +938,33 @@ pub(super) fn advance(world: &mut World, args: &[&str]) -> Reply {
         return Err("takes 0 to 600 seconds".into());
     }
     let mut orders = world.remove_resource::<Orders>().ok_or("no match")?;
-    let mut selected = std::mem::take(&mut world.resource_mut::<Selected>().0);
-    let mut chosen = world.resource::<SelectedBuilding>().0;
+    let mut selection = world.resource::<Selection>().clone();
     let sim = &mut world.resource_mut::<Sim>().0;
     // Game seconds, however far the match's speed has each step go.
     let until = sim.time + seconds - sim.step() / 2.0;
     while sim.time < until {
         let steps = sim.steps;
-        crate::ticking::step_world(sim, &mut orders, &mut selected, &mut chosen);
+        crate::ticking::step_world(sim, &mut orders, &mut selection);
         // A host elsewhere that's sent no step holds it.
         if sim.steps == steps {
             break;
         }
     }
     world.insert_resource(orders);
-    world.resource_mut::<Selected>().0 = selected;
-    world.resource_mut::<SelectedBuilding>().0 = chosen;
+    world.resource_mut::<Selection>().set_if_neq(selection);
     Ok(String::new())
 }
 
 pub(super) fn destroy_selected(world: &mut World, args: &[&str]) -> Reply {
     no_args(args)?;
-    let selected = world.resource::<Selected>().0.clone();
+    let selected = world.resource::<Selection>().organizations().to_vec();
     if selected.is_empty() {
         return Err("nothing selected".into());
     }
     for r in selected {
         act(world, Action::Destroy(r))?;
     }
-    world.resource_mut::<Selected>().0.clear();
+    world.resource_mut::<Selection>().clear();
     Ok(String::new())
 }
 

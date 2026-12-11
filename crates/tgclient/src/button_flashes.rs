@@ -6,7 +6,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use crate::actions::{SLOTS, Shown};
-use crate::{Loaded, Selected, Sim};
+use crate::{Loaded, Selection, Sim};
 
 /// The command a button other than the grid's sends, as the game names
 /// it, which a trigger flashes it by. It keeps the last it was given
@@ -195,14 +195,15 @@ pub(crate) fn setup(mut commands: Commands, loaded: Res<Loaded>) {
 pub(crate) fn follow(
     sim: Res<Sim>,
     shown: Res<Shown>,
-    selected: Res<Selected>,
+    selection: Res<Selection>,
     time: Res<Time<Real>>,
     mut flashes: ResMut<ButtonFlashes>,
 ) {
     let now = time.elapsed_secs();
     flashes.regrid(&shown);
     // The regiment display's up for one, the group display's for several.
-    let display = (!selected.0.is_empty()).then_some(selected.0.len() > 1);
+    let selected = selection.organizations();
+    let display = (!selected.is_empty()).then_some(selected.len() > 1);
     let scripted = &sim.0.triggers.shown;
     for s in scripted.get(flashes.seen..).unwrap_or_default() {
         if let tgsim::Scripted::FlashButton(command) = &s.scripted {

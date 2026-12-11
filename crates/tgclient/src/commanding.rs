@@ -12,14 +12,14 @@ use crate::orders::Orders;
 use crate::pointing::GroundCursor;
 use crate::ui_scale::place_on_map;
 use crate::{
-    Drawn, Focus, Loaded, Local, Selected, SelectedBuilding, Sim, actions, banners, control_groups,
-    fog, minimap, selection, sound, ui, waypoints,
+    Drawn, Focus, Loaded, Local, Selection, Sim, actions, banners, control_groups, fog, minimap,
+    selection, sound, ui, waypoints,
 };
 
 /// Plays the callout of an organization of the player's newly added to the
 /// selection: others' are selected in silence.
 pub(crate) fn selection_sounds(
-    selected: Res<Selected>,
+    selection: Res<Selection>,
     sim: Res<Sim>,
     local: Res<Local>,
     time: Res<Time>,
@@ -27,10 +27,11 @@ pub(crate) fn selection_sounds(
     mut sounds: ResMut<sound::Sounds>,
     mut before: bevy::prelude::Local<Vec<usize>>,
 ) {
-    if !selected.is_changed() {
+    if !selection.is_changed() {
         return;
     }
-    let fresh = selected.0.iter().find(|r| !before.contains(r));
+    let selected = selection.organizations();
+    let fresh = selected.iter().find(|r| !before.contains(r));
     if let Some(&r) = fresh.filter(|&&r| Some(sim.0.organizations[r].owner) == local.0) {
         let organization = &sim.0.organizations[r];
         let ground = loaded.as_ref().map(|l| &l.map.ground);
@@ -43,41 +44,41 @@ pub(crate) fn selection_sounds(
             organization.owner,
         );
     }
-    before.clone_from(&selected.0);
+    before.clear();
+    before.extend_from_slice(selected);
 }
 
 /// Lets go of what the player can no longer see of others' things, of
-/// a building that's fallen or packed up, and of a flare that's gone or
-/// has something else selected with it. Whose it is doesn't matter: a
+/// a building that's fallen or packed up, and of a flare that's gone.
+/// Whose it is doesn't matter: a
 /// building captured while selected stays selected.
 pub(crate) fn keep_selection(
     sim: Res<Sim>,
     fog: Res<fog::Fog>,
     local: Res<Local>,
-    mut selected: ResMut<Selected>,
-    mut chosen: ResMut<SelectedBuilding>,
-    mut flare: ResMut<crate::SelectedFlare>,
+    mut selection: ResMut<Selection>,
 ) {
     let sim = &sim.0;
-    // A flare is selected alone, while it lasts and is seen.
-    if let Some(id) = flare.0
-        && (!selected.0.is_empty()
-            || chosen.0.is_some()
-            || sim
-                .flare(id)
-                .is_none_or(|f| local.0.is_some_and(|p| !sim.sees_flare(p, f))))
-    {
-        flare.0 = None;
-    }
-    // The game keeps a building that drops into the fog as its remembered
-    // picture, but the display would show it as it is now, so it goes.
-    if let Some(b) = chosen.0
-        && (!sim.buildings[b].standing() || fog.building(b) != fog::Look::Shown)
-    {
-        chosen.0 = None;
-    }
-    if selected.0.iter().any(|&r| !fog.shows_organization(sim, r)) {
-        selected.0.retain(|&r| fog.shows_organization(sim, r));
+    let kept = match *selection {
+        Selection::Nothing => true,
+        Selection::Organizations(ref rs) => rs.iter().all(|&r| fog.shows_organization(sim, r)),
+        // The game keeps a building that drops into the fog as its
+        // remembered picture, but the display would show it as it is now,
+        // so it goes.
+        Selection::Building(b) => {
+            sim.buildings[b].standing() && fog.building(b) == fog::Look::Shown
+        }
+        Selection::Flare(id) => sim
+            .flare(id)
+            .is_some_and(|f| local.0.is_none_or(|p| sim.sees_flare(p, f))),
+    };
+    if !kept {
+        match *selection {
+            Selection::Organizations(_) => {
+                selection.retain_organizations(|&r| fog.shows_organization(sim, r))
+            }
+            _ => selection.clear(),
+        }
     }
 }
 
@@ -97,9 +98,7 @@ pub(crate) fn select(
     local: Res<Local>,
     focus: Res<Focus>,
     (sim, scenery, fog): (Res<Sim>, Res<banners::Scenery>, Res<fog::Fog>),
-    mut selected: ResMut<Selected>,
-    mut chosen: ResMut<SelectedBuilding>,
-    mut flare: ResMut<crate::SelectedFlare>,
+    mut selection: ResMut<Selection>,
     mut start: bevy::prelude::Local<Option<Vec2>>,
     ui: Res<UiScale>,
     mut shown: Single<(&mut Node, &mut Visibility), With<SelectionBox>>,
@@ -143,11 +142,9 @@ pub(crate) fn select(
     let sim = &sim.0;
     let rank = |t| selection::rank(sim, local.0, t);
     let adding = queuing(&keys);
-    let mut selection = selection::Selection {
-        organizations: &mut selected.0,
-        building: &mut chosen.0,
-        flare: &mut flare.0,
-    };
+    // Written even where it's left as it was: selecting what's selected
+    // again turns the display back.
+    let selection = &mut *selection;
     let Some(rect) = dragged else {
         let thing = match *focus {
             Focus::Organization(r) if !sim.destroyed(r) && !scenery.has(sim, r) => {
@@ -215,7 +212,7 @@ pub(crate) fn select(
         selection.clear();
     }
     // Nearest the middle of what's selected, else of the box.
-    let held: Vec<Vec2> = (selection.organizations.iter())
+    let held: Vec<Vec2> = (selection.organizations().iter())
         .filter_map(|&r| sim.survivors(r).find_map(unit_at))
         .collect();
     let middle = match held.len() {
@@ -260,7 +257,7 @@ pub(crate) fn command(
     (looks, menus): (Res<waypoints::Looks>, Res<actions::Looks>),
     sim: Res<Sim>,
     mut orders: ResMut<Orders>,
-    (selected, chosen): (Res<Selected>, Res<SelectedBuilding>),
+    selection: Res<Selection>,
     (groups, mut dragging): (
         Res<control_groups::ControlGroups>,
         ResMut<crate::facing::Dragging>,
@@ -273,7 +270,7 @@ pub(crate) fn command(
     };
     // Others' things take no orders.
     if !buttons.just_pressed(MouseButton::Right)
-        || !selection::commanded(&sim.0, local.0, &selected.0, chosen.0)
+        || !selection::commanded(&sim.0, local.0, &selection)
         || menus.narrowed(alt(&keys)).is_some()
     {
         return;
@@ -282,9 +279,10 @@ pub(crate) fn command(
     let Some(point) = cursor.at(ground) else {
         return;
     };
-    if selected.0.is_empty() {
+    let selected = selection.organizations();
+    if selected.is_empty() {
         // Buildings that don't commission have no rally point to set.
-        if let Some(b) = chosen.0 {
+        if let Some(b) = selection.building() {
             let rally = tgsim::Command::Rally {
                 building: b,
                 at: Some(point),
@@ -298,7 +296,7 @@ pub(crate) fn command(
             button: MouseButton::Right,
             at: point,
             aim: actions::Aim::Move,
-            given: selected.0.clone(),
+            given: selected.to_vec(),
         });
         return;
     }
@@ -308,19 +306,11 @@ pub(crate) fn command(
         &mut sounds,
         &time,
         player,
-        &selected.0,
+        selected,
     );
     orders.queue(queuing(&keys));
-    groups.gather(&mut orders, player, &selected.0);
-    let (moving, point) = onto(
-        &sim.0,
-        &mut orders,
-        player,
-        &selected.0,
-        *focus,
-        point,
-        true,
-    );
+    groups.gather(&mut orders, player, selected);
+    let (moving, point) = onto(&sim.0, &mut orders, player, selected, *focus, point, true);
     let aim = actions::Aim::Move;
     let together = (aim, looks.together(aim));
     send(
@@ -562,7 +552,7 @@ pub(crate) fn send(
 
 pub(crate) fn choose_formation(
     keys: Res<ButtonInput<KeyCode>>,
-    selected: Res<Selected>,
+    selection: Res<Selection>,
     local: Res<Local>,
     sim: Res<Sim>,
     mut orders: ResMut<Orders>,
@@ -586,9 +576,13 @@ pub(crate) fn choose_formation(
     ) else {
         return;
     };
-    crate::formations::give_formation(&sim.0, &mut orders, player, &selected.0, |offered| {
-        (f < offered.len()).then_some(f)
-    });
+    crate::formations::give_formation(
+        &sim.0,
+        &mut orders,
+        player,
+        selection.organizations(),
+        |offered| (f < offered.len()).then_some(f),
+    );
 }
 
 /// Whether `piece` is a building site, which a person's repair targeting

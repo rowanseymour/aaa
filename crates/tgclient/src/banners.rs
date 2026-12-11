@@ -558,11 +558,11 @@ pub fn badge_banners(
     mut images: (ResMut<BannerImages>, ResMut<Assets<Image>>),
     mut banners: Query<&mut Banner>,
     mut layers: Query<(&mut ImageNode, &mut Visibility), Without<Banner>>,
-    new: Query<(), Added<Banner>>,
 ) {
     // Attachments and HQs change only as the sim does, and a banner raised
-    // since it last did needs its badge all the same.
-    if !sim.is_changed() && new.is_empty() {
+    // since it last did needs its badge all the same. Reading that through
+    // the one query, since a second on `Banner` would conflict with it.
+    if !sim.is_changed() && !banners.iter_mut().any(|banner| banner.is_added()) {
         return;
     }
     let hqs = sim.0.hqs();
@@ -675,6 +675,13 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
 
     use super::*;
+
+    #[test]
+    fn badge_banners_queries_are_disjoint() {
+        // Conflicting queries panic as the system is set up, before its
+        // missing resources make it fail.
+        let _ = World::new().run_system_once(badge_banners);
+    }
 
     #[test]
     fn nearest_banner_wins() {
