@@ -410,15 +410,12 @@ impl Saving<'_> {
             let mut thing = self.unit(u, record)?;
             give_mind(&mut thing, &self.game.template_components());
             // A plane has no mind to keep orders in.
+            let midway = world.unit_midway(u);
             if let Some(mind) = thing.actor_mut().and_then(Actor::mind_mut) {
                 world.orders(r).put(mind);
-                put_midway(
-                    mind,
-                    &world.unit_midway(u),
-                    world.saved_position(u),
-                    world.time,
-                );
+                put_midway(mind, &midway, world.saved_position(u), world.time);
             }
+            put_speed(&mut thing, &midway);
             return Some(thing);
         }
         let record = own(record, &o.template);
@@ -500,14 +497,11 @@ impl Saving<'_> {
             let Some(&u) = units.get(&member.head.id) else {
                 continue;
             };
+            let midway = world.unit_midway(u);
             if let Some(mind) = member.actor_mut().and_then(Actor::mind_mut) {
-                put_midway(
-                    mind,
-                    &world.unit_midway(u),
-                    world.saved_position(u),
-                    world.time,
-                );
+                put_midway(mind, &midway, world.saved_position(u), world.time);
             }
+            put_speed(member, &midway);
         }
         Some(thing)
     }
@@ -1058,6 +1052,17 @@ fn add_component(actor: &mut Actor, component: Component) {
 /// [`COMPONENTS`], by template.
 type TemplateComponents = HashMap<Id, u32>;
 
+/// Writes the speed a unit is going at into its mover, where its record
+/// has one ([saved-state#mover-speed]). One without is given a fresh mover
+/// on loading, at a standstill.
+///
+/// [saved-state#mover-speed]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+fn put_speed(thing: &mut Thing, midway: &tgmap::Underway) {
+    if let Some(mover) = thing.actor_mut().and_then(Actor::mover_mut) {
+        mover.speed = midway.speed.unwrap_or(0.0);
+    }
+}
+
 /// Writes what an organization or unit is in the middle of into its
 /// `mind`, standing `at`, over the orders already written there.
 fn put_midway(mind: &mut Mind, midway: &tgmap::Underway, at: [f32; 2], now: f32) {
@@ -1065,10 +1070,18 @@ fn put_midway(mind: &mut Mind, midway: &tgmap::Underway, at: [f32; 2], now: f32)
         Mind::Organization(OrganizationMind {
             base: Some(base),
             rest: Some(rest),
+            facing,
             ..
         }) => {
             let states = base.states.get_or_insert_with(Vec::new);
             midway.put_organization(rest, states, at);
+            // The way it has still to turn to, (0, 0) for none
+            // ([saved-state#group-pending-facing]).
+            //
+            // [saved-state#group-pending-facing]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+            if let Some(facing) = facing {
+                *facing = midway.facing.unwrap_or([0.0, 0.0]);
+            }
         }
         Mind::Element(ElementMind {
             base: Some(base),

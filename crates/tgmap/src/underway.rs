@@ -61,12 +61,28 @@ pub struct Underway {
     /// For a unit in its regiment's fight, the enemy, by thing id, its
     /// regiment handed it.
     pub handed: Option<u32>,
+    /// For a regiment, the way it has still to turn to
+    /// ([saved-state#group-pending-facing]).
+    ///
+    /// [saved-state#group-pending-facing]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+    pub facing: Option<[f32; 2]>,
+    /// For a unit, the speed it was going at, in world units a second,
+    /// where it was moving ([saved-state#mover-speed]).
+    ///
+    /// [saved-state#mover-speed]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+    pub speed: Option<f32>,
 }
 
 impl Underway {
     /// What `thing`'s mind says it was in the middle of, if anything.
     pub fn of(thing: &Thing) -> Option<Underway> {
-        Underway::of_mind(thing.actor()?.mind()?)
+        let actor = thing.actor()?;
+        let mind = actor.mind()?;
+        let mut underway = Underway::of_mind(mind).unwrap_or_default();
+        if matches!(mind, Mind::Element(_)) {
+            underway.speed = (actor.mover()).map(|m| m.speed).filter(|&s| s > 0.0);
+        }
+        (underway != Underway::default()).then_some(underway)
     }
 
     /// What `mind` says it was in the middle of, if anything.
@@ -102,6 +118,8 @@ impl Underway {
                     spirit,
                     engaged,
                     handed: None,
+                    facing: m.facing.filter(|&f| f != [0.0, 0.0]),
+                    speed: None,
                 }
             }
             Mind::Element(m) => {
@@ -447,6 +465,32 @@ mod tests {
         };
         let rest = m.rest.as_ref().unwrap();
         assert_eq!((rest.sleep_activity, rest.engage_activity), (0, ACTIVE));
+    }
+
+    #[test]
+    fn a_regiments_pending_facing_reads_back_unless_it_has_none() {
+        let reforming = Underway {
+            spirit: Some(Spirit::Reforming { since: 40.0 }),
+            ..Underway::default()
+        };
+        let mut mind = organization_mind(&moving(), &reforming);
+        let Mind::Organization(m) = &mut mind else {
+            unreachable!()
+        };
+        m.facing = Some([0.0, 0.0]);
+        assert_eq!(Underway::of_mind(&mind), Some(reforming.clone()));
+        let Mind::Organization(m) = &mut mind else {
+            unreachable!()
+        };
+        m.facing = Some([1.0, 0.0]);
+        let facing = Some([1.0, 0.0]);
+        assert_eq!(
+            Underway::of_mind(&mind),
+            Some(Underway {
+                facing,
+                ..reforming
+            })
+        );
     }
 
     #[test]

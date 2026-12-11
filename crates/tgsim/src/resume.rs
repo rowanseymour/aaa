@@ -84,6 +84,22 @@ impl World {
             if let Some(spirit) = saved.spirit {
                 self.resume_spirit(r, spirit, saved.route.as_ref());
             }
+            // One at rest or reforming turns to the way it had still to
+            // face ([saved-state#group-pending-facing]); one moving gets
+            // it back from its order.
+            //
+            // [saved-state#group-pending-facing]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+            let routing = matches!(saved.spirit, Some(Spirit::Routing { .. }));
+            let o = &self.organizations[r];
+            let moving = o.task.pending.is_some() || o.route_end.is_some() || o.turn_to.is_some();
+            if let Some(facing) = saved.facing
+                && saved.route.is_none()
+                && engaged.is_empty()
+                && !routing
+                && !moving
+            {
+                self.turn_in_place(r, facing);
+            }
             if !engaged.is_empty() {
                 let organization = &mut self.organizations[r];
                 // A move under the fight is taken up again once it's over.
@@ -106,6 +122,15 @@ impl World {
             }
             if let Some(route) = &saved.route {
                 self.resume_route(r, route, &saved_route);
+            }
+        }
+        // Units on the move carry on at the speed they had, not from a
+        // standstill ([saved-state#mover-speed]).
+        //
+        // [saved-state#mover-speed]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+        for unit in self.units.iter_mut().filter(|u| u.moving()) {
+            if let Some(speed) = underway.get(&unit.id).and_then(|s| s.speed) {
+                unit.speed = speed;
             }
         }
     }
@@ -303,6 +328,8 @@ impl World {
                 .map(|p| (self.piece_id(p), tier(&p)))
                 .collect(),
             handed: None,
+            facing: o.turn_to,
+            speed: None,
         }
     }
 
@@ -365,6 +392,7 @@ impl World {
         Underway {
             route,
             handed: (unit.handed.filter(|_| engaged)).map(|p| self.piece_id(p)),
+            speed: (unit.speed > 0.0).then_some(unit.speed),
             ..Underway::default()
         }
     }
@@ -557,6 +585,40 @@ mod tests {
     fn paths(w: &World, r: usize) -> Vec<Vec<[f32; 2]>> {
         let units = w.organizations[r].units.iter();
         units.map(|&u| w.units[u].course.path.clone()).collect()
+    }
+
+    #[test]
+    fn units_loaded_on_the_move_carry_on_at_the_speed_they_had() {
+        let pathing = || Pathing::uniform(40, Domain::Land);
+        let mut w = world(pathing());
+        move_to(&mut w, 7, 0, [30.0, 30.0]);
+        run(&mut w, 2.0);
+        let speeds: Vec<f32> = w.units.iter().map(|u| u.speed).collect();
+        assert!(speeds.iter().any(|&s| s > 0.0), "{speeds:?}");
+        let loaded = saved_and_loaded(&w, world(pathing()));
+        let loaded_speeds: Vec<f32> = loaded.units.iter().map(|u| u.speed).collect();
+        assert_eq!(loaded_speeds, speeds);
+    }
+
+    #[test]
+    fn a_reforming_regiment_turns_where_it_stands_to_the_way_it_had_still_to_face() {
+        let pathing = || Pathing::uniform(40, Domain::Land);
+        let mut w = world(pathing());
+        let id = w.organizations[0].id;
+        let facing = [-1.0, 0.0];
+        assert_ne!(w.organizations[0].facing, facing);
+        let positions: Vec<[f32; 2]> = w.units.iter().map(|u| u.position).collect();
+        let underway = Underway {
+            spirit: Some(Spirit::Reforming { since: w.time }),
+            facing: Some(facing),
+            ..Underway::default()
+        };
+        w.resume_underway(&HashMap::from([(id, underway)]));
+        assert_eq!(w.organizations[0].facing, facing);
+        // No one is sent anywhere.
+        assert!(w.units.iter().all(|u| !u.moving()));
+        let after: Vec<[f32; 2]> = w.units.iter().map(|u| u.position).collect();
+        assert_eq!(after, positions);
     }
 
     #[test]

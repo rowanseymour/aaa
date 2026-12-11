@@ -105,6 +105,14 @@ tags = ["code"]
 text = '''`character` `unknown` (version 2 on) is a stance waiting to take effect. When a unit changes stance to one that needs a different set of animations, the change waits for the next animation to start; this holds the stance meanwhile: -1 the template's default stance, another value a stance's index, -2 none (stock).'''
 
 [[topic]]
+title = "Movement"
+
+[[topic.rule]]
+id = "mover-speed"
+tags = ["code"]
+text = '''`mover` `speed` is how fast the unit is going now, in distance a second, and `target_speed` the travel speed it's speeding up to ([movement](movement.toml#acceleration)). Loading takes both as written: a unit saved on the move carries on at the speed it had, and goes on gaining `acceleration` a second from there until it reaches `target_speed`; it doesn't set off again from a standstill. Its moves after loading set `target_speed` afresh as usual, but never its `speed` except by accelerating or slowing down. Units on foot, vehicles and ships all move by this one record, so this holds for each alike; a `speed` of 0 written for a moving unit makes it start again from a standstill.'''
+
+[[topic]]
 title = "Damage taken"
 intro = '''The `damage` record is one hit:'''
 
@@ -615,6 +623,15 @@ tags = ["code"]
 text = '''Guard ([combat](combat.toml), Guard orders). `guard_doing` (`guard_unknown1`): what the guard is doing now: 0 nothing, 1 resting at its post, 2 going to its post, 3 shelling an intruder, 4 attacking one. `guard_sent_back` (`guard_unknown2`): set once it's been sent to its post, cleared when it goes for an intruder, when the post moves, and whenever the guard starts or resumes after a fight. `guard_target` (`guard_unknown3`): the thing id of the actor it guards, 0 when it guards a place. `guard_location`: the post, the ordered point or, for a guarded actor, the point beside it last worked out. `guard_facing`: the facing the order carried, (0, 0) for none. Whether the regiment is guarding at all is its guard state's activity, like any other state's; these values are what it needs to carry on.'''
 
 [[topic.rule]]
+id = "group-pending-facing"
+tags = ["code"]
+text = '''
+The `organization_mind`'s own `facing` is a facing the regiment has still to turn to, (0, 0) for none. It's set whenever the regiment starts a move or a guard: to the facing the move or guard order carried, and to (0, 0) for one that carried none and for the moves a regiment makes for itself (running from a rout, retreating, closing on a target). It's used up at the regiment's first look once it's idle, or at its next look while reforming: the regiment turns to it at once, its places with it, as on arriving with a facing ([movement](movement.toml#regiment-arrival-facing)), and it goes back to (0, 0). The turn sends no one anywhere: a member already on its way to its place keeps going where it was sent and faces the new way when it stops; one already standing in place stays as it is.
+
+So while a regiment reforms it's almost always (0, 0): a rout or retreat cleared it as the regiment set off. Only a fight that broke out before a move's or guard's facing was used, and that ended in a reform, leaves one there. A save writes (0, 0) for a reforming regiment.
+'''
+
+[[topic.rule]]
 id = "reform-rout-start"
 tags = ["code"]
 text = '''`reform_unknown`: when reforming began; it ends after `ReformTime` seconds. `rout_unknown`: likewise when a rout began, ending after `RoutingTime`.'''
@@ -655,7 +672,7 @@ id = "routs-reforms-on-load"
 tags = ["code"]
 text = '''
 - A routing regiment (`cai_rout` on top) runs by its `move` block. If that block is running, it carries on along its saved route to the saved `destination`; if not, it picks a new place to run to at once, as when a rout starts ([morale](morale.toml#rout-destination)). Either way the rout ends `RoutingTime` after `rout_unknown`. Nothing else of the destination is saved.
-- A reforming regiment (`cai_reform` on top) stays where it is and ends `ReformTime` after `reform_unknown`; if the mind's own `facing` isn't (0, 0) it first turns the regiment to it.
+- A reforming regiment (`cai_reform` on top) stays where it is and ends `ReformTime` after `reform_unknown`, or sooner once it has stopped moving, as in [morale](morale.toml#reform-end). If the mind's own `facing` isn't (0, 0) ([group-pending-facing](#group-pending-facing)), it turns to it at its first look, or, when `ReformTime` has already run out, at its first look as an idle regiment; the turn is as on arriving, and neither holds up nor ends the reform.
 - An exhausted regiment (`cai_exhausted` on top) rests by its `sleep` block (running) until its morale rises above its breakpoint, as in [morale](morale.toml#exhausted-end); nothing else is saved for it.
 - Morale itself is the organization component's value; the mind holds none.
 '''
