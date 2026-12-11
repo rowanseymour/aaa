@@ -2227,7 +2227,9 @@ mod tests {
             vec![trigger(1, true, false, vec![after(1)], vec![set])],
             &[],
         );
-        w.rules.suns.insert(Id::from("sun_night"), Default::default());
+        w.rules
+            .suns
+            .insert(Id::from("sun_night"), Default::default());
         // One naming no definition fails.
         let dawn = parameter("ma_sun", "mi_sun", Value::String("sun_dawn".into()));
         let unknown = element("global_set_sun_colors", vec![dawn, int(1)]);

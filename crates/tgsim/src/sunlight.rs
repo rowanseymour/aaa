@@ -67,7 +67,8 @@ impl Sunlight {
                 sun.color_fade_time,
             )),
             dimmer: sun.dimmer,
-            dimming: (sun.dimmer_fade_time > 0.0).then_some((sun.target_dimmer, sun.dimmer_fade_time)),
+            dimming: (sun.dimmer_fade_time > 0.0)
+                .then_some((sun.target_dimmer, sun.dimmer_fade_time)),
             began,
         }
     }
@@ -94,7 +95,8 @@ impl Sunlight {
         let own = (self.dimming).map(|(to, seconds)| (self.began, to, seconds));
         let made = (dimmers.iter()).map(|c| (c.at, c.value, c.seconds));
         let changes: Vec<_> = own.into_iter().chain(made).collect();
-        let (dimmer, heading, left) = changed(self.dimmer, &changes, now, |a, b, t| a + (b - a) * t);
+        let (dimmer, heading, left) =
+            changed(self.dimmer, &changes, now, |a, b, t| a + (b - a) * t);
         (sun.dimmer, sun.target_dimmer, sun.dimmer_fade_time) = (dimmer, heading, left);
     }
 }
@@ -189,14 +191,23 @@ mod tests {
             ..day()
         };
         let sun = lit(half.clone(), 0.0, &[], &[], 30.0);
-        assert_eq!((sun.dimmer, sun.target_dimmer, sun.dimmer_fade_time), (0.5, 0.5, 0.0));
+        assert_eq!(
+            (sun.dimmer, sun.target_dimmer, sun.dimmer_fade_time),
+            (0.5, 0.5, 0.0)
+        );
         let changes = [dim(1.0, 10.0, 10.0), dim(0.0, 15.0, 0.0)];
         let sun = lit(half.clone(), 0.0, &[], &changes[..1], 15.0);
-        assert!(close(sun.dimmer, 0.75) && sun.target_dimmer == 1.0, "{sun:?}");
+        assert!(
+            close(sun.dimmer, 0.75) && sun.target_dimmer == 1.0,
+            "{sun:?}"
+        );
         assert!(close(sun.dimmer_fade_time, 5.0));
         // The second starts from where the first had got to, at once.
         let sun = lit(half.clone(), 0.0, &[], &changes, 16.0);
-        assert_eq!((sun.dimmer, sun.target_dimmer, sun.dimmer_fade_time), (0.0, 0.0, 0.0));
+        assert_eq!(
+            (sun.dimmer, sun.target_dimmer, sun.dimmer_fade_time),
+            (0.0, 0.0, 0.0)
+        );
         let changes = [dim(1.0, 10.0, 10.0), dim(0.25, 15.0, 10.0)];
         let sun = lit(half, 0.0, &[], &changes, 20.0);
         assert!(close(sun.dimmer, 0.75 + (0.25 - 0.75) * 0.5), "{sun:?}");
@@ -219,10 +230,16 @@ mod tests {
         assert!(near(colours(&sun), mix(DAY, NIGHT, 0.5)), "{sun:?}");
         assert!(near(heading(&sun), NIGHT));
         assert!(close(sun.color_fade_time, 5.0));
-        assert!(close(sun.dimmer, 0.5) && close(sun.dimmer_fade_time, 5.0), "{sun:?}");
+        assert!(
+            close(sun.dimmer, 0.5) && close(sun.dimmer_fade_time, 5.0),
+            "{sun:?}"
+        );
         let sun = lit(saved, 1000.0, &[], &[], 1020.0);
         assert!(near(colours(&sun), NIGHT));
-        assert_eq!((sun.color_fade_time, sun.dimmer, sun.dimmer_fade_time), (0.0, 0.0, 0.0));
+        assert_eq!(
+            (sun.color_fade_time, sun.dimmer, sun.dimmer_fade_time),
+            (0.0, 0.0, 0.0)
+        );
     }
 
     #[test]

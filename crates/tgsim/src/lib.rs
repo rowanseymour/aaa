@@ -125,13 +125,13 @@ use serde::{Deserialize, Serialize};
 pub use short_route::ShortRoutes;
 pub use strikes::{Incoming, Watch};
 pub use summons::Summoned;
+pub use sunlight::Colours;
 pub use supply::{Bombarder, Supplying};
 pub use targets::TypeSlots;
 pub use tgmap::{Outcome, Player, Relation, Team};
 pub use triggers::{
     BannerText, Counter, DimmerChange, Scripted, Shown, Speech, SunChange, Switch, Triggers,
 };
-pub use sunlight::Colours;
 pub use value::CombatMeans;
 pub use views::{Pace, Slide, View, ViewMove};
 
