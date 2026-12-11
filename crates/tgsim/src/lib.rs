@@ -161,8 +161,22 @@ pub struct Projectile {
     pub at: [f32; 2],
     /// The game time it lands on.
     pub lands: f32,
+    /// The game time it was fired on.
+    pub fired: f32,
     /// Whether it was fired as bombardment.
     bombard: bool,
+}
+
+impl Projectile {
+    /// The weapon that fired it.
+    pub fn shot(&self) -> &Weapon {
+        &self.shot
+    }
+
+    /// Whether it was fired as bombardment.
+    pub fn bombard(&self) -> bool {
+        self.bombard
+    }
 }
 
 /// A projectile that has landed.
@@ -2251,7 +2265,7 @@ digest!(told::Told {
     at
 });
 
-digest!(Projectile { from, by, weapon, target, regiment, set_off, at, lands, bombard } skip {
+digest!(Projectile { from, by, weapon, target, regiment, set_off, at, lands, fired, bombard } skip {
     // Its firer's template's.
     shot,
 });

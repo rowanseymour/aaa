@@ -1093,6 +1093,7 @@ mod tests {
     fn gun(effects: tgdata::WeaponEffects, flight: bool) -> Weapon {
         Weapon {
             definition: None,
+            id: None,
             performed: false,
             defends: false,
             range: 10.0,

@@ -4,8 +4,8 @@
 //!
 //! A save starts from the sections of the file the match was loaded from,
 //! with what the match has changed written over them: where things stand
-//! and who owns them, what each side holds, the clock, the triggers and
-//! the sun.
+//! and who owns them, what each side holds, the clock, the triggers, the
+//! sun and the shells in flight.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::SystemTime;
@@ -13,12 +13,12 @@ use std::time::SystemTime;
 use tgck::map::{
     Ability, Actor, Body, COMPONENTS, Component, Damage, DamageTail, Detail, ElementMind,
     ElementState, Experience, Faction, Fighting, Head, IdManager, MapFile, Mind,
-    Organization as Record, OrganizationMind, Placement, Position, Property, State, Thing, Trailer,
-    TrailerLists, Updatable, Updatables, Update,
+    Organization as Record, OrganizationMind, Placement, Position, Projectile, Property, State,
+    Thing, Trailer, TrailerLists, Updatable, Updatables, Update,
 };
 use tgdata::{GameData, Id};
 use tgmap::{Domain, Map, Recruits};
-use tgsim::{Standing, World};
+use tgsim::{Standing, Target, World};
 
 use crate::Setup;
 
@@ -34,6 +34,15 @@ const BODY_VERSION: u32 = 4;
 const ORGANIZATION_VERSION: u32 = 10;
 const ELEMENT_VERSION: u32 = 3;
 const PROPERTY_VERSION: u32 = 3;
+const PROJECTILE_VERSION: u32 = 4;
+/// A projectile's reason for an attack and a bombardment
+/// ([combat#kinds-of-use]).
+///
+/// [combat#kinds-of-use]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/combat.toml
+const ATTACK: u32 = 1;
+const BOMBARDMENT: u32 = 3;
+/// The state bit every thing made in play has.
+const NEW_THING: u64 = 1 << 27;
 /// The most thing ids an id slot holds, as the file's ids are numbered.
 const ID_SLOTS: u32 = 0x10000;
 
@@ -80,6 +89,7 @@ impl Saving<'_> {
             shown_name(thing, &text);
         }
         schedule_minds(&mut file.updatables, &mut file.things);
+        self.shells(&mut file);
         let things = (file.things.iter()).flat_map(|t| std::iter::once(t).chain(t.members()));
         let ids: Vec<u32> = things.map(|t| t.head.id).collect();
         cover_ids(&mut file.ids, ids)?;
@@ -713,6 +723,96 @@ impl Saving<'_> {
         components: Vec<Component>,
     ) -> Thing {
         new_thing(id, template.as_str(), owner, (at, facing), components)
+    }
+
+    /// A thing for each shell, bomb or grenade in flight, each in the
+    /// every-tick queue so that it flies on and lands after loading
+    /// ([saved-games#save-shell]). One whose weapon has no id or projectile
+    /// can't be named again, and one that never lands has no flight to
+    /// keep, so neither is written.
+    ///
+    /// [saved-games#save-shell]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    fn shells(&self, file: &mut MapFile) {
+        let world = self.world;
+        let now = world.time;
+        let Some([every_tick, ..]) = file.updatables.periodic.as_mut() else {
+            return;
+        };
+        let Some(slot) = every_tick.slots.first_mut() else {
+            return;
+        };
+        let things = (file.things.iter()).flat_map(|t| std::iter::once(t).chain(t.members()));
+        let mut next = things
+            .map(|t| t.head.id & (ID_SLOTS - 1))
+            .max()
+            .map_or(1, |s| s + 1);
+        let id_of = |t: Target| match t {
+            Target::Unit(u) => world.units[u].id,
+            Target::Building(b) => world.buildings[b].id,
+        };
+        for p in &world.flying {
+            let shot = p.shot();
+            let (Some(template), Some(ability)) = (&shot.projectile, &shot.id) else {
+                continue;
+            };
+            let flight = p.lands - p.fired;
+            if !(flight > 0.0 && flight.is_finite()) {
+                continue;
+            }
+            let along = ((now - p.fired) / flight).clamp(0.0, 1.0);
+            let lerp = |a: f32, b: f32| a + (b - a) * along;
+            let here = [lerp(p.set_off[0], p.at[0]), lerp(p.set_off[1], p.at[1])];
+            let target = match (p.target, p.regiment) {
+                (Some(t), _) => id_of(t),
+                (None, Some(r)) => world.organizations[r].id,
+                (None, None) => 0,
+            };
+            let updatable = Updatable {
+                version: 1,
+                id: file.updatables.count as i32,
+            };
+            file.updatables.count += 1;
+            slot.push(Update {
+                updatable_id: updatable.id,
+                argument: 0,
+            });
+            let projectile = Projectile {
+                updatable,
+                version: PROJECTILE_VERSION,
+                shooter: id_of(p.from),
+                target,
+                start: self.standing_at(p.set_off, Domain::Land),
+                end: self.standing_at(p.at, Domain::Land),
+                ability: ability.to_string(),
+                damage: Some(shot.main_damage().map(|d| d.amount).sum()),
+                time_left: (p.lands - now).max(0.0),
+                flight_time: flight,
+                fired_at: p.fired,
+                old: None,
+                reason: Some(if p.bombard() { BOMBARDMENT } else { ATTACK }),
+            };
+            let generation = (file.ids.generations.get(next as usize)).map_or(0, |&g| u32::from(g));
+            let id = next | generation << 16;
+            next += 1;
+            let at = (self.standing_at(here, Domain::Land), [0.0, -1.0]);
+            let mut thing = new_thing(id, template.as_str(), p.by, at, Vec::new());
+            thing.head.created = p.fired;
+            if let Some(actor) = thing.actor_mut() {
+                // Its projectile alone: a shell has no body.
+                actor.states = NEW_THING;
+                (actor.components, actor.template_components) = (0, 0);
+                if let State::Decoded {
+                    components,
+                    trailer,
+                } = &mut actor.state
+                {
+                    components.clear();
+                    trailer.main_component = 1;
+                }
+                add_component(actor, Component::Projectile(projectile));
+            }
+            file.things.push(thing);
+        }
     }
 
     /// Where something in `domain` stands at `at`, with its height.

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use tgmap::{Carried, Obstacle, Orders, Spirit, Underway};
 
 use crate::morale::Mind;
-use crate::{Command, Order, Piece, Shelled, World};
+use crate::{Command, Order, Piece, Projectile, Shelled, Target, World};
 
 /// How far apart, and how many, the rings looked round a stray unit for
 /// somewhere it fits.
@@ -165,6 +165,62 @@ impl World {
                 self.organizations[r].mind = Mind::Exhausted;
                 self.break_formation(r);
             }
+        }
+    }
+
+    /// Sets the shells, bombs and grenades a saved game had in flight on
+    /// their way again ([saved-games#load-shell-carries-on]), each landing
+    /// when its saved seconds left run out. One whose ability its shooter
+    /// has no weapon for is dropped and never lands; so, for now, is one
+    /// whose shooter isn't in the save.
+    ///
+    /// [saved-games#load-shell-carries-on]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    pub(crate) fn resume_flying(&mut self, flying: &[tgmap::Flying]) {
+        let named = self.named_ids();
+        // A lone unit's id names its organization, which is only the unit.
+        let thing = |id: u32| match named.get(&id)? {
+            Named::Unit(u) => Some(Ok(Target::Unit(*u))),
+            Named::Piece(Piece::Building(b)) => Some(Ok(Target::Building(*b))),
+            Named::Piece(Piece::Organization(r)) => {
+                let lone = (self.organizations[*r].units.iter()).find(|&&u| self.units[u].id == id);
+                Some(lone.map(|&u| Target::Unit(u)).ok_or(*r))
+            }
+        };
+        for f in flying {
+            let p = &f.projectile;
+            let from = match thing(p.shooter) {
+                Some(Ok(from)) => from,
+                _ => {
+                    log::warn!("shell {}: its shooter {} isn't here", f.id, p.shooter);
+                    continue;
+                }
+            };
+            let weapons = self.weapons(from);
+            let named_by =
+                |w: &crate::Weapon| w.id.as_ref().is_some_and(|id| id.as_str() == p.ability);
+            let Some(weapon) = weapons.iter().position(named_by) else {
+                log::warn!("shell {}: no weapon {:?} to have fired it", f.id, p.ability);
+                continue;
+            };
+            // Aimed at a thing, or at a regiment as a whole.
+            let (target, regiment) = match thing(p.target) {
+                Some(Ok(t)) => (Some(t), None),
+                Some(Err(r)) => (None, Some(r)),
+                None => (None, None),
+            };
+            self.flying.push(Projectile {
+                from,
+                by: f.kingdom,
+                weapon,
+                shot: weapons[weapon].clone(),
+                target,
+                regiment,
+                set_off: [p.start[0], p.start[1]],
+                at: [p.end[0], p.end[1]],
+                lands: self.time + p.time_left,
+                fired: p.fired_at,
+                bombard: p.reason == Some(3),
+            });
         }
     }
 
@@ -552,8 +608,72 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{at_war, battle, rifle, soldier};
     use crate::testing::{move_to, near, order, pursue, run, run_until, skirmish, world};
     use tgmap::{Domain, Pathing};
+
+    /// A shell `shooter` fired with `ability` at `target`, saved with
+    /// `left` of its second's flight to go.
+    fn shell(shooter: u32, ability: &str, target: u32, left: f32) -> tgmap::Flying {
+        tgmap::Flying {
+            id: 99,
+            template: "mortar01".into(),
+            kingdom: 1,
+            at: [10.0, 15.0, 2.0],
+            projectile: tgck::map::Projectile {
+                updatable: tgck::map::Updatable { version: 1, id: 7 },
+                version: 4,
+                shooter,
+                target,
+                start: [10.0, 10.0, 1.0],
+                end: [10.0, 20.0, 1.0],
+                ability: ability.into(),
+                damage: Some(30.0),
+                time_left: left,
+                flight_time: 1.0,
+                fired_at: 99.5,
+                old: None,
+                reason: Some(3),
+            },
+        }
+    }
+
+    #[test]
+    fn a_saved_shell_lands_when_its_seconds_left_run_out() {
+        // Out of each other's range, so neither fires itself.
+        let mortar = crate::Weapon {
+            id: Some("gbr_mortar_bombard".into()),
+            ..rifle(1.0, 30.0)
+        };
+        let mut w = battle(
+            &[1, 2],
+            vec![soldier(vec![mortar]), soldier(vec![])],
+            at_war(),
+        );
+        w.time = 100.0;
+        // A lone unit, named by its organization's id.
+        w.units[0].id = w.organizations[0].id;
+        w.resume_flying(&[
+            shell(1, "gbr_mortar_bombard", 4, 0.5),
+            // What its shooter has no weapon for never lands.
+            shell(1, "gbr_rifle_ranged", 4, 0.5),
+            // Nor, for now, does what nothing here fired.
+            shell(8, "gbr_mortar_bombard", 4, 0.5),
+        ]);
+        assert_eq!(w.flying.len(), 1);
+        let p = &w.flying[0];
+        assert_eq!(
+            (p.from, p.target, p.by),
+            (Target::Unit(0), Some(Target::Unit(1)), 1)
+        );
+        assert_eq!((p.lands, p.fired), (100.5, 99.5));
+        assert!(p.bombard());
+        run(&mut w, 0.5 - crate::TICK / 2.0);
+        assert_eq!(w.units[1].health, 100.0);
+        run(&mut w, crate::TICK);
+        assert_eq!(w.units[1].health, 70.0);
+        assert!(w.flying.is_empty());
+    }
 
     /// `w` as a saved game keeps it, loaded into `fresh`, the match as it
     /// was made: its clock, where each unit stands and each organization's

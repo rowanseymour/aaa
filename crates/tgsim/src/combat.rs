@@ -1464,6 +1464,7 @@ impl World {
             set_off,
             at: self.impact(s, weapon, led),
             lands: self.time + seconds,
+            fired: self.time,
             bombard: self.bombards(s, weapon),
         }
     }

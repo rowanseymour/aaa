@@ -128,6 +128,13 @@ pub struct Weapon {
     /// The id of its ability definition: the template it's made from, or
     /// else its own id.
     pub definition: Option<Id>,
+    /// The id its ability definition is known by, as a saved shell names
+    /// it: its own, or for one written inline that fires a projectile, one
+    /// made from its thing's ([data#inline-ability-ids]); none for one
+    /// nothing can name.
+    ///
+    /// [data#inline-ability-ids]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/data.toml
+    pub id: Option<Id>,
     /// It's one of its fighter's `[PerformerComponent]` abilities, which a
     /// building never chooses to use itself.
     pub performed: bool,
@@ -860,8 +867,17 @@ fn weapon(
     let range = range?;
     let turret_point = not_null(a.turret_ids.as_deref().map(Id::from));
     let choice = choice(a, animations);
+    let projectile = not_null(d.projectile_ids.clone());
+    let bombard = d.has(|f| f.bombard);
+    let made = || {
+        let kind = if bombard { "bombard" } else { "ranged" };
+        projectile
+            .as_ref()
+            .map(|_| Id::from(format!("{name}_{kind}").as_str()))
+    };
     Some(Weapon {
         definition: not_null(d.template.clone().or_else(|| d.ids.clone())),
+        id: not_null(d.ids.clone()).or_else(made),
         performed: false,
         defends: false,
         range,
@@ -897,9 +913,9 @@ fn weapon(
             per_target_sounds: cues(&d.when_do_per_target),
             end: vfx_cues(&d.when_end),
         },
-        projectile: not_null(d.projectile_ids.clone()),
+        projectile,
         flight: None,
-        bombard: d.has(|f| f.bombard),
+        bombard,
         vorpal: d.has(|f| f.vorpal),
         spell: d.has(|f| f.spell),
         enchanting: d.has(|f| f.enchantment),
@@ -1529,6 +1545,90 @@ mod tests {
             [
                 (Some("Shell"), true, false, 50.0),
                 (Some("gun"), false, true, 25.0)
+            ]
+        );
+    }
+
+    #[test]
+    fn inline_weapons_that_fire_projectiles_get_ids_made_from_their_things() {
+        let mortar = read_fighter(
+            "[Template MortarShot]
+{
+    range = 30
+    projectile_ids = mortar01
+    [Flags]
+    bombard = true
+    [Effect]
+    {
+        type = MAIN_DAMAGE
+        damage_type_IDS = blast
+        amount = 10
+    }
+}
+[Template Grenade]
+{
+    range = 10
+    projectile_ids = grenade01
+    [Effect]
+    {
+        type = MAIN_DAMAGE
+        damage_type_IDS = blast
+        amount = 5
+    }
+}
+[Thing]
+{
+    IDS = gbr_mortar
+    [BodyComponent]
+    health = 100
+    [PerformerComponent]
+    {
+        [Ability]
+        {
+            [AbilityDefinition Template=MortarShot]
+            {
+            }
+        }
+        [Ability]
+        {
+            [AbilityDefinition Template=Grenade]
+            {
+            }
+        }
+        [Ability]
+        {
+            [AbilityDefinition Template=Grenade]
+            {
+                IDS = thrown
+            }
+        }
+        [Ability]
+        {
+            [AbilityDefinition]
+            {
+                range = 1
+                [Effect]
+                {
+                    type = MAIN_DAMAGE
+                    damage_type_IDS = pierce
+                    amount = 5
+                }
+            }
+        }
+    }
+}
+",
+        );
+        let ids: Vec<_> = (mortar.weapons.iter())
+            .map(|w| w.id.as_ref().map(Id::as_str))
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                Some("gbr_mortar_bombard"),
+                Some("gbr_mortar_ranged"),
+                Some("thrown"),
+                None
             ]
         );
     }
