@@ -961,6 +961,19 @@ impl World {
         self.rest_places(r, true, true);
     }
 
+    /// Turns the organization at `r` to `facing` where it stands, its
+    /// places with it, sending no one anywhere: a member on its way to its
+    /// place faces the new way once there, and one standing in it stays as
+    /// it is.
+    pub(crate) fn turn_in_place(&mut self, r: usize, facing: [f32; 2]) {
+        self.organizations[r].facing = facing;
+        for u in self.organizations[r].units.clone() {
+            if self.units[u].moving() {
+                self.units[u].end_facing = facing;
+            }
+        }
+    }
+
     /// Sends each member of the organization at `r`, come to rest, to its
     /// place, but for those already in theirs, which stay put unless it's
     /// `arrived`, turning to face its way if `turn` and they're in a

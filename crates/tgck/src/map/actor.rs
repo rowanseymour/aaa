@@ -1507,6 +1507,22 @@ impl Actor {
         })
     }
 
+    /// Its mover, if its record holds one.
+    pub fn mover(&self) -> Option<&Mover> {
+        self.component(|c| match c {
+            Component::Mover(m) => Some(m),
+            _ => None,
+        })
+    }
+
+    /// [`Actor::mover`], mutably.
+    pub fn mover_mut(&mut self) -> Option<&mut Mover> {
+        self.component_mut(|c| match c {
+            Component::Mover(m) => Some(m),
+            _ => None,
+        })
+    }
+
     /// Its HQ component, if its record holds one.
     pub fn hq(&self) -> Option<&Hq> {
         self.component(|c| match c {
