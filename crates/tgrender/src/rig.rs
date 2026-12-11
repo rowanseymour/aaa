@@ -607,6 +607,7 @@ impl Rig {
             held: false,
             look: None,
             turned: Vec::new(),
+            posed: false,
         });
         joints
     }
@@ -712,6 +713,9 @@ pub struct Playing {
     /// Nodes turned about the model's up by radians, counter-clockwise
     /// seen from above, on top of their animation: its turrets.
     turned: Vec<(usize, f32)>,
+    /// Its nodes show what it's playing now, so need posing again only
+    /// once that changes.
+    posed: bool,
 }
 
 struct Once {
@@ -795,6 +799,7 @@ impl Playing {
         self.pace = pace;
         if self.rig.own_file {
             (self.time, self.phase) = (start, phase);
+            self.posed = false;
         }
     }
 
@@ -808,6 +813,7 @@ impl Playing {
             return false;
         }
         self.once = Some(Once::start(clip));
+        self.posed = false;
         true
     }
 
@@ -822,6 +828,7 @@ impl Playing {
             Some(clip) => self.once = Some(Once { clip, time: into }),
             None => self.held = true,
         }
+        self.posed = false;
     }
 
     /// Back from its death to idling, for one that's been replaced.
@@ -830,6 +837,7 @@ impl Playing {
             (self.once, self.moving) = (None, None);
             self.time = 0.0;
             self.held = false;
+            self.posed = false;
         }
     }
 
@@ -858,6 +866,7 @@ impl Playing {
         self.once = once.map(Once::start);
         self.time = 0.0;
         self.look = look;
+        self.posed = false;
     }
 
     fn dying(&self) -> bool {
@@ -873,9 +882,11 @@ impl Playing {
             return;
         };
         match self.turned.iter_mut().find(|(n, _)| *n == node) {
+            Some(turned) if turned.1 == yaw => return,
             Some(turned) => turned.1 = yaw,
             None => self.turned.push((node, yaw)),
         }
+        self.posed = false;
     }
 
     /// Switches between idling and moving at `speed`, for rigs with a
@@ -887,74 +898,173 @@ impl Playing {
         let speed = speed.filter(|_| set_of(&self.rig, self.look).moving.is_some());
         if speed.is_some() != self.moving.is_some() {
             self.time = 0.0;
+            self.posed = false;
         }
         self.moving = speed;
     }
-}
 
-pub fn play(
-    time: Res<Time>,
-    real: Res<Time<Real>>,
-    mut rigs: Query<&mut Playing>,
-    mut transforms: Query<&mut Transform>,
-) {
-    for mut p in &mut rigs {
-        let p = &mut *p;
-        let dt = p.pace.dt(&time, &real);
-        let set = set_of(&p.rig, p.look);
-        if let Some(once) = p.once.as_mut().filter(|_| !p.held) {
+    /// Moves its clocks on by `dt` seconds.
+    fn advance(&mut self, dt: f32) {
+        let set = set_of(&self.rig, self.look);
+        if let Some(once) = self.once.as_mut().filter(|_| !self.held) {
             once.time += dt;
             let ended = once.time >= set.once(once.clip).length;
             if ended && matches!(once.clip, OnceClip::Ability(_)) {
-                p.once = None;
+                self.once = None;
             }
         }
-        let (clip, time) = match &p.once {
+        if self.once.is_none() && !self.held {
+            self.time += dt * self.moving.unwrap_or(1.0);
+        }
+    }
+
+    /// Gives `put` each of its nodes' transforms for where its clocks are,
+    /// some more than once, the last to be kept.
+    fn pose(&self, mut put: impl FnMut(Entity, Transform)) {
+        let set = set_of(&self.rig, self.look);
+        let (clip, time) = match &self.once {
             Some(once) => {
                 let clip = set.once(once.clip);
                 // Short of the end, which looping clips would wrap around.
                 (clip, once.time.min(clip.length * 0.999))
             }
             None => {
-                if !p.held {
-                    p.time += dt * p.moving.unwrap_or(1.0);
-                }
-                let clip = match (&set.moving, p.moving) {
+                let clip = match (&set.moving, self.moving) {
                     (Some(clip), Some(_)) => clip,
                     _ => &set.idle,
                 };
-                (clip, p.time)
+                (clip, self.time)
             }
         };
         let t = time * clip.speed;
         // Each node's channels are next to each other.
         for channels in clip.channels.chunk_by(|a, b| a.node == b.node) {
             let node = channels[0].node;
-            let pose = pose(channels, p.rig.nodes[node].rest, t, p.phase);
-            if let Ok(mut transform) = transforms.get_mut(p.joints[node]) {
-                *transform = bevy_transform(&pose);
-                if channels.iter().any(|c| matches!(c.keys, Moves::Path(_))) {
-                    squash(&mut transform, &pose);
-                }
+            let pose = pose(channels, self.rig.nodes[node].rest, t, self.phase);
+            let mut transform = bevy_transform(&pose);
+            if channels.iter().any(|c| matches!(c.keys, Moves::Path(_))) {
+                squash(&mut transform, &pose);
             }
+            put(self.joints[node], transform);
         }
         let posed = |node: usize| {
             let channels = clip.channels.iter().filter(|c| c.node == node);
-            bevy_transform(&pose(channels, p.rig.nodes[node].rest, t, p.phase))
+            bevy_transform(&pose(channels, self.rig.nodes[node].rest, t, self.phase))
         };
-        for &(node, yaw) in &p.turned {
+        for &(node, yaw) in &self.turned {
             // The model's up as the node's parent has it.
             let mut above = Quat::IDENTITY;
-            let mut parent = p.rig.nodes[node].parent;
+            let mut parent = self.rig.nodes[node].parent;
             while let Some(n) = parent {
                 above = posed(n).rotation * above;
-                parent = p.rig.nodes[n].parent;
+                parent = self.rig.nodes[n].parent;
             }
             let up = above.inverse() * Vec3::Y;
-            if let Ok(mut transform) = transforms.get_mut(p.joints[node]) {
-                *transform = posed(node);
-                transform.rotation = Quat::from_axis_angle(up, yaw) * transform.rotation;
+            let mut transform = posed(node);
+            transform.rotation = Quat::from_axis_angle(up, yaw) * transform.rotation;
+            put(self.joints[node], transform);
+        }
+    }
+}
+
+/// Moves every rig's clocks on and poses its nodes, but only for models on
+/// screen ([models](../../../docs/spec/models.toml#models-off-screen)), as
+/// [`crate::screen::judge_on_screen`] last found, and only when something
+/// has changed. [`catch_up`] poses those that come back on screen.
+pub fn play(
+    time: Res<Time>,
+    real: Res<Time<Real>>,
+    mut rigs: Query<(&mut Playing, Option<&crate::screen::OnScreen>)>,
+    mut transforms: Query<&mut Transform>,
+) {
+    for (mut p, on) in &mut rigs {
+        let dt = p.pace.dt(&time, &real);
+        if dt == 0.0 && p.posed {
+            continue;
+        }
+        let p = &mut *p;
+        p.advance(dt);
+        if on.is_some_and(|on| !on.0) {
+            p.posed = false;
+            continue;
+        }
+        p.pose(|e, t| {
+            if let Ok(mut transform) = transforms.get_mut(e) {
+                *transform = t;
             }
+        });
+        p.posed = true;
+    }
+}
+
+/// What [`catch_up`] poses and places of a rig's nodes and what's below
+/// them.
+type Placing = (
+    &'static mut Transform,
+    &'static mut GlobalTransform,
+    Option<&'static ChildOf>,
+    Option<&'static Children>,
+    Has<FacesCamera>,
+    Has<TurnsToCamera>,
+);
+
+/// Poses each rig that came back on screen this frame, which [`play`] had
+/// left as it was, and places its nodes and all below them in the world,
+/// so it never shows an old pose. Runs once
+/// [`crate::screen::judge_on_screen`] has, before anything reads where
+/// the nodes are.
+pub fn catch_up(
+    cameras: Query<&Transform, With<crate::camera::RtsCamera>>,
+    mut rigs: Query<(Entity, &mut Playing, &crate::screen::OnScreen)>,
+    mut nodes: Query<Placing, NotCamera>,
+) {
+    let camera = cameras.iter().next();
+    for (root, mut p, on) in &mut rigs {
+        if !on.0 || p.posed {
+            continue;
+        }
+        p.pose(|e, t| {
+            if let Ok((mut transform, ..)) = nodes.get_mut(e) {
+                *transform = t;
+            }
+        });
+        p.posed = true;
+        if let Some(camera) = camera {
+            let facing = camera_facing(camera);
+            for &e in &p.joints {
+                let Ok((_, _, parent, _, true, _)) = nodes.get(e) else {
+                    continue;
+                };
+                let turn = facing_turn(facing, parent.map(ChildOf::parent), |a| {
+                    let (transform, _, parent, _, faces, _) = nodes.get(a).ok()?;
+                    Some((transform.rotation, parent.map(ChildOf::parent), faces))
+                });
+                if let Ok((mut transform, ..)) = nodes.get_mut(e) {
+                    transform.rotation = turn;
+                }
+            }
+        }
+        let Ok(&above) = nodes.get(root).map(|(_, global, ..)| global) else {
+            continue;
+        };
+        let mut below: Vec<(Entity, GlobalTransform)> = (p.rig.nodes.iter())
+            .zip(&p.joints)
+            .filter(|(n, _)| n.parent.is_none())
+            .map(|(_, &e)| (e, above))
+            .collect();
+        while let Some((e, above)) = below.pop() {
+            let Ok((mut transform, mut global, _, children, _, turns)) = nodes.get_mut(e) else {
+                continue;
+            };
+            if turns && let Some(camera) = camera {
+                let at = transform.translation;
+                if let Some(turn) = turn_towards(camera.translation, &above, at) {
+                    transform.rotation = turn;
+                }
+            }
+            *global = above.mul_transform(*transform);
+            let here = *global;
+            below.extend(children.into_iter().flatten().map(|&c| (c, here)));
         }
     }
 }
@@ -984,17 +1094,22 @@ pub fn turn_to_camera(
         let Ok(above) = parents.get(parent.parent()) else {
             continue;
         };
-        let seen = above
-            .affine()
-            .inverse()
-            .transform_point3(camera.translation);
-        // Game y is Bevy's -z, so its x–z plane is Bevy's x–y.
-        let d = seen - transform.translation;
-        if d.x == 0.0 && d.y == 0.0 {
-            continue;
+        if let Some(turn) = turn_towards(camera.translation, above, transform.translation) {
+            transform.rotation = turn;
         }
-        transform.rotation = Quat::from_rotation_z((-d.x).atan2(d.y));
     }
+}
+
+/// How a [`TurnsToCamera`] node at `at` below `above` turns towards a
+/// camera at `camera`; `None` straight above or below it.
+fn turn_towards(camera: Vec3, above: &GlobalTransform, at: Vec3) -> Option<Quat> {
+    let seen = above.affine().inverse().transform_point3(camera);
+    // Game y is Bevy's -z, so its x–z plane is Bevy's x–y.
+    let d = seen - at;
+    if d.x == 0.0 && d.y == 0.0 {
+        return None;
+    }
+    Some(Quat::from_rotation_z((-d.x).atan2(d.y)))
 }
 
 /// What [`face_camera`] reads of a node and the nodes above it.
@@ -1003,6 +1118,34 @@ type Above = (
     Option<&'static ChildOf>,
     Has<FacesCamera>,
 );
+
+/// How a [`FacesCamera`] node is turned in the world for `camera`.
+fn camera_facing(camera: &Transform) -> Quat {
+    // The node's game axes as Bevy's: x stays, z is Bevy's y, -y its z.
+    camera.rotation * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)
+}
+
+/// The turn that leaves a [`FacesCamera`] node below `parent` turned as
+/// `facing` in the world, `above` giving each node's own rotation, its
+/// parent and whether it faces the camera too.
+fn facing_turn(
+    facing: Quat,
+    mut parent: Option<Entity>,
+    above: impl Fn(Entity) -> Option<(Quat, Option<Entity>, bool)>,
+) -> Quat {
+    // How everything above it turns it, up to a node that faces the
+    // camera itself.
+    let mut parents = Quat::IDENTITY;
+    while let Some((rotation, next, faces)) = parent.and_then(&above) {
+        if faces {
+            parents = facing * parents;
+            break;
+        }
+        parents = rotation * parents;
+        parent = next;
+    }
+    parents.inverse() * facing
+}
 
 /// What [`face_camera`] turns.
 type Facing = (Entity, &'static mut Transform);
@@ -1025,30 +1168,18 @@ pub fn face_camera(
     let Some(camera) = cameras.iter().next() else {
         return;
     };
-    // The node's game axes as Bevy's: x stays, z is Bevy's y, -y its z.
-    let facing = camera.rotation * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+    let facing = camera_facing(camera);
     let ids: Vec<Entity> = nodes.p1().iter().map(|(e, _)| e).collect();
     let above = nodes.p0();
     let turns: Vec<(Entity, Quat)> = ids
         .into_iter()
         .map(|e| {
-            // How everything above it turns it, up to a node that faces
-            // the camera itself.
-            let mut parents = Quat::IDENTITY;
-            let mut at = above
-                .get(e)
-                .ok()
-                .and_then(|(_, p, _)| p)
-                .map(ChildOf::parent);
-            while let Some((transform, parent, faces)) = at.and_then(|p| above.get(p).ok()) {
-                if faces {
-                    parents = facing * parents;
-                    break;
-                }
-                parents = transform.rotation * parents;
-                at = parent.map(ChildOf::parent);
-            }
-            (e, parents.inverse() * facing)
+            let parent = above.get(e).ok().and_then(|(_, p, _)| p);
+            let turn = facing_turn(facing, parent.map(ChildOf::parent), |a| {
+                let (transform, parent, faces) = above.get(a).ok()?;
+                Some((transform.rotation, parent.map(ChildOf::parent), faces))
+            });
+            (e, turn)
         })
         .collect();
     let mut nodes = nodes.p1();
@@ -1327,6 +1458,7 @@ mod tests {
             held: false,
             look: None,
             turned: Vec::new(),
+            posed: false,
         };
         p.use_ability("attack1");
         p.once.as_mut().unwrap().time = 0.4;
@@ -1384,6 +1516,7 @@ mod tests {
             held: false,
             look: None,
             turned: Vec::new(),
+            posed: false,
         };
         p.turn("turret", FRAC_PI_2);
         world.spawn(p);
@@ -1394,6 +1527,164 @@ mod tests {
         // The game's counter-clockwise from above is Bevy's about +y.
         let want = Quat::from_rotation_y(FRAC_PI_2) * lean;
         assert!(turned.abs_diff_eq(want, 1e-5));
+    }
+
+    #[test]
+    fn rigs_off_screen_keep_their_time_and_are_posed_once_back_on() {
+        use crate::screen::OnScreen;
+        use std::time::Duration;
+        // Its one node moves 2 along the game's x a second.
+        let idle = Clip {
+            channels: vec![Channel {
+                node: 0,
+                controller: Controller {
+                    kind: ControllerKind::Keyframe,
+                    next: None,
+                    flags: 0,
+                    frequency: 1.0,
+                    phase: 0.0,
+                    start: 0.0,
+                    stop: 2.0,
+                    target: None,
+                    data: None,
+                },
+                keys: Moves::Keys(Keyframes {
+                    translation: linear(&[(0.0, [0.0; 3]), (2.0, [4.0, 0.0, 0.0])]),
+                    ..Default::default()
+                }),
+                hold: None,
+            }],
+            speed: 1.0,
+            length: 2.0,
+        };
+        let rig = Rig {
+            nodes: vec![rig_node("Scene Root", None, [0.0; 3])],
+            index: HashMap::new(),
+            meshes: Vec::new(),
+            own: ClipSet {
+                idle,
+                moving: None,
+                abilities: Vec::new(),
+                deaths: Vec::new(),
+            },
+            own_file: false,
+            looks: Vec::new(),
+        };
+        let mut world = World::new();
+        world.init_resource::<Time>();
+        world.init_resource::<Time<Real>>();
+        let placed = Transform::from_xyz(10.0, 0.0, 0.0);
+        let root = (world.spawn((placed, GlobalTransform::from(placed), OnScreen(false)))).id();
+        let joint = (world.spawn((
+            Transform::IDENTITY,
+            GlobalTransform::IDENTITY,
+            ChildOf(root),
+        )))
+        .id();
+        world.entity_mut(root).insert(Playing {
+            rig: Arc::new(rig),
+            joints: vec![joint],
+            time: 0.0,
+            moving: None,
+            once: None,
+            pace: Pace::default(),
+            phase: None,
+            held: false,
+            look: None,
+            turned: Vec::new(),
+            posed: false,
+        });
+        world
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs(1));
+        world.run_system_once(play).expect("runs");
+        let local = |world: &World| *world.get::<Transform>(joint).expect("joint");
+        assert_eq!(local(&world), Transform::IDENTITY);
+        assert_eq!(world.get::<Playing>(root).map(|p| p.time), Some(1.0));
+        // Back on screen, it shows where its clock has got to, placed in
+        // the world in the same frame.
+        world.entity_mut(root).insert(OnScreen(true));
+        world.run_system_once(catch_up).expect("runs");
+        let want = bevy_transform(&nif::Transform {
+            translation: [2.0, 0.0, 0.0],
+            ..nif::Transform::IDENTITY
+        });
+        assert_eq!(local(&world), want);
+        let global = world.get::<GlobalTransform>(joint).expect("placed");
+        assert_eq!(global.translation(), placed.translation + want.translation);
+        // With no time passing, it's left as it is.
+        world.resource_mut::<Time>().advance_by(Duration::ZERO);
+        world.entity_mut(joint).insert(Transform::IDENTITY);
+        world.run_system_once(play).expect("runs");
+        assert_eq!(local(&world), Transform::IDENTITY);
+    }
+
+    #[test]
+    fn rigs_back_on_screen_face_the_camera_as_every_frame() {
+        use crate::screen::OnScreen;
+        let idle = Clip {
+            channels: Vec::new(),
+            speed: 1.0,
+            length: 1.0,
+        };
+        let mut lean = rig_node("Scene Root", None, [0.0; 3]);
+        lean.rest.rotation = [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]];
+        let rig = Rig {
+            nodes: vec![lean, rig_node("Plane01", Some(0), [2.0, 0.0, 0.0])],
+            index: HashMap::new(),
+            meshes: Vec::new(),
+            own: ClipSet {
+                idle,
+                moving: None,
+                abilities: Vec::new(),
+                deaths: Vec::new(),
+            },
+            own_file: false,
+            looks: Vec::new(),
+        };
+        let mut world = World::new();
+        let camera = Transform::from_xyz(0.0, 50.0, 50.0).looking_at(Vec3::ZERO, Vec3::Y);
+        world.spawn((camera, crate::camera::RtsCamera::new(Vec3::ZERO)));
+        let placed = Transform::from_rotation(Quat::from_rotation_y(1.0));
+        let root = (world.spawn((placed, GlobalTransform::from(placed), OnScreen(true)))).id();
+        let top = (world.spawn((
+            Transform::IDENTITY,
+            GlobalTransform::IDENTITY,
+            ChildOf(root),
+        )))
+        .id();
+        let plane = world
+            .spawn((
+                Transform::IDENTITY,
+                GlobalTransform::IDENTITY,
+                FacesCamera,
+                ChildOf(top),
+            ))
+            .id();
+        world.entity_mut(root).insert(Playing {
+            rig: Arc::new(rig),
+            joints: vec![top, plane],
+            time: 0.0,
+            moving: None,
+            once: None,
+            pace: Pace::default(),
+            phase: None,
+            held: false,
+            look: None,
+            turned: Vec::new(),
+            posed: false,
+        });
+        world.run_system_once(catch_up).expect("runs");
+        let caught = *world.get::<Transform>(plane).expect("plane");
+        world.run_system_once(face_camera).expect("runs");
+        let faced = *world.get::<Transform>(plane).expect("plane");
+        assert!(caught.rotation.abs_diff_eq(faced.rotation, 1e-6));
+        assert_eq!(caught.translation, faced.translation);
+        // Placed in the world as it now stands.
+        let global = world.get::<GlobalTransform>(plane).expect("placed");
+        let top = *world.get::<Transform>(top).expect("top");
+        let want = placed.mul_transform(top).mul_transform(caught);
+        assert!(global.translation().abs_diff_eq(want.translation, 1e-5));
     }
 
     #[test]
