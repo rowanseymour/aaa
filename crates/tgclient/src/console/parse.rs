@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 
-use crate::{Raising, SelectedBuilding, Sim};
+use crate::{Raising, Selection, Sim};
 
 use super::Console;
 use super::verbs::VERBS;
@@ -76,7 +76,7 @@ fn completions(world: &mut World, before: &str) -> Vec<String> {
             .collect(),
         [verb] if verb.eq_ignore_ascii_case("commission") && in_match => {
             let sim = &world.resource::<Sim>().0;
-            let building = world.resource::<SelectedBuilding>().0;
+            let building = world.resource::<Selection>().building();
             let template = building.map_or("", |b| sim.buildings[b].template.as_str());
             let raising = &world.resource::<Raising>().0;
             raising
@@ -87,7 +87,7 @@ fn completions(world: &mut World, before: &str) -> Vec<String> {
         }
         [verb] if verb.eq_ignore_ascii_case("research") && in_match => {
             let sim = &world.resource::<Sim>().0;
-            let building = world.resource::<SelectedBuilding>().0;
+            let building = world.resource::<Selection>().building();
             (building.map_or(&[][..], |b| sim.research_list(b)).iter())
                 .map(|r| r.technology.to_string())
                 .collect()

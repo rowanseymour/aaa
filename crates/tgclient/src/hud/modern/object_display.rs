@@ -227,7 +227,7 @@ type PickerParts<'a> = (&'a Hovered, &'a mut Node, &'a mut Surface, &'a mut Hint
 #[allow(clippy::too_many_arguments)]
 pub fn show_formations(
     formations: Res<crate::formations::Formations>,
-    selected: Res<crate::Selected>,
+    selection: Res<crate::Selection>,
     sim: Res<Sim>,
     mouse: Res<ButtonInput<MouseButton>>,
     loaded: Res<Loaded>,
@@ -245,7 +245,7 @@ pub fn show_formations(
     let chosen = *was != formations.lit;
     was.clone_from(&formations.lit);
     let away = mouse.just_pressed(MouseButton::Left) && !hovered;
-    if chosen || away || selected.is_changed() || !offered {
+    if chosen || away || selection.is_changed() || !offered {
         open.0 = false;
     }
     let look = (formations.lit.as_ref()).and_then(|f| looks.formation_looks.get(f));

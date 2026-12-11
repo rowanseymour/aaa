@@ -15,7 +15,7 @@ use crate::intent::{Asked, Intent};
 use crate::keys::Bindings;
 use crate::object_display::Looks;
 use crate::ui::{Hint, Marked};
-use crate::{Drawn, Loaded, Local, Selected, SelectedBuilding, Sim};
+use crate::{Drawn, Loaded, Local, Selection, Sim};
 
 /// What the hotkey files ask for to save and select group n, as
 /// `SaveGroup group_1`; the last is `group_10`.
@@ -58,6 +58,15 @@ struct Saved {
 impl Saved {
     fn is_empty(&self) -> bool {
         self.organizations.is_empty() && self.building.is_none() && self.flare.is_none()
+    }
+
+    /// It as a selection.
+    fn selection(&self) -> Selection {
+        match (self.building, self.flare) {
+            (Some(b), _) => Selection::Building(b),
+            (None, Some(id)) => Selection::Flare(id),
+            (None, None) => Selection::of(self.organizations.clone()),
+        }
     }
 
     /// Whether it holds exactly the organizations `selected`.
@@ -177,9 +186,7 @@ impl ControlGroups {
 #[derive(SystemParam)]
 pub struct Recall<'w, 's> {
     groups: ResMut<'w, ControlGroups>,
-    selected: ResMut<'w, Selected>,
-    chosen: ResMut<'w, SelectedBuilding>,
-    flare: ResMut<'w, crate::SelectedFlare>,
+    selection: ResMut<'w, Selection>,
     sim: Res<'w, Sim>,
     local: Res<'w, Local>,
     loaded: Res<'w, Loaded>,
@@ -203,13 +210,16 @@ pub fn recall(mut intents: MessageReader<Intent>, mut recall: Recall) {
         if let Some(n) = numbered(intent, SAVE) {
             let sim = &recall.sim.0;
             let own = |&r: &usize| sim.organizations[r].owner == player;
-            let organizations = recall.selected.0.iter().copied().filter(own).collect();
-            let building = recall
-                .chosen
-                .0
-                .filter(|&b| sim.buildings[b].owner == player);
+            let selection = &recall.selection;
+            let organizations = selection
+                .organizations()
+                .iter()
+                .copied()
+                .filter(own)
+                .collect();
+            let building = (selection.building()).filter(|&b| sim.buildings[b].owner == player);
             let flare =
-                (recall.flare.0).filter(|&id| sim.flare(id).is_some_and(|f| f.owner == player));
+                (selection.flare()).filter(|&id| sim.flare(id).is_some_and(|f| f.owner == player));
             match flare {
                 Some(id) => recall.groups.save_flare(n, id),
                 None => recall.groups.save(n, organizations, building),
@@ -242,9 +252,10 @@ impl Recall<'_, '_> {
             .selected
             .is_some_and(|(m, at)| m == n && now - at <= CENTRE_AGAIN);
         let group = &self.groups.saved[n];
-        let still = group.is(&self.selected.0)
-            || group.building.is_some_and(|b| self.chosen.0 == Some(b))
-            || group.flare.is_some_and(|id| self.flare.0 == Some(id));
+        let still = match &*self.selection {
+            Selection::Organizations(rs) => group.is(rs),
+            selection => *selection == group.selection(),
+        };
         if again && still {
             let flare = group.flare.and_then(|id| sim.flare(id));
             let n = group.organizations.len()
@@ -261,9 +272,7 @@ impl Recall<'_, '_> {
                 camera.send_to(world(x, y, self.loaded.map.ground.height_at([x, y])));
             }
         } else {
-            self.selected.0 = group.organizations.clone();
-            self.chosen.0 = group.building;
-            self.flare.0 = group.flare;
+            *self.selection = group.selection();
         }
         self.groups.selected = Some((n, now));
     }

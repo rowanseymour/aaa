@@ -16,7 +16,7 @@ use tgrender::space::world;
 
 use crate::actions::{self, Aim, Page};
 use crate::pointing::Pointer;
-use crate::{Drawn, Loaded, Screen, SelectedBuilding, Sim};
+use crate::{Drawn, Loaded, Screen, Selection, Sim};
 
 /// The effect marking a building's rally point.
 const RALLY_MARKER: &str = "recruit_marker_rally_point";
@@ -185,9 +185,9 @@ pub fn cursor(
     time: Res<Time>,
     pointer: Pointer,
     loaded: Res<Loaded>,
-    (sim, selected, aimed_for, focus): (
+    (sim, selection, aimed_for, focus): (
         Res<Sim>,
-        Res<crate::Selected>,
+        Res<Selection>,
         Res<actions::AimedFor>,
         Res<crate::Focus>,
     ),
@@ -199,7 +199,7 @@ pub fn cursor(
         let Some(at) = pointed.map(crate::pointing::Pointing::point) else {
             return false;
         };
-        let given = aimed_for.given(&selected.0);
+        let given = aimed_for.given(selection.organizations());
         // What's under it, as a click there would bombard.
         let target = focus
             .piece()
@@ -266,11 +266,11 @@ impl Wanted {
 #[allow(clippy::too_many_arguments)]
 pub fn mark(
     mut commands: Commands,
-    (sim, fog, local, selected): (
+    (sim, fog, local, selection): (
         Res<Sim>,
         Res<crate::fog::Fog>,
         Res<crate::Local>,
-        Res<crate::Selected>,
+        Res<Selection>,
     ),
     looks: Res<Looks>,
     mut markers: Query<(Entity, &mut OrderMarker, &mut Transform)>,
@@ -285,7 +285,7 @@ pub fn mark(
     let ground = &loaded.map.ground;
     let on_ground = |[x, y]: [f32; 2], over: f32| world(x, y, ground.height_at([x, y]) + over);
     let mut wanted: Vec<Wanted> = Vec::new();
-    for &r in &selected.0 {
+    for &r in selection.organizations() {
         let owner = sim.organizations[r].owner;
         let friendly = local.0.is_some_and(|p| {
             matches!(
@@ -446,7 +446,7 @@ fn number_label(n: usize) -> impl Bundle {
 pub fn rally(
     mut commands: Commands,
     sim: Res<Sim>,
-    chosen: Res<SelectedBuilding>,
+    selection: Res<Selection>,
     local: Res<crate::Local>,
     looks: Res<Looks>,
     markers: Query<(Entity, &RallyMarker)>,
@@ -455,7 +455,7 @@ pub fn rally(
     mut assets: MapAssets,
 ) {
     // Only the player sees where their own send what they raise.
-    let wanted = (chosen.0)
+    let wanted = (selection.building())
         .filter(|&b| Some(sim.0.buildings[b].owner) == local.0)
         .and_then(|b| Some((b, sim.0.buildings[b].rally?)));
     let mut kept = false;

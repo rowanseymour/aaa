@@ -658,11 +658,7 @@ pub fn update(
     fog: Res<crate::fog::Fog>,
     sim: Res<Sim>,
     local: Res<crate::Local>,
-    (selected, selected_building, selected_flare): (
-        Res<crate::Selected>,
-        Res<crate::SelectedBuilding>,
-        Res<crate::SelectedFlare>,
-    ),
+    selection: Res<crate::Selection>,
     outline: Res<crate::supply::Outline>,
     time: Res<Time<Real>>,
     cameras: Query<(&Camera, &RtsCamera)>,
@@ -688,16 +684,7 @@ pub fn update(
     if minimap.marks_clock.due(now) {
         blink(&mut minimap.blips);
         let mut seen_props = std::mem::take(&mut minimap.seen_props);
-        minimap.marks = take_marks(
-            minimap,
-            &mut seen_props,
-            &sim.0,
-            &fog,
-            local.0,
-            &selected,
-            &selected_building,
-            &selected_flare,
-        );
+        minimap.marks = take_marks(minimap, &mut seen_props, &sim.0, &fog, local.0, &selection);
         minimap.seen_props = seen_props;
     }
     let Some(mut image) = images.get_mut(&minimap.image) else {
@@ -771,16 +758,13 @@ fn radius(shape: Shape) -> f32 {
 
 /// Draws the marks of each thing the player can see, in the order of
 /// things, each taking the pixels it outranks.
-#[allow(clippy::too_many_arguments)]
 fn take_marks(
     minimap: &Minimap,
     seen_props: &mut Vec<bool>,
     sim: &tgsim::World,
     fog: &crate::fog::Fog,
     local: Option<u32>,
-    selected: &crate::Selected,
-    selected_building: &crate::SelectedBuilding,
-    selected_flare: &crate::SelectedFlare,
+    selection: &crate::Selection,
 ) -> Picture {
     let revealed = minimap.revealed;
     let colours = &minimap.colours;
@@ -851,7 +835,7 @@ fn take_marks(
         };
         let independent = side.is_none_or(|i| i);
         let own = mine(owner);
-        let picked = own && selected_building.0 == Some(b);
+        let picked = own && selection.building() == Some(b);
         let rgb = match building.state {
             _ if grey => neutral,
             _ if picked => colours.selected,
@@ -912,7 +896,7 @@ fn take_marks(
             true => &colours.buildings,
             false => &colours.units,
         };
-        let picked = mine(flare.owner) && selected_flare.0 == Some(flare.id);
+        let picked = mine(flare.owner) && selection.flare() == Some(flare.id);
         let ink = Ink {
             rgb: match picked {
                 true => colours.selected,
@@ -942,7 +926,7 @@ fn take_marks(
             continue;
         };
         let own = mine(owner);
-        let picked = own && selected.0.contains(&unit.organization);
+        let picked = own && selection.organizations().contains(&unit.organization);
         let rgb = match picked {
             _ if grey => colours.units[Colours::of(Relation::Neutral)],
             true => colours.selected,

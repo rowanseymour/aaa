@@ -6,7 +6,7 @@ use bevy::prelude::*;
 
 use crate::actions::{self, Page};
 use crate::pointing::{Pointer, Pointing};
-use crate::{Loaded, Local, Orders, Selected, Sim};
+use crate::{Loaded, Local, Orders, Selection, Sim};
 
 /// Where the building being placed was pressed down on, while the press
 /// lasts.
@@ -57,7 +57,7 @@ pub fn place(
     pointer: Pointer,
     loaded: Res<Loaded>,
     local: Res<Local>,
-    selected: Res<Selected>,
+    selection: Res<Selection>,
     sim: Res<Sim>,
     mut orders: ResMut<Orders>,
     mut page: ResMut<Page>,
@@ -89,15 +89,26 @@ pub fn place(
     let (Some(player), Some(at)) = (local.0, anchor.0.take()) else {
         return;
     };
-    let Some((template, at, facing, true)) =
-        placed(*page, &sim.0, &selected.0, Some(player), Some(at), cursor)
-    else {
+    let Some((template, at, facing, true)) = placed(
+        *page,
+        &sim.0,
+        selection.organizations(),
+        Some(player),
+        Some(at),
+        cursor,
+    ) else {
         return;
     };
     let size = loaded.map.ground.size();
     orders.queue(crate::commanding::queuing(&keys));
     let mut sent = Vec::new();
-    for build in build_orders(&sim.0, &selected.0, &template, (at, facing), size) {
+    for build in build_orders(
+        &sim.0,
+        selection.organizations(),
+        &template,
+        (at, facing),
+        size,
+    ) {
         let tgsim::Command::Build { organization, .. } = build else {
             continue;
         };

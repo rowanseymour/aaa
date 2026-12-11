@@ -46,9 +46,7 @@ use tgsim::{Ledger, Pause, Piece, Relation, State, Target, World};
 use crate::banners;
 use crate::marks::tint;
 use crate::ui::{self, Hint, Ink, Meter, Shade, visible};
-use crate::{
-    Drawn, Leaders, Loaded, Local, Orders, Screen, Selected, SelectedBuilding, Sim, TINTS,
-};
+use crate::{Drawn, Leaders, Loaded, Local, Orders, Screen, Selection, Sim, TINTS};
 
 /// How many organizations can be selected at once, as many as the group
 /// display has cards for.
@@ -246,8 +244,7 @@ pub(crate) fn show_alone(
     parts: Query<&ShowAlone>,
     mouse: Res<ButtonInput<MouseButton>>,
     sim: Res<Sim>,
-    selected: Res<Selected>,
-    chosen: Res<SelectedBuilding>,
+    selection: Res<Selection>,
     mut alone: ResMut<ShownAlone>,
 ) {
     if !left(&mouse) {
@@ -259,11 +256,8 @@ pub(crate) fn show_alone(
     let Some(r) = owning(&sim.0, of) else {
         return;
     };
-    let building = match of {
-        Target::Building(b) => Some(b),
-        Target::Unit(_) => None,
-    };
-    if selected.0 == [r] || (selected.0.is_empty() && building.is_some() && chosen.0 == building) {
+    let building = matches!(of, Target::Building(b) if selection.building() == Some(b));
+    if selection.organizations() == [r] || building {
         alone.0 = Some((r, of));
     }
 }
@@ -297,8 +291,7 @@ fn command_all(
     mouse: Res<ButtonInput<MouseButton>>,
     sim: Res<Sim>,
     local: Res<Local>,
-    mut selected: ResMut<Selected>,
-    mut chosen: ResMut<SelectedBuilding>,
+    mut selection: ResMut<Selection>,
 ) {
     let Ok(&CommandsAll(r)) = parts.get(activate.entity) else {
         return;
@@ -312,8 +305,7 @@ fn command_all(
     let Some(hq) = hq_for(&sim.0, r) else {
         return;
     };
-    selected.0 = sim.0.attached(hq).collect();
-    chosen.0 = None;
+    *selection = Selection::of(sim.0.attached(hq).collect());
 }
 
 /// The HQ the organization at `r` is, packed or unpacked, or else the
@@ -792,10 +784,8 @@ fn wanted(
     sim: &World,
     hqs: &[tgsim::Hq],
     local: Option<u32>,
-    selected: &[usize],
-    chosen: Option<usize>,
+    selection: &Selection,
     alone: Option<(usize, Target)>,
-    flare: Option<u32>,
 ) -> Option<Mode> {
     let building = |b: usize| {
         // Only its side and their allies see what it's commissioning.
@@ -803,22 +793,23 @@ fn wanted(
             (sim.buildings[b].queue.iter()).filter(|_| ours(sim, local, sim.buildings[b].owner));
         Actor::Building(b, queue.map(|c| c.template().to_string()).collect())
     };
-    let actor = match (selected, chosen) {
+    let actor = match *selection {
         // A Division HQ's building, selected, shows on its own once asked.
-        ([], Some(b)) if alone.is_some_and(|(_, of)| of == Target::Building(b)) => {
+        Selection::Building(b) if alone.is_some_and(|(_, of)| of == Target::Building(b)) => {
             return Some(Mode::SimpleActor(building(b)));
         }
-        ([], Some(b)) => building(b),
-        ([], None) => return flare.map(|id| Mode::SimpleActor(Actor::Flare(id))),
-        ([r], _) => match alone {
-            Some((of, Target::Unit(u))) if of == *r => {
+        Selection::Building(b) => building(b),
+        Selection::Nothing => return None,
+        Selection::Flare(id) => return Some(Mode::SimpleActor(Actor::Flare(id))),
+        Selection::Organizations(ref rs) => match (&rs[..], alone) {
+            (&[r], Some((of, Target::Unit(u)))) if of == r => {
                 return Some(Mode::SimpleActor(Actor::Unit(of, u)));
             }
-            _ => Actor::Organization(*r),
+            (&[r], _) => Actor::Organization(r),
+            (rs, _) => {
+                return Some(Mode::Group(rs.iter().take(MAX_SELECTED).copied().collect()));
+            }
         },
-        (rs, _) => {
-            return Some(Mode::Group(rs.iter().take(MAX_SELECTED).copied().collect()));
-        }
     };
     let company = match actor {
         Actor::Organization(r) => !lone(sim, r) || hq(sim, hqs, &actor).is_some(),
@@ -1109,23 +1100,21 @@ fn detail(
 /// Works out what the display should show, for either interface to draw.
 #[allow(clippy::too_many_arguments)]
 pub fn choose(
-    selected: Res<Selected>,
-    chosen: Res<SelectedBuilding>,
-    flare: Res<crate::SelectedFlare>,
+    selection: Res<Selection>,
     sim: Res<Sim>,
     local: Res<Local>,
     looks: Res<Looks>,
     mut alone: ResMut<ShownAlone>,
     mut showing: ResMut<Showing>,
 ) {
-    let selection = [
-        selected.is_changed(),
-        chosen.is_changed(),
-        flare.is_changed(),
+    let theirs = [
+        selection.is_changed(),
+        sim.is_changed(),
+        local.is_changed(),
+        looks.is_changed(),
     ];
-    let rest = [sim.is_changed(), local.is_changed(), looks.is_changed()];
     let ours = [alone.is_changed(), showing.is_changed()];
-    if ![selection, rest].concat().contains(&true) && !ours.contains(&true) {
+    if !theirs.contains(&true) && !ours.contains(&true) {
         return;
     }
     let hqs = sim.0.hqs();
@@ -1134,19 +1123,11 @@ pub fn choose(
     // the building it unpacks into or the truck it packs back into.
     if let Some((r, of)) = alone.0 {
         let in_it = owning(&sim.0, of) == Some(r);
-        if selected.is_changed() || chosen.is_changed() || !in_it {
+        if selection.is_changed() || !in_it {
             alone.0 = None;
         }
     }
-    let mode = wanted(
-        &sim.0,
-        &hqs,
-        local.0,
-        &selected.0,
-        chosen.0,
-        alone.0,
-        flare.0,
-    );
+    let mode = wanted(&sim.0, &hqs, local.0, &selection, alone.0);
     let mode = mode.map(|m| {
         let shown = match &showing.now {
             Some((was, detail)) if holder(&sim.0, was) == holder(&sim.0, &m) => {
@@ -3037,12 +3018,10 @@ pub(crate) fn pick(
     activate: On<Activate>,
     cards: Query<&Pick>,
     mouse: Res<ButtonInput<MouseButton>>,
-    mut selected: ResMut<Selected>,
-    mut chosen: ResMut<SelectedBuilding>,
+    mut selection: ResMut<Selection>,
 ) {
     if let (Ok(card), true) = (cards.get(activate.entity), left(&mouse)) {
-        selected.0 = vec![card.0];
-        chosen.0 = None;
+        *selection = Selection::Organizations(vec![card.0]);
     }
 }
 
@@ -3051,7 +3030,7 @@ pub(crate) fn cancel(
     activate: On<Activate>,
     places: Query<&Queued>,
     mouse: Res<ButtonInput<MouseButton>>,
-    chosen: Res<SelectedBuilding>,
+    selection: Res<Selection>,
     local: Res<Local>,
     sim: Res<Sim>,
     mut orders: ResMut<Orders>,
@@ -3059,7 +3038,8 @@ pub(crate) fn cancel(
     if !left(&mouse) {
         return;
     }
-    if let (Ok(place), Some(b), Some(player)) = (places.get(activate.entity), chosen.0, local.0) {
+    let chosen = selection.building();
+    if let (Ok(place), Some(b), Some(player)) = (places.get(activate.entity), chosen, local.0) {
         // By id, as what's at that place may change before it's carried out.
         if let Some(c) = sim.0.buildings[b].queue.get(place.0) {
             let cancel = tgsim::Command::CancelCommission {
@@ -3124,8 +3104,10 @@ mod tests {
     fn a_unit_shows_on_its_own_only_while_its_organization_alone_is_selected() {
         let sim = crate::orders::testing::fresh();
         let u = sim.organizations[0].units[0];
-        let shown =
-            |selected: &[usize], alone| wanted(&sim, &[], Some(1), selected, None, alone, None);
+        let shown = |selected: &[usize], alone| {
+            let selection = Selection::of(selected.to_vec());
+            wanted(&sim, &[], Some(1), &selection, alone)
+        };
         let alone = Some((0, Target::Unit(u)));
         assert_eq!(
             shown(&[0], alone),
@@ -3141,13 +3123,23 @@ mod tests {
     }
 
     #[test]
+    fn a_flare_selected_shows_on_its_own_and_nothing_shows_nothing() {
+        let sim = crate::orders::testing::fresh();
+        assert_eq!(
+            wanted(&sim, &[], Some(1), &Selection::Flare(7), None),
+            Some(Mode::SimpleActor(Actor::Flare(7)))
+        );
+        assert_eq!(wanted(&sim, &[], Some(1), &Selection::Nothing, None), None);
+    }
+
+    #[test]
     fn a_division_hqs_building_shows_on_its_own_while_its_unpacked() {
         let mut sim = unpacked_hq();
         sim.organizations[0].unpacked_into = Some(0);
         assert_eq!(owning(&sim, Target::Building(0)), Some(0));
         let alone = Some((0, Target::Building(0)));
         assert!(matches!(
-            wanted(&sim, &[], Some(1), &[], Some(0), alone, None),
+            wanted(&sim, &[], Some(1), &Selection::Building(0), alone),
             Some(Mode::SimpleActor(Actor::Building(0, _)))
         ));
         // Packed back into its truck, it's the organization's no more.
