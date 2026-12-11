@@ -212,16 +212,25 @@ pub fn shade_ground(
     let Some(ground) = ground.filter(|_| fog.fresh()) else {
         return;
     };
+    let (side, light) = match fog.tiles.is_empty() {
+        true => (1, vec![255]),
+        false => (fog.side, fog.light().collect()),
+    };
+    // The same texture is written over while it's the same size, which
+    // keeps what the material's bound to.
+    let fogged = materials.get(&ground.0).map(|m| m.extension.fog.clone());
+    if let Some(mut image) = fogged.and_then(|f| images.get_mut(&f))
+        && image.size() == UVec2::splat(side.max(1) as u32)
+    {
+        image.data = Some(light);
+        return;
+    }
+    // One of another size can't be written over, so the material's given
+    // a new one.
     let Some(mut material) = materials.get_mut(&ground.0) else {
         return;
     };
-    // A new image rather than the old one changed, which the material
-    // wouldn't take up.
-    let image = match fog.tiles.is_empty() {
-        true => blend::fog_image(1, vec![255]),
-        false => blend::fog_image(fog.side, fog.light().collect()),
-    };
-    material.extension.fog = images.add(image);
+    material.extension.fog = images.add(blend::fog_image(side, light));
 }
 
 /// Hides the buildings the person has no picture of.

@@ -489,11 +489,24 @@ pub fn fill_slots(
     selection: Res<Selection>,
     sim: Res<Sim>,
     looks: Res<Looks>,
-    local: Res<Local>,
+    (local, mut last_people): (Res<Local>, bevy::ecs::system::Local<Vec<u32>>),
     (groups, orders): (Res<ControlGroups>, Res<crate::Orders>),
     mut shown: ResMut<Shown>,
 ) {
+    // The orders change every frame the sim's played, so who's playing is
+    // compared with last time instead.
     let people = crate::chat::people(&orders, local.0);
+    let moved = page.is_changed()
+        || selection.is_changed()
+        || sim.is_changed()
+        || looks.is_changed()
+        || local.is_changed()
+        || groups.is_changed()
+        || *last_people != people;
+    if !moved {
+        return;
+    }
+    *last_people = people.clone();
     let (selected, building) = (selection.organizations(), selection.building());
     let behavior = groups.behavior(selected);
     // Others' things have no buttons of their own, nor anything for a key

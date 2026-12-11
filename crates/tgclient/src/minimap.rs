@@ -81,6 +81,9 @@ pub struct Minimap {
     seen_props: Vec<bool>,
     /// The blips blinking or about to, oldest first.
     blips: Vec<Blinking>,
+    /// The blink phase and the camera's view the image was last drawn
+    /// with, to draw it again only once either or a layer changes.
+    drawn: Option<(bool, Option<[Vec2; 4]>)>,
 }
 
 /// How a blip looks: its picture and the colours it blinks between.
@@ -528,6 +531,7 @@ pub fn setup(
         props: sim.0.props.len(),
         seen_props: Vec::new(),
         blips: Vec::new(),
+        drawn: None,
     };
     commands.insert_resource(minimap);
 }
@@ -649,7 +653,7 @@ fn fog_ground(minimap: &mut Minimap, fog: &crate::fog::Fog) {
 }
 
 /// Redraws the minimap: each layer over the ground on its own clock, and
-/// the camera's view every frame. While the player's side has its
+/// the camera's view as it moves. While the player's side has its
 /// minimap's fog lifted, as by Radar Scan, the ground has no fog and
 /// everything is marked as it is.
 #[allow(clippy::too_many_arguments)]
@@ -666,12 +670,15 @@ pub fn update(
 ) {
     let now = time.elapsed_secs();
     let minimap = &mut *minimap;
+    let mut redrawn = false;
     if minimap.fog_clock.due(now) {
         minimap.revealed = local.0.is_some_and(|p| sim.0.revealed(p));
         fog_ground(minimap, &fog);
+        redrawn = true;
     }
     if minimap.supply_clock.due(now) {
         minimap.supply = supply_lines(minimap.size, &outline.0);
+        redrawn = true;
     }
     for prop in &sim.0.props[minimap.props.min(sim.0.props.len())..] {
         let centre = [minimap.size / 2.0; 2];
@@ -686,6 +693,20 @@ pub fn update(
         let mut seen_props = std::mem::take(&mut minimap.seen_props);
         minimap.marks = take_marks(minimap, &mut seen_props, &sim.0, &fog, local.0, &selection);
         minimap.seen_props = seen_props;
+        redrawn = true;
+    }
+    let warn = minimap.marks_clock.first_half(now);
+    // From where the camera is this frame rather than where it was last
+    // drawn.
+    let view = cameras.single().ok().and_then(|(camera, rts)| {
+        let transform = GlobalTransform::from(rts.transform());
+        let corners = view_corners(camera, &transform, rts.focus.y)?;
+        Some(corners.map(|p| to_px(minimap.size, p)))
+    });
+    // Writing the image sends it to the GPU again, so it's only written
+    // when what it shows has changed.
+    if !redrawn && minimap.drawn == Some((warn, view)) {
+        return;
     }
     let Some(mut image) = images.get_mut(&minimap.image) else {
         return;
@@ -693,6 +714,7 @@ pub fn update(
     let Some(pixels) = image.data.as_mut() else {
         return;
     };
+    minimap.drawn = Some((warn, view));
     match minimap.revealed {
         true => pixels.copy_from_slice(&minimap.base),
         false => pixels.copy_from_slice(&minimap.fogged),
@@ -702,23 +724,15 @@ pub fn update(
     for &(from, to) in &minimap.supply {
         canvas.line(from, to, border);
     }
-    let warn = minimap.marks_clock.first_half(now);
     let marks = blinking(minimap, warn);
     for &(pixel, at) in &minimap.spots {
         if let Some(rgb) = marks[at] {
             canvas.0[pixel..pixel + 3].copy_from_slice(&rgb);
         }
     }
-    if let Ok((camera, rts)) = cameras.single() {
-        // From where the camera is this frame rather than where it was
-        // last drawn.
-        let transform = GlobalTransform::from(rts.transform());
-        let corners = view_corners(camera, &transform, rts.focus.y);
-        if let Some(corners) = corners {
-            let corners = corners.map(|p| to_px(minimap.size, p));
-            for i in 0..4 {
-                canvas.line(corners[i], corners[(i + 1) % 4], [255; 3]);
-            }
+    if let Some(corners) = view {
+        for i in 0..4 {
+            canvas.line(corners[i], corners[(i + 1) % 4], [255; 3]);
         }
     }
 }
