@@ -20,7 +20,7 @@ mod draw;
 mod play;
 
 pub(crate) use draw::Layers;
-pub use draw::{Draws, ParticleMaterial, draw};
+pub use draw::{Draws, ParticleMaterial, TextureArray, draw};
 pub(crate) use play::spawn;
 pub use play::{ParticleMesh, Particles, place_copies, play};
 

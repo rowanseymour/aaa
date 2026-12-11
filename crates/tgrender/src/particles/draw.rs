@@ -30,59 +30,83 @@ pub(crate) const TEXTURES: Handle<Image> = uuid_handle!("6b0c3f0e-8d0a-4e57-9a8f
 /// resampled to: the largest they come in.
 const SIDE: usize = 128;
 
-/// The particle textures loaded so far, as layers of [`TEXTURES`]: white
-/// first, for systems with none.
+/// Which layer of [`TEXTURES`] each particle texture a set of models has
+/// loaded went in.
+#[derive(Default)]
 pub(crate) struct Layers {
     /// By where each was loaded from: none if it couldn't be.
     by_source: HashMap<TextureSource, Option<u32>>,
-    /// Every layer's pixels and mipmaps, one after another, as the array
-    /// takes them.
-    data: Vec<u8>,
-    count: u32,
-    mips: u32,
-}
-
-impl Default for Layers {
-    fn default() -> Self {
-        let white = white();
-        Layers {
-            by_source: HashMap::new(),
-            mips: white.texture_descriptor.mip_level_count,
-            data: white.data.unwrap_or_default(),
-            count: 1,
-        }
-    }
+    /// Whether these models' textures are in [`TEXTURES`] yet, rather than
+    /// those of models before them.
+    claimed: bool,
 }
 
 impl Layers {
     /// The layer of the texture from `source`, loaded by `load` the first
-    /// time: none if it can't be.
+    /// time and added to `array`: none if it can't be.
     pub fn layer(
         &mut self,
         source: &TextureSource,
-        images: &mut Assets<Image>,
+        array: &mut TextureArray,
         load: impl FnOnce() -> Option<Image>,
     ) -> Option<u32> {
         if let Some(&layer) = self.by_source.get(source) {
             return layer;
         }
         let layer = load().and_then(resampled).and_then(|i| i.data).map(|data| {
-            self.data.extend(data);
-            self.count += 1;
-            // Bevy can't add a layer in place, so the whole array goes up
-            // again, but only as models load.
-            _ = images.insert(&TEXTURES, self.array());
-            self.count - 1
+            if !std::mem::replace(&mut self.claimed, true) {
+                *array = TextureArray::default();
+            }
+            array.push(data)
         });
         self.by_source.insert(source.clone(), layer);
         layer
     }
+}
 
-    /// Every layer so far, as an array texture.
-    fn array(&self) -> Image {
-        let size = UVec2::splat(SIDE as u32);
-        let format = textures::rgba8_format(false);
-        textures::array_image(self.data.clone(), size, self.mips, format, self.count)
+/// The layers of [`TEXTURES`]: white first, for systems with none.
+/// [`draw`] puts them up as the array once a frame, if they've changed:
+/// Bevy can't add a layer to a texture in place.
+#[derive(Resource)]
+pub struct TextureArray {
+    /// Every layer's pixels and mipmaps, one after another, as the array
+    /// takes them.
+    data: Vec<u8>,
+    count: u32,
+    mips: u32,
+    /// Whether [`TEXTURES`] lacks some of them.
+    changed: bool,
+}
+
+impl Default for TextureArray {
+    fn default() -> Self {
+        let white = white();
+        TextureArray {
+            mips: white.texture_descriptor.mip_level_count,
+            data: white.data.unwrap_or_default(),
+            count: 1,
+            changed: true,
+        }
+    }
+}
+
+impl TextureArray {
+    /// Adds a layer from its pixels and mipmaps, returning its index.
+    fn push(&mut self, data: Vec<u8>) -> u32 {
+        self.data.extend(data);
+        self.count += 1;
+        self.changed = true;
+        self.count - 1
+    }
+
+    /// Every layer so far, as an array texture, if it's changed since last
+    /// time.
+    fn changed(&mut self) -> Option<Image> {
+        std::mem::take(&mut self.changed).then(|| {
+            let size = UVec2::splat(SIDE as u32);
+            let format = textures::rgba8_format(false);
+            textures::array_image(self.data.clone(), size, self.mips, format, self.count)
+        })
     }
 }
 
@@ -147,8 +171,6 @@ impl MaterialExtension for ParticleTextures {
 #[derive(Resource, Default)]
 pub struct Draws {
     material: Option<Handle<ParticleMaterial>>,
-    /// How many layers [`TEXTURES`] had when the material last bound it.
-    layers: u32,
     draws: Vec<Draw>,
     /// Kept between frames for their room.
     squares: Vec<Square>,
@@ -212,6 +234,7 @@ pub struct DrawStores<'w> {
     meshes: ResMut<'w, Assets<Mesh>>,
     images: ResMut<'w, Assets<Image>>,
     materials: ResMut<'w, Assets<ParticleMaterial>>,
+    array: ResMut<'w, TextureArray>,
 }
 
 /// What [`draw`] needs of a camera.
@@ -237,17 +260,11 @@ pub fn draw(
         meshes,
         images,
         materials,
+        array,
     } = &mut stores;
-    let textures = match images.get(&TEXTURES) {
-        Some(image) => image.texture_descriptor.size.depth_or_array_layers,
-        None => {
-            _ = images.insert(&TEXTURES, Layers::default().array());
-            1
-        }
-    };
+    let rebuilt = array.changed().map(|image| images.insert(&TEXTURES, image));
     let Draws {
         material,
-        layers,
         draws,
         squares,
         systems: drawn,
@@ -266,9 +283,9 @@ pub fn draw(
             extension: ParticleTextures { textures: TEXTURES },
         })
     });
-    // A larger array is a new texture, which the material binds only once
-    // it's changed itself.
-    if std::mem::replace(layers, textures) != textures {
+    // A new array is a new texture, which the material binds only once it's
+    // changed itself.
+    if rebuilt.is_some() {
         materials.get_mut(&*material).map(AssetMut::into_inner);
     }
     let eye = |layers: Option<&RenderLayers>| {
@@ -523,6 +540,31 @@ fn fill<'a>(mesh: &mut Mesh, squares: &mut (impl Iterator<Item = &'a Square> + C
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_set_of_models_starts_the_array_again_after_white() {
+        let source = |path: &str| TextureSource::File(path.into());
+        let plain = textures::rgba8_format(false);
+        let texture = || Some(textures::image_2d(UVec2::splat(4), 1, vec![0; 64], plain));
+        let mut array = TextureArray::default();
+        assert!(array.changed().is_some());
+        assert!(array.changed().is_none());
+
+        let mut first = Layers::default();
+        assert_eq!(first.layer(&source("a"), &mut array, texture), Some(1));
+        assert_eq!(first.layer(&source("b"), &mut array, texture), Some(2));
+        assert_eq!(first.layer(&source("a"), &mut array, || None), Some(1));
+        assert_eq!(first.layer(&source("c"), &mut array, || None), None);
+        let image = array.changed().unwrap();
+        assert_eq!(image.texture_descriptor.size.depth_or_array_layers, 3);
+        assert!(array.changed().is_none());
+
+        let mut next = Layers::default();
+        assert_eq!(next.layer(&source("b"), &mut array, texture), Some(1));
+        let image = array.changed().unwrap();
+        assert_eq!(image.texture_descriptor.size.depth_or_array_layers, 2);
+        assert_eq!(image.data.unwrap()[..4], [255; 4]);
+    }
 
     #[test]
     fn systems_draw_far_to_near_by_the_middle_of_their_box() {

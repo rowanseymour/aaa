@@ -391,11 +391,11 @@ impl<'a> Loader<'a, '_> {
     /// particle textures.
     fn particle_layer(&mut self, props: &[nif::Ref]) -> Option<u32> {
         let source = self.base_source(props)?;
-        let (game, images) = (self.game, &mut *self.assets.images);
+        let (game, array) = (self.game, &mut *self.assets.particles);
         // Decoded on the CPU, whatever the GPU samples compressed.
         let bc = CompressedImageFormats::BC;
         let layers = &mut self.textures.particles;
-        layers.layer(&source.key(), images, || source.load(game, bc))
+        layers.layer(&source.key(), array, || source.load(game, bc))
     }
 }
 
