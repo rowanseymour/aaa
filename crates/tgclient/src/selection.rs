@@ -107,7 +107,9 @@ pub fn commanded(sim: &World, local: Option<u32>, selection: &Selection) -> bool
         return false;
     };
     match *selection {
-        Selection::Organizations(ref rs) => sim.organizations[rs[0]].owner == player,
+        Selection::Organizations(ref rs) => rs
+            .first()
+            .is_some_and(|&r| sim.organizations[r].owner == player),
         Selection::Building(b) => sim.buildings[b].owner == player,
         Selection::Nothing | Selection::Flare(_) => false,
     }
@@ -160,7 +162,7 @@ impl Selection {
     fn first(&self) -> Option<Thing> {
         match *self {
             Selection::Nothing => None,
-            Selection::Organizations(ref rs) => Some(Thing::Organization(rs[0])),
+            Selection::Organizations(ref rs) => rs.first().map(|&r| Thing::Organization(r)),
             Selection::Building(b) => Some(Thing::Building(b)),
             Selection::Flare(id) => Some(Thing::Flare(id)),
         }

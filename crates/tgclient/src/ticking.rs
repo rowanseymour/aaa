@@ -140,6 +140,13 @@ fn wait_for_tick(fixed: &mut Time<Fixed>) {
 /// and a building that packs to what it packed into.
 pub(crate) fn step_world(sim: &mut World, orders: &mut Orders, selection: &mut Selection) {
     log_refused(orders.step(sim));
+    follow(sim, selection);
+}
+
+/// Keeps `selection` to what's still there after a tick: a lone
+/// organization that's unpacked hands it to its building, and a building
+/// that's packed to what it packed into.
+fn follow(sim: &World, selection: &mut Selection) {
     let unpacked = match selection.organizations() {
         &[r] => sim.organizations[r].unpacked_into,
         _ => None,
@@ -161,6 +168,46 @@ mod tests {
 
     use super::*;
     use crate::{orders, sound};
+
+    #[test]
+    fn the_selection_follows_a_building_unpacking_and_packing() {
+        let mut sim = crate::orders::testing::fresh();
+        let hq = tgmap::Building {
+            id: 9,
+            template: "hq".into(),
+            owner: 1,
+            position: [20.0, 20.0],
+            facing: [0.0, -1.0],
+            fighter: Default::default(),
+            health: 1.0,
+            zone: None,
+            members: Vec::new(),
+            obstacle: None,
+            deploy: None,
+            organization: None,
+            awake: false,
+            stockpile: 0.0,
+        };
+        sim.add_buildings(&[hq]);
+        // Unpacking, its units leave the map for the building.
+        sim.organizations[0].unpacked_into = Some(0);
+        let mut selection = Selection::Organizations(vec![0]);
+        follow(&sim, &mut selection);
+        assert_eq!(selection, Selection::Organizations(vec![0]), "still there");
+        for u in sim.organizations[0].units.clone() {
+            sim.units[u].died = Some(0.0);
+        }
+        follow(&sim, &mut selection);
+        assert_eq!(selection, Selection::Building(0));
+        sim.buildings[0].state = State::Packed(0.0, 1);
+        follow(&sim, &mut selection);
+        assert_eq!(selection, Selection::Organizations(vec![1]));
+        // Others selected with it don't go to the building.
+        sim.organizations[0].unpacked_into = Some(0);
+        let mut selection = Selection::Organizations(vec![0, 1]);
+        follow(&sim, &mut selection);
+        assert_eq!(selection, Selection::Organizations(vec![1]));
+    }
 
     #[test]
     fn a_tick_a_host_elsewhere_has_yet_to_send_stays_due_and_the_last_stays_drawn() {
