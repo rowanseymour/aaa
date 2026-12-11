@@ -41,7 +41,7 @@ use tgdata::{GUARDING, GameData, Id, PropertyLook};
 use tgrender::MapAssets;
 use tgrender::overlay::BannerImages;
 use tgrender::portrait::{Sitter, Stage};
-use tgsim::{Ledger, Pause, Piece, Relation, State, Target, World};
+use tgsim::{Ledger, Pause, Piece, Relation, Target, World};
 
 use crate::banners;
 use crate::marks::tint;
@@ -1964,18 +1964,20 @@ pub fn state(
     }
     for (status, mut text) in &mut statuses {
         let ids = match *status {
-            Status::Organization(r) => organization_state(sim, r),
+            Status::Organization(r) => organization_state(sim, r).map(Id::from),
             // Blank for a building only remembered under the fog.
             Status::Building(b) | Status::Structure(b)
                 if !seen_now(sim, fog.as_deref(), Target::Building(b)) =>
             {
                 None
             }
-            Status::Building(b) => Some(hq_state(sim, b).unwrap_or_else(|| building_state(sim, b))),
-            Status::Structure(b) => Some(building_state(sim, b)),
-            Status::Unit(u) => unit_state(sim, u),
+            Status::Building(b) => hq_state(sim, b)
+                .map(Id::from)
+                .or_else(|| building_state(sim, b)),
+            Status::Structure(b) => building_state(sim, b),
+            Status::Unit(u) => unit_state(sim, u).map(Id::from),
         };
-        let words = ids.map(|i| looks.state(i)).unwrap_or_default();
+        let words = ids.map(|i| looks.state(i.as_str())).unwrap_or_default();
         text.set_if_neq(Text(words));
     }
 }
@@ -2061,24 +2063,10 @@ fn hq_state(sim: &World, b: usize) -> Option<&'static str> {
     (held && !moving).then(|| doing(sim, r))
 }
 
-/// What a building's doing, as the game's actor state ids. One that packs
-/// up rests as a regiment does when nothing else is going on; any other is
-/// just normal.
-fn building_state(sim: &World, b: usize) -> &'static str {
-    let building = &sim.buildings[b];
-    let structure = crate::actions::structure_state(building);
-    // A queue outweighs being out of supply, which outweighs resting, which
-    // outweighs disabled, even while either holds the queue up.
-    match structure {
-        "structure_packing" | "structure_unpacking" => structure,
-        _ if building.besieged.is_some() => "under_siege",
-        _ if building.constructing => "construction",
-        "structure_researching" | "structure_recruiting" => structure,
-        _ if sim.out_of_supply(b) && building.standing() => "out_of_supply",
-        _ if sim.rules().packing.contains_key(&building.template) => "mind_resting",
-        _ if building.state == State::Disabled => "disabled",
-        _ => structure,
-    }
+/// What a building's doing, as the game's actor state id: the weightiest
+/// of its states.
+fn building_state(sim: &World, b: usize) -> Option<Id> {
+    sim.weightiest(&sim.building_states(b)).cloned()
 }
 
 /// How full a bar filled as `fill` says is, from 0 to 1.
@@ -3074,6 +3062,7 @@ pub(crate) fn cancel(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tgsim::State;
 
     #[test]
     fn an_empty_position_shows_its_replacements_progress_as_health() {
@@ -3207,11 +3196,31 @@ mod tests {
         sim
     }
 
+    /// Rules giving the states a building reads as the data does.
+    fn ranked() -> tgsim::Rules {
+        let priorities = [
+            ("under_siege", 12),
+            ("construction", 10),
+            ("mind_resting", 4),
+            ("disabled", 4),
+        ];
+        tgsim::Rules {
+            state_priorities: (priorities.into_iter())
+                .map(|(s, p)| (Id::from(s), p))
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    fn reads(sim: &World, b: usize) -> String {
+        building_state(sim, b).unwrap().to_string()
+    }
+
     #[test]
     fn a_building_that_packs_rests_and_any_other_is_normal() {
-        let mut sim = hq_by(tgsim::Rules::default());
+        let mut sim = hq_by(ranked());
         sim.buildings[0].state = State::Standing;
-        assert_eq!(building_state(&sim, 0), "structure_normal");
+        assert_eq!(reads(&sim, 0), "structure_normal");
         let truck = tgmap::Organization {
             id: 0,
             template: "truck".into(),
@@ -3241,23 +3250,23 @@ mod tests {
             seconds: 7.0,
             health_min: 0.5,
         };
-        let mut rules = tgsim::Rules::default();
+        let mut rules = ranked();
         rules.packing.insert(Id::from("hq"), packs);
         let mut sim = hq_by(rules);
         sim.buildings[0].state = State::Standing;
-        assert_eq!(building_state(&sim, 0), "mind_resting");
+        assert_eq!(reads(&sim, 0), "mind_resting");
         sim.buildings[0].state = State::Disabled;
-        assert_eq!(building_state(&sim, 0), "mind_resting", "ties, and wins");
+        assert_eq!(reads(&sim, 0), "mind_resting", "ties, and wins");
     }
 
     #[test]
     fn a_building_under_siege_says_so_over_going_up() {
-        let mut sim = hq_by(tgsim::Rules::default());
+        let mut sim = hq_by(ranked());
         sim.buildings[0].state = State::Standing;
         sim.buildings[0].constructing = true;
-        assert_eq!(building_state(&sim, 0), "construction");
+        assert_eq!(reads(&sim, 0), "construction");
         sim.buildings[0].besieged = Some(f32::INFINITY);
-        assert_eq!(building_state(&sim, 0), "under_siege");
+        assert_eq!(reads(&sim, 0), "under_siege");
     }
 
     #[test]

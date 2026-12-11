@@ -5,7 +5,7 @@
 use bevy::prelude::*;
 use tgdata::{HealthCue, HealthTrigger, Id, VfxCue, Weapon};
 use tgrender::MapObject;
-use tgsim::{Landing, Operated, Scripted, State, Target, World};
+use tgsim::{Landing, Operated, Scripted, Target, World};
 
 use crate::sound::Spot;
 use crate::views::{BuildingView, UnitView};
@@ -21,7 +21,7 @@ pub(super) struct Seen {
     pub(super) defended: Option<(f32, usize)>,
     /// A share of its maximum.
     pub(super) health: f32,
-    pub(super) states: Vec<&'static str>,
+    pub(super) states: Vec<Id>,
     /// As a building, it's been seen finished.
     pub(super) finished: bool,
     /// The properties it was seen holding that show effects.
@@ -49,7 +49,7 @@ pub(super) struct When {
 
 /// What a thing is doing now, to compare with what it was [`Seen`] doing.
 pub(super) struct Now<'a> {
-    pub(super) states: Vec<&'static str>,
+    pub(super) states: Vec<Id>,
     pub(super) health: f32,
     pub(super) shot: Option<(f32, usize)>,
     pub(super) weapon: Option<&'a Weapon>,
@@ -58,8 +58,6 @@ pub(super) struct Now<'a> {
     pub(super) applied: &'a [Target],
     /// It's a building that's done going up and is still there.
     pub(super) finished: bool,
-    /// It's a site still going up.
-    pub(super) site: bool,
     pub(super) held: Vec<Id>,
     /// As a unit, its defender weapons' last shot, kept apart from its own.
     pub(super) defended: Shot<'a>,
@@ -81,25 +79,7 @@ pub(super) const AT_WORK: &str = "active_construction";
 /// its health it's yet to gain.
 pub(super) const RAISE: &str = "VFXCONSTRUCTIONRAISEMODIFIER";
 
-pub(super) const DEAD: &str = "dead";
-
-/// The states a building is in, as effect commands name them.
-fn building_states(b: &tgsim::Building) -> Vec<&'static str> {
-    let mut states = Vec::new();
-    if b.packing.is_some() {
-        states.push("structure_packing");
-    }
-    if b.unpacking.is_some() {
-        states.push("structure_unpacking");
-    }
-    if b.constructing && !b.gone() {
-        states.push("construction");
-    }
-    if matches!(b.state, State::Destroyed(_)) {
-        states.push(DEAD);
-    }
-    states
-}
+pub(super) use tgsim::states::DEAD;
 
 /// The properties a unit holds while it lives; a regiment's leader plays
 /// those its regiment holds, as the regiment's.
@@ -136,12 +116,9 @@ pub(super) fn share(health: f32, max: f32) -> f32 {
 }
 
 /// The states entered and those left, going from `before` to `after`.
-pub(super) fn changes<'a>(
-    before: &'a [&'static str],
-    after: &'a [&'static str],
-) -> (Vec<&'static str>, Vec<&'static str>) {
-    let entered = after.iter().filter(|s| !before.contains(s)).copied();
-    let left = before.iter().filter(|s| !after.contains(s)).copied();
+pub(super) fn changes<'a>(before: &'a [Id], after: &'a [Id]) -> (Vec<&'a Id>, Vec<&'a Id>) {
+    let entered = after.iter().filter(|s| !before.contains(s));
+    let left = before.iter().filter(|s| !after.contains(s));
     (entered.collect(), left.collect())
 }
 
@@ -270,14 +247,17 @@ pub(super) fn notice(
         let unit = &sim.units[view.unit];
         let fighter = unit.fighter.as_ref();
         let now = Now {
-            states: sim.unit_states(view.unit),
+            states: sim
+                .unit_states(view.unit)
+                .into_iter()
+                .map(Id::from)
+                .collect(),
             health: share(unit.health, sim.max_health(view.unit)),
             shot: unit.shot,
             weapon: unit.shot.and_then(|(_, w)| fighter?.weapons.get(w)),
             target: unit.shot_at,
             applied: &unit.applied,
             finished: false,
-            site: false,
             held: held(sim, view.unit),
             defended: (unit.defender.as_ref()).map_or_else(Shot::default, |d| Shot {
                 shot: d.shot,
@@ -301,14 +281,13 @@ pub(super) fn notice(
     for (e, view, seen) in &mut buildings {
         let b = &sim.buildings[view.building];
         let now = Now {
-            states: building_states(b),
+            states: sim.building_states(view.building),
             health: share(b.health, b.max_health()),
             shot: b.shot,
             weapon: b.shot.and_then(|(_, w)| b.fighter.weapons.get(w)),
             target: b.shot_at,
             applied: &b.applied,
             finished: b.unpacking.is_none() && !b.constructing && !b.gone(),
-            site: b.constructing && !b.gone(),
             held: building_held(b),
             defended: Shot::default(),
         };

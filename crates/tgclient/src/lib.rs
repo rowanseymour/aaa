@@ -825,7 +825,7 @@ pub fn run(program: Program) -> ExitCode {
                 sunlight::follow,
                 selection_sounds,
                 (marks::flash, show_focus).chain(),
-                (supply::show_border, supply::tint_buildings),
+                supply::show_border,
                 idle::refresh,
                 (
                     clock::follow.run_if(resource_exists::<Orders>),
