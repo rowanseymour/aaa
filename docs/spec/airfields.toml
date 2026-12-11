@@ -130,7 +130,11 @@ under = "Air attack"
 [[topic.rule]]
 id = "leg-path"
 tags = ["code"]
-text = '''A plane flies each leg of its flight (take-off, the legs of a pass, recon, coming home, landing) along a smooth path that runs exactly through the leg's point, arriving pointed the way the leg asks where it asks one. It has got there when it reaches the end of that path: there's no allowance for being near. The step in which it gets there isn't cut short: for whatever is left of that step's time it flies on straight, the way the path arrives, at the leg's speed, so it ends the step just past the point (up to one step's flight, 7 ÷ 16 for a stock bomber), and the next leg starts from there. Each piece is a curve of its own ([The curve of a piece](#the-curve-of-a-piece)); along it the plane's speed changes evenly with the curve's parameter from its speed at the piece's start to the leg's speed, and its height is the curve's.'''
+text = '''
+A plane flies each leg of its flight (take-off, the legs of a pass, recon, coming home, landing) along a smooth path that runs exactly through the leg's point, arriving pointed the way the leg asks where it asks one. It has got there when it reaches the end of that path: there's no allowance for being near. The step in which it gets there isn't cut short: for whatever is left of that step's time it flies on straight, the way the path arrives, at the leg's speed, so it ends the step just past the point (up to one step's flight, 7 ÷ 16 for a stock bomber), and the next leg starts from there. Each piece is a curve of its own ([The curve of a piece](#the-curve-of-a-piece)); along it the plane's speed changes evenly with the curve's parameter from its speed at the piece's start to the leg's speed, and its height is the curve's ([piece-progress](#piece-progress)).
+
+A leg laid while the plane flies low ([Drawn size](#drawn-size)) is added after the end of its path, so the path can hold several legs: taking off, it lays them all at once. At other times a new leg replaces whatever path is left, and starts from where the plane is.
+'''
 
 [[topic.rule]]
 id = "flight-heights"
@@ -177,6 +181,17 @@ Each piece is a cubic Bézier curve in three dimensions, from the plane's positi
 - Neither handle may cross over: if q is more than 0.1 to one side of the line of flight at the start (across the map, heights left out), the end handle is cut to 0.8 of itself, as often as needed, until P₂ is on that same side of it; likewise, if p₀ is 0.1 or more to one side of the line through q along w, the start handle is cut until P₁ is on that side.
 
 The plane moves along the curve at its speed of the moment. So a climb whose start and end headings are both level (the take-off's climb, whose leg asks to arrive along the runway) rises in an S: level at first, steepest halfway, level again at the top.
+'''
+
+[[topic.rule]]
+id = "piece-progress"
+tags = ["code"]
+text = '''
+How far along its piece a plane is, is the curve's parameter t, from 0 at the piece's start to 1 at its end, not a share of its length. Each step it covers d = its speed × the step's time, its speed being the piece's start speed + t × (its end speed − its start speed) at the start of the step, and at least 0.1:
+- t goes forward by d ÷ the piece's length, corrected up to four times: whenever the curve's length over that span is more than 10% short of d, the span grows by half the last change (the first change being half of d ÷ length), and whenever it's more than 10% over, it shrinks by as much; within 10% it stops.
+- If that takes t to 1 or beyond, the plane goes to the piece's end instead, the time that took (the curve's length from t to the end ÷ the speed) comes off the step, and it carries on along the next piece from t = 0 with what's left.
+
+A curve's length between two values of t is measured by halving the span until the straight line across it and the three straight lines through its thirds differ by no more than 0.1, then averaging those two.
 '''
 
 [[topic.rule]]
@@ -233,7 +248,9 @@ A plane that makes passes ([strafers-and-bombers](#strafers-and-bombers)) goes r
 - an approach to a point short of the target, 1.75 times its longest weapon range back along the line from the plane to the target (a fighter's guns reach 14, so 24.5), at its operational height above the ground there, aiming ahead of a moving target by how far it will have moved in the plane's flight time, and arriving pointed from that point straight at the target, nose down towards it;
 - a run in at the target (from here until the turn away it flies as near the ground, [Drawn size](#drawn-size)), again aiming ahead of it, heading for a point half its operational height below the ground there, so that it comes down steadily along that line;
 - when it's below half its operational height above the ground, or pointed more than 60° away from the target (cosine 0.5), a climb out: first straight ahead for two seconds' flight at full speed at the height it had then (ahead across the map along its nose, which, pitched as it is, makes that leg shorter by the cosine of the pitch), then straight ahead for three seconds' more, rising steadily to its operational height, which it has again at the end of that leg;
-- a turn away, at its operational height, to a point 1.75 times its weapon range from the target, on the line to it turned 45° alternately to the left and to the right on successive passes, arriving pointed along that turned line towards the target.
+- a turn away, at its operational height, to a point 1.75 times its weapon range from the target, on the line to it turned 45° alternately to the left (counter-clockwise seen from above) and to the right on successive passes, the first to the left, arriving pointed along that turned line towards the target.
+
+A run in that gets to its point without breaking off goes straight on to the climb out's rising part.
 
 The approach is flown only on the first pass: every later pass's run in starts where the turn away ends, which is the same distance out and pointed at the target as an approach.
 
@@ -338,7 +355,8 @@ text = '''An attack gets one escort. Once one has gone out with it, it gets no o
 [[topic.rule]]
 id = "escort-retaliation"
 tags = ["code"]
-text = '''The escort flies with the attack's planes. Whenever an enemy hits one of them, or one of the escort, it goes after the one that hit most recently, as an attack on it ([The attack](#the-attack)). When the attack's planes have all finished, it comes home.'''
+text = '''The escort doesn't fly with the attack's planes. Whenever an enemy hits one of them, or one of the escort, it goes after the one that hit most recently, as an attack on it ([The attack](#the-attack)). With no such enemy it's given no leg at all: it flies out what's left of its path (its take-off, or its last attack's leg) and then circles where that ends ([Circling](#circling)). When the attack's planes have all finished, it comes home.'''
+quirk = '''Escorts were evidently meant to fly in formation with the attack they escort, but nothing in AA gives a plane a group to fly with ([saved games](saved-games.toml#layout-aircraft)), so an escort waits circling, usually near its own airfield, until the attack is hit.'''
 
 [[topic.rule]]
 id = "escort-off-recall"
