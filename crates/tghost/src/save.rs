@@ -779,7 +779,7 @@ impl Saving<'_> {
             let projectile = Projectile {
                 updatable,
                 version: PROJECTILE_VERSION,
-                // One whose shooter is gone names none.
+                // One with no known shooter names none.
                 shooter: p.from.map_or(0, id_of),
                 target,
                 start: self.standing_at(p.set_off, Domain::Land),
