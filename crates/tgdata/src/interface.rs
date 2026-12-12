@@ -236,6 +236,35 @@ pub struct TargetFlash {
     pub toggles: u32,
 }
 
+/// The bounds on marks sized to their thing: the least either way, and,
+/// for a thing too small either way, the share of the mark's texture size
+/// its side takes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OvalMarks {
+    pub min: f32,
+    pub default: f32,
+}
+
+impl OvalMarks {
+    /// The mark for a thing whose look reaches `size` (twice its reach)
+    /// across its facing and along it, for a mark whose texture is
+    /// `texture` across: a rectangle round that footprint, across and along.
+    pub fn size(&self, size: [f32; 2], texture: f32) -> [f32; 2] {
+        let [mut a, mut b] = size;
+        match (a < self.min, b < self.min) {
+            (true, true) => return [texture * self.default; 2],
+            (true, false) => a = b,
+            (false, true) => b = a,
+            (false, false) => {}
+        }
+        if a < b {
+            [1.5 * a, b + a * a / (2.0 * b)]
+        } else {
+            [a + b * b / (2.0 * a), 1.5 * b]
+        }
+    }
+}
+
 /// How the supply border is drawn.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SupplyBorder {
@@ -327,6 +356,15 @@ impl GameData {
     /// into, `AVars.tgi`'s `TerrainBlockSize`.
     pub fn terrain_block_size(&self) -> f32 {
         self.avar(|v| v.terrain_block_size).unwrap_or(8.0)
+    }
+
+    /// How marks sized to their thing are bounded
+    /// ([effects](../../../docs/spec/effects.toml#decal-oval)).
+    pub fn oval_marks(&self) -> OvalMarks {
+        OvalMarks {
+            min: (self.avar(|v| v.vfx_projected_texture_size_min)).unwrap_or(0.1),
+            default: (self.avar(|v| v.vfx_projected_texture_size_default)).unwrap_or(1.0),
+        }
     }
 
     /// The nearest and furthest the game's camera sees, `AVars.tgi`'s
@@ -939,6 +977,24 @@ fn labelled(block: &tgi::Block) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn oval_marks_round_a_footprint() {
+        let marks = OvalMarks {
+            min: 0.1,
+            default: 1.0,
+        };
+        let near =
+            |[a, b]: [f32; 2], [x, y]: [f32; 2]| (a - x).abs() < 0.01 && (b - y).abs() < 0.01;
+        // The USA battleship's hull bottom, 1.32 across and 7.79 along.
+        assert!(near(marks.size([2.64, 15.58], 2.0), [3.96, 15.80]));
+        assert!(near(marks.size([15.58, 2.64], 2.0), [15.80, 3.96]));
+        // Round is a square half as wide again.
+        assert_eq!(marks.size([2.0, 2.0], 2.0), [3.0, 3.0]);
+        // Too thin one way takes the other; too small both ways, the texture.
+        assert_eq!(marks.size([0.05, 2.0], 2.0), [3.0, 3.0]);
+        assert_eq!(marks.size([0.05, 0.0], 2.0), [2.0, 2.0]);
+    }
 
     #[test]
     fn command_ids_are_read_ignoring_case_and_others_kept_as_written() {

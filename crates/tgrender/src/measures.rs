@@ -54,6 +54,10 @@ pub(crate) struct Extent {
     /// How far along either of its ground axes its foot reaches from its
     /// origin.
     pub foot: f32,
+    /// How far its foot reaches from its origin across its facing (x) and
+    /// along it (y).
+    pub foot_across: f32,
+    pub foot_along: f32,
     /// How far from its origin its furthest point is.
     pub furthest: f32,
 }
@@ -64,11 +68,15 @@ impl Extent {
         let heights = points.iter().map(|p| p[2]);
         let low = heights.clone().reduce(f32::min)?;
         let high = heights.reduce(f32::max)?;
-        let foot = points.iter().filter(|p| p[2] <= low + FOOT);
+        let foot = || points.iter().filter(|p| p[2] <= low + FOOT);
+        let reach = |axis: usize| foot().fold(0.0, |r: f32, p| r.max(p[axis].abs()));
+        let (foot_across, foot_along) = (reach(0), reach(1));
         Some(Extent {
             low,
             high,
-            foot: foot.fold(0.0, |r, p| r.max(p[0].abs()).max(p[1].abs())),
+            foot: foot_across.max(foot_along),
+            foot_across,
+            foot_along,
             furthest: points
                 .iter()
                 .fold(0.0, |r, &p| r.max(Vec3::from(p).length())),
@@ -182,6 +190,7 @@ mod tests {
         let extent = Extent::of(&points).unwrap();
         assert_eq!((extent.low, extent.high), (0.5, 6.5));
         assert_eq!((extent.height(), extent.foot), (6.0, 4.0));
+        assert_eq!((extent.foot_across, extent.foot_along), (3.0, 4.0));
         assert!((extent.furthest - 85f32.sqrt()).abs() < 1e-5);
         assert_eq!(Extent::of(&[]), None);
     }

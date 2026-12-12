@@ -13,6 +13,9 @@ use tgdata::{BannerDecal, GameData, Id};
 use tgdata::{Footing, Shape};
 use tgmap::{Division, Ground, from_local};
 
+use bevy::pbr::ExtendedMaterial;
+
+use crate::decals::{DecalMaterial, Lifted};
 use crate::loader::embedded_image;
 use crate::portrait;
 use crate::rig::Nodes;
@@ -416,6 +419,27 @@ pub fn mark_material(image: Option<Handle<Image>>, colour: Color) -> StandardMat
         ..default()
     }
 }
+
+/// [`mark_material`] for a mark laid as a decal on the ground, whatever
+/// covers it: drawn with the ground, over its other decals and before the
+/// water, which is drawn over it
+/// ([effects](../../../docs/spec/effects.toml#decal-under-water)).
+pub fn ground_mark_material(image: Option<Handle<Image>>, colour: Color) -> DecalMaterial {
+    let base = mark_material(image, colour);
+    // Lifted over the ground as much as other marks are.
+    let lift = base.depth_bias as i32;
+    ExtendedMaterial {
+        base: StandardMaterial {
+            depth_bias: MARK_SORT,
+            ..base
+        },
+        extension: Lifted { lift },
+    }
+}
+
+/// Where marks laid on the ground sort: after every layer of decals,
+/// before the water.
+const MARK_SORT: f32 = crate::decals::UNDER_ALL / 2.0 - 10_000.0;
 
 /// A mark on the ground: one of the overlay's flat squares.
 #[derive(Component)]

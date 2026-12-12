@@ -88,7 +88,8 @@ pub use id::Id;
 pub use install::Install;
 pub use interface::{
     ActionButton, Backup, Blip, CameraScroll, CameraTurn, Command, CommandId, ConnectionLook,
-    CursorLook, FontLook, FormationLook, MinimapPeriods, SupplyBorder, TargetFlash, Typeface,
+    CursorLook, FontLook, FormationLook, MinimapPeriods, OvalMarks, SupplyBorder, TargetFlash,
+    Typeface,
 };
 pub use messages::{GameEvent, InterfaceVars, MessageKind};
 pub use metagame::{

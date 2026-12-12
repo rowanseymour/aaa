@@ -2056,6 +2056,10 @@ pub struct AVars {
     pub text_font_ids_tool_tip_name: Option<String>,
     /// The side, in world units, of the squares the terrain is drawn in.
     pub terrain_block_size: Option<f32>,
+    /// The least a mark sized to its thing takes either way, and its side's
+    /// share of its texture's size when it takes neither.
+    pub vfx_projected_texture_size_min: Option<f32>,
+    pub vfx_projected_texture_size_default: Option<f32>,
     /// The colour a thing with no owner is drawn in, where a side's colour
     /// would show.
     pub replacement_color_default: Option<[f32; 3]>,
