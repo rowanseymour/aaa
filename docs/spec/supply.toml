@@ -451,7 +451,16 @@ text = '''Things outside regiments (ships, aircraft, lone vehicles, trucks) have
 [[topic.rule]]
 id = "building-in-supply"
 tags = ["code"]
-text = '''Buildings: a source is always in supply; a relay is in supply while connected. A building with `supply_required` that gives no supply of its own (none in stock data) is judged by its ground, as an unpacking Division HQ or depot is (below). A building's own health never changes with supply.'''
+text = '''Buildings: a source is always in supply, whoever owns it; a relay is in supply while connected, and never while it belongs to an independent side or none, connected or not (it gives no supply then either, [when-a-provider-gives](#when-a-provider-gives)). A building with `supply_required` that gives no supply of its own (none in stock data) is judged by its ground, as an unpacking Division HQ or depot is (below). A building's own health never changes with supply.'''
+
+[[topic.rule.example]]
+given = { building = "usa_depot_supply", owner = "independent_3", connected = false, stockpile = 0 }
+then = { in_supply = false }
+note = "Tutorial Mission 2's depot until a trigger hands it to the player"
+
+[[topic.rule.example]]
+given = { building = "usa_corps", owner = "independent_3" }
+then = { in_supply = true, gives_supply = false }
 
 [[topic.rule]]
 id = "unpacking-building-in-supply"
@@ -985,6 +994,11 @@ A regiment out of supply:
 id = "out-of-supply-tint"
 tags = ["code", "data"]
 text = '''A building out of supply pulses grey-green (`out_of_supply_vfx`, colour 0.5, 0.55, 0.5) for as long as it lasts: a repeating tint, which keeps pulsing while the game is paused and gives way to the under-siege tint. How tints change over time, start, stop and override each other is in [effects](effects.toml#tints).'''
+
+[[topic.rule]]
+id = "stored-out-of-supply-untinted"
+tags = ["code", "game"]
+text = '''The tint starts only when a building goes out of supply in play. One a map stores already out of supply (the `out_of_supply` state among its stored states) starts out of supply but untinted, and stays untinted for as long as it stays out, a change of owner included ([effects](effects.toml#stored-states-not-entered)). It first pulses after it has come into supply and then gone out again. So in Tutorial Mission 2 the damaged supply depot and the Infantry Division HQ's building, both stored out of supply and owned by the independent side `independent_3` until triggers hand them to the player, show no tint at the start nor once they're the player's; the tint can first appear only after the player has chained supply to them and they've been cut off again with their stockpile spent.'''
 
 [[topic.rule]]
 id = "stockpile-bar"
