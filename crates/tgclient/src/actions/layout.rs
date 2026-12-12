@@ -108,13 +108,14 @@ impl BuildingButtons<'_> {
 }
 
 /// Which of [`ORDERS`] the selection has: packed buildings move, stop and,
-/// one at a time, unpack; organizations of them can also retreat; anything
-/// else has the rest. Move is for what moves, and Guard for regiments that
-/// do. What's unpacking has none, and with several selected an order shows
-/// while any of the rest has it, but Guard only while all of them have it
-/// and those the data offers only to one thing selected alone. What isn't attached
-/// to an HQ can be disbanded; what is can detach from it instead, and
-/// while it fights Disband is greyed. What isn't engaged can attach to an
+/// one at a time, unpack; anything else has the rest, but only regiments
+/// run, and Move is for what moves, and Guard for regiments that do. What's
+/// unpacking has none, and with several selected an order shows while any
+/// of the rest has it, but those the data offers only to one thing
+/// selected alone don't. What isn't attached to an HQ can be disbanded,
+/// unless it's a lone unit with a construction part, as a battleship is;
+/// what is attached can detach from it instead, and while it fights
+/// Disband is greyed. What isn't engaged can attach to an
 /// HQ while some HQ of its side takes its kind, and where the game has
 /// heroes a company can take one on or let one go. Rout shows while any
 /// of them could rout now. Two or more have the Group Behavior switch of
@@ -136,7 +137,6 @@ pub(crate) fn offered(
     };
     let packed = |&r: &usize| sim.organizations[r].unpacks.is_some();
     let all_packed = !selected.is_empty() && selected.iter().all(packed);
-    let lone = selected.iter().all(|&r| sim.lone(r));
     // A company leads with its captain, whose place a hero takes.
     let led = has.heroes
         && (selected.iter())
@@ -163,9 +163,11 @@ pub(crate) fn offered(
         CommandId::HqAttach => attachable,
         CommandId::HqDetach => any(&|r| r.hq.is_some()),
         CommandId::Move => selected.iter().any(|&r| sim.moves(r)),
-        CommandId::Guard => selected.iter().all(|&r| sim.guards(r)),
-        CommandId::Retreat => !all_packed || !lone,
-        CommandId::Disband => any(&|r| r.hq.is_none()),
+        CommandId::Guard => selected.iter().any(|&r| sim.guards(r)),
+        CommandId::Retreat => selected.iter().any(|&r| !sim.lone(r)),
+        CommandId::Disband => {
+            (selected.iter()).any(|&r| sim.organizations[r].hq.is_none() && sim.disbands(r))
+        }
         CommandId::Attach | CommandId::Detach => led,
         _ => true,
     });
@@ -848,7 +850,7 @@ mod tests {
     }
 
     #[test]
-    fn guard_is_offered_with_move_to_regiments_that_move_all_of_them() {
+    fn guard_is_offered_with_move_to_regiments_that_move() {
         let mut w = crate::orders::testing::fresh();
         w.organizations[1].owner = 1;
         let has = |w: &tgsim::World, selected: &[usize], id: &str| {
@@ -856,12 +858,12 @@ mod tests {
             offered(w, Some(1), selected, GameHas::default(), None)[i]
         };
         assert!(has(&w, &[0, 1], "guard") && has(&w, &[0, 1], "move"));
-        // A lone unit moves but has no Guard, and with it selected neither
-        // do the others.
+        // A lone unit moves but has no Guard, while a regiment selected with
+        // it keeps its own.
         let u = w.organizations[1].units[0];
         w.organizations[1].template = w.units[u].template.clone();
         assert!(has(&w, &[1], "move") && !has(&w, &[1], "guard"));
-        assert!(!has(&w, &[0, 1], "guard"));
+        assert!(has(&w, &[0, 1], "guard"));
         // Neither for a regiment of fixed things, nor while it's Exhausted.
         let v = w.organizations[0].units[0];
         w.units[v].speed_max = 0.0;
@@ -869,6 +871,42 @@ mod tests {
         w.units[v].speed_max = 2.0;
         w.organizations[0].mind = tgsim::Mind::Exhausted;
         assert!(!has(&w, &[0], "move") && !has(&w, &[0], "guard"));
+    }
+
+    #[test]
+    fn a_lone_unit_never_runs_and_one_with_a_construction_part_never_disbands() {
+        let has = |w: &tgsim::World, selected: &[usize], id: &str| {
+            let i = ORDERS.iter().position(|(o, _)| o.as_str() == id).unwrap();
+            offered(w, Some(1), selected, GameHas::default(), None)[i]
+        };
+        let lone = |w: &mut tgsim::World| {
+            w.organizations[1].owner = 1;
+            let u = w.organizations[1].units[0];
+            w.organizations[1].template = w.units[u].template.clone();
+        };
+        let mut w = crate::orders::testing::fresh();
+        w.organizations[1].owner = 1;
+        assert!(has(&w, &[1], "retreat") && has(&w, &[1], "disband"));
+        // Lone, as a truck is: no Run, but Disband.
+        lone(&mut w);
+        assert!(!has(&w, &[1], "retreat") && has(&w, &[1], "disband"));
+        assert!(
+            w.check(1, &tgsim::Command::Disband { organization: 1 })
+                .is_ok()
+        );
+        // With a regiment it runs.
+        assert!(has(&w, &[0, 1], "retreat"));
+        // Lone with a construction part, as a battleship is: no Disband.
+        let mut w = crate::orders::testing::fresh_by(tgsim::Rules {
+            constructed: [Id::from("soldier")].into(),
+            ..Default::default()
+        });
+        lone(&mut w);
+        assert!(!has(&w, &[1], "retreat") && !has(&w, &[1], "disband"));
+        assert!(
+            w.check(1, &tgsim::Command::Disband { organization: 1 })
+                .is_err()
+        );
     }
 
     #[test]

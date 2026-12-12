@@ -1626,7 +1626,7 @@ text = '''Nothing else narrows it: infantry, armour, artillery, HQ trucks, ships
 [[topic.rule]]
 id = "guard-regiments-only"
 tags = ["code"]
-text = '''A unit that isn't in a regiment has no Guard. With several things selected the button shows only if every one of them has it. So a guard order to a lone unit, from a player or a trigger, is refused like any order it isn't offered: it changes nothing, and the unit carries on as it was ([triggers](triggers.toml#unavailable-command-refused)). For the trigger, the order still counts as given ([triggers](triggers.toml#who-takes-order)).'''
+text = '''A unit that isn't in a regiment has no Guard. With several things selected the button shows when any of them has it ([commands](commands.toml#whose-commands-show)). So a guard order to a lone unit, from a player or a trigger, is refused like any order it isn't offered: it changes nothing, and the unit carries on as it was ([triggers](triggers.toml#unavailable-command-refused)). For the trigger, the order still counts as given ([triggers](triggers.toml#who-takes-order)).'''
 
 [[topic]]
 title = "Guarding a place"

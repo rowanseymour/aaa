@@ -751,6 +751,10 @@ impl World {
         let organization = &self.organizations[r];
         let penalty = self.rules.morale_rules.retreat_penalty;
         let low = organization.morale < self.breakpoint(r) + penalty + 1.0;
+        if self.lone(r) {
+            // Run is a regiment's alone (`commands#lone-unit-commands`).
+            return Err(Refused::Unable);
+        }
         let engaging = !organization.engaged.is_empty();
         match organization.morale_max > 0.0 && low && engaging {
             true => Err(Refused::Unable),
@@ -780,7 +784,7 @@ impl World {
         let organization = &self.organizations[r];
         let moves = organization.speed > 0.0 && organization.unpacked_into.is_none();
         let engaging = !organization.engaged.is_empty();
-        match organization.morale_max > 0.0 && moves && engaging {
+        match organization.morale_max > 0.0 && moves && engaging && !self.lone(r) {
             true => Ok(()),
             false => Err(Refused::Unable),
         }

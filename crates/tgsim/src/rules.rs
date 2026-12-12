@@ -23,6 +23,9 @@ pub struct Rules {
     pub economies: HashMap<Id, tgdata::Economy>,
     /// The building templates whose buildings their owner can sell.
     pub sellable: HashSet<Id>,
+    /// The templates with a construction part: a lone unit of one can't be
+    /// disbanded.
+    pub constructed: HashSet<Id>,
     pub economy: tgdata::EconomyRules,
     /// How each template gives supply, for those that do, by template.
     pub supplies: HashMap<Id, tgdata::Supply>,
@@ -324,6 +327,7 @@ impl Default for Rules {
             requires: HashMap::new(),
             economies: HashMap::new(),
             sellable: HashSet::new(),
+            constructed: HashSet::new(),
             economy: Default::default(),
             supplies: HashMap::new(),
             supply_rules: Default::default(),

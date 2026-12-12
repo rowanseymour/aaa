@@ -13,8 +13,9 @@ impl World {
     }
 
     /// Whether `player` may disband `organization` now. A lone unit can be
-    /// disbanded even while it fights; any other organization can't while
-    /// it's engaged or attached to an HQ. Neither can while indispensable.
+    /// disbanded even while it fights, unless it has a construction part as
+    /// a battleship does; any other organization can't while it's engaged
+    /// or attached to an HQ. Neither can while indispensable.
     pub fn may_disband(&self, player: u32, organization: usize) -> Result<(), Refused> {
         if let Some(b) = self.unpacked_hq(organization) {
             return self.may_disband_unpacked(player, organization, b);
@@ -27,10 +28,24 @@ impl World {
             true => self.not_disposable(Thing::Unit(r.units[0])),
             false => self.not_disposable(Thing::Organization(organization)),
         };
-        if (!lone && fighting) || kept {
+        if (!lone && fighting) || kept || !self.disbands(organization) {
             return Err(Refused::Unable);
         }
         Ok(())
+    }
+
+    /// Whether `organization` is ever offered Disband: anything but a lone
+    /// unit with a construction part, such as a battleship
+    /// ([buildings#lone-unit-disband]).
+    ///
+    /// [buildings#lone-unit-disband]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/buildings.toml
+    pub fn disbands(&self, organization: usize) -> bool {
+        let r = &self.organizations[organization];
+        !self.lone(organization)
+            || !self
+                .rules
+                .constructed
+                .contains(&self.units[r.units[0]].template)
     }
 
     /// The building of the regiment at `organization`, if it's an HQ

@@ -1098,9 +1098,14 @@ title = "Recovering"
 under = "Fighting"
 
 [[topic.rule]]
+id = "who-recovers"
+tags = ["code", "data"]
+text = '''Only a unit that can move and isn't `water_based` has a recover goal: regiments of land units, and lone land units such as supply trucks. Every ship (battleships, carriers and water transports, all `water_based` through `AAUnitSea`) has none, so it is never sent to recover, whether by the goal's priority, by the retreat from a losing fight ([retreat](#retreat)), when bombarded ([answering-bombardment](#answering-bombardment)) or from a fighting goal it would rather leave. A hurt ship carries on with whatever goal it has.'''
+
+[[topic.rule]]
 id = "recover-priority"
 tags = ["code", "data"]
-text = '''Each unit has a recover goal: priority the larger of `base_priority_hp` (500) × (1 − health)^`exponent_hp` (3), once health is below `max_hp` (0.4), and `base_priority_morale` (500) × (1 − morale share)^`exponent_morale` (3), once below `max_morale` (0.5); either keeps counting once the goal is under way, until the unit has healed. Then, if that's above 0, + repair flares on the unit ([team commands](team-commands.toml#build-flare-on-thing)), and AA's × 5. A repair flare alone gives no recover goal: on a unit that's above `max_hp` and `max_morale` and not already recovering it adds nothing. Only its own units have recover goals, so a repair flare on an ally's unit feeds nothing.'''
+text = '''Each unit that has a recover goal ([who-recovers](#who-recovers)) gives it a priority: the larger of `base_priority_hp` (500) × (1 − health)^`exponent_hp` (3), once health is below `max_hp` (0.4), and `base_priority_morale` (500) × (1 − morale share)^`exponent_morale` (3), once below `max_morale` (0.5); either keeps counting once the goal is under way, until the unit has healed. Then, if that's above 0, + repair flares on the unit ([team commands](team-commands.toml#build-flare-on-thing)), and AA's × 5. A repair flare alone gives no recover goal: on a unit that's above `max_hp` and `max_morale` and not already recovering it adds nothing. Only its own units have recover goals, so a repair flare on an ally's unit feeds nothing.'''
 
 [[topic.rule]]
 id = "recover-place"
@@ -1117,6 +1122,11 @@ Where it goes:
 id = "recover-orders"
 tags = ["code"]
 text = '''It's ordered to retreat there, and to stop once it stands on the spot; it then waits, healing as supply allows. With no place found it's ordered to rout if something is fighting it (and runs by the routing rules), else to stop. When the provider it chose is gone, it chooses again.'''
+
+[[topic.rule]]
+id = "recover-lone-unit"
+tags = ["code"]
+text = '''A lone land unit's retreat and rout orders do nothing: it doesn't offer Run or Rout ([commands](commands.toml#lone-unit-commands)), and an order a thing doesn't offer is dropped, as a player's would be. Its stop order is carried out. So a hurt supply truck given its recover goal stays where it is, and the goal holds it there for as long as it keeps its priority ([recover-priority](#recover-priority)) or until another goal outbids it.'''
 
 [[topic]]
 title = "Exploring"

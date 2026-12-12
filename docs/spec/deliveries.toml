@@ -490,6 +490,25 @@ id = "water-transport-from-land"
 tags = ["code", "data"]
 text = '''A water transport ordered from a recruiter that isn't on water comes in from the map's edge like a plane, at ground level. No shipped recruiter on land offers one that isn't hidden.'''
 
+[[topic.rule]]
+id = "ordering-a-boat"
+tags = ["code"]
+text = '''
+The player can give a boat Move, Stop and Disband ([commands](commands.toml#water-transport-commands)). What they do to its delivery:
+- Move while it's still sailing to its landing point: it sails to the new place instead, and on arriving unloads there exactly as it would have at its landing point ([deployment-delay](#deployment-delay), [boat-regiment-appears](#boat-regiment-appears)); the regiment then still moves to T. If it can't put anything out there it goes home and the cost is refunded ([boat-returns](#boat-returns)). Arriving anywhere is what starts unloading, so a boat moved short of the shore unloads where it stops.
+- Stop while it's still sailing: it stops where it is, cargo still aboard, and stays so: only arriving somewhere starts unloading, so nothing is delivered until it's moved again. Meanwhile it keeps its HQ place and its side keeps paying the cargo's upkeep ([saved-state](saved-state.toml#deliveries)).
+- Disband: the boat leaves the map at once, and whatever is still aboard goes with it, never created. The HQ place is freed, and the cost isn't refunded: the refund comes only with a boat that gets home without unloading. No message is posted.
+'''
+
+[[topic.rule]]
+id = "ordering-a-boat-unloading"
+tags = ["code"]
+text = '''
+Move or Stop while it's unloading ends the unloading there and then: nothing more comes out. It counts as having unloaded once the first thing is out, which for a regiment is the moment the regiment appears ([boat-regiment-appears](#boat-regiment-appears)): from then on the cost and upkeep are the regiment's, so the regiment comes ashore without the men still aboard, who are never made, and nothing is refunded. A man already out keeps walking to his place. The regiment's order to move to T comes only when its leader is ashore ([ashore-move-to-target](#ashore-move-to-target)), so if he was still aboard the regiment stays where it landed. A truck boat has only the one thing to put out, so it's never caught part way.
+
+Move after it has unloaded, whether it's on its way home or was stopped part way: it is taken off the map where the move ends, not at its ship, with whatever is still aboard. Stopped instead, it stays where it is.
+'''
+
 [[topic]]
 title = "Special operations and triggers"
 
@@ -596,7 +615,7 @@ by = "implementer"
 asked = 2026-11-13
 
 [[open]]
-q = '''Can the transport be selected by clicking it on the map and given orders? Known: it's an ordinary unit of its side, the HQ panel's slot selects it, and it's skipped by the selection-cycling keys. Not traced: map clicks, and what orders it accepts. Who can hit it is in [combat](combat.toml#things-in-the-air).'''
+q = '''Can the transport be selected by clicking it on the map and given orders? Known: it's an ordinary unit of its side, the HQ panel's slot selects it, and it's skipped by the selection-cycling keys. Not traced: map clicks. What orders a selected boat has, and what they do: [ordering-a-boat](#ordering-a-boat). Who can hit it is in [combat](combat.toml#things-in-the-air).'''
 by = "implementer"
 asked = 2026-11-13
 

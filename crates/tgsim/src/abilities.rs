@@ -1781,7 +1781,7 @@ mod tests {
     #[test]
     fn setting_off_drops_a_use_aimed_at_a_regiment() {
         let mut w = turning_on_regiment();
-        let order = crate::Command::Run {
+        let order = crate::Command::Move {
             organization: 0,
             to: [30.0, 10.0],
             facing: None,
