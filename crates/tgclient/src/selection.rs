@@ -132,6 +132,16 @@ impl Selection {
         }
     }
 
+    /// The organizations that orders for them go to: those selected, or
+    /// the HQ regiment standing unpacked as the building selected.
+    pub fn ordered(&self, sim: &World) -> Vec<usize> {
+        match *self {
+            Selection::Organizations(ref rs) => rs.clone(),
+            Selection::Building(b) => sim.hq_unpacked_as(b).into_iter().collect(),
+            Selection::Nothing | Selection::Flare(_) => Vec::new(),
+        }
+    }
+
     /// The building selected, if that's what is.
     pub fn building(&self) -> Option<usize> {
         match *self {
@@ -241,6 +251,18 @@ impl Selection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unpacked_hq_stands_for_its_regiment() {
+        let mut w = crate::orders::testing::with_hq(1);
+        assert!(Selection::Building(0).ordered(&w).is_empty());
+        w.organizations[0].unpacked_into = Some(0);
+        w.buildings[0].unpacked_from = Some(0);
+        w.buildings[0].state = tgsim::State::Standing;
+        assert_eq!(Selection::Building(0).ordered(&w), [0]);
+        assert_eq!(Selection::Organizations(vec![1]).ordered(&w), [1]);
+        assert!(Selection::Nothing.ordered(&w).is_empty());
+    }
 
     /// Organization 0 is the player's, organizations 1 and 2 and building 0 an
     /// enemy's, building 1 an ally's; organizations 10 and up are the

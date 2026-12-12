@@ -419,13 +419,6 @@ fn deploys(sim: &tgsim::World, b: usize) -> bool {
         && !sim.rules().busy_states.contains(&Id::from(state))
 }
 
-/// The order to disband the HQ regiment standing unpacked as the building
-/// at `b`, if it's one.
-pub(crate) fn hq_disband(sim: &tgsim::World, b: usize) -> Option<tgsim::Command> {
-    let organization = sim.buildings[b].unpacked_from?;
-    (sim.unpacked_hq(organization) == Some(b)).then_some(tgsim::Command::Disband { organization })
-}
-
 /// Whether the building at `b` sends planes out on `job`.
 fn airfield(sim: &tgsim::World, b: usize, job: tgdata::AirJob) -> bool {
     sim.airfield(tgsim::Target::Building(b))
@@ -469,6 +462,7 @@ pub(crate) fn ready(
     sim: &tgsim::World,
     looks: &Looks,
     selected: &[usize],
+    ordered: &[usize],
     building: Option<usize>,
     local: Option<u32>,
     lacks: &[Lacking],
@@ -480,7 +474,11 @@ pub(crate) fn ready(
                 Some(give @ (Give::Attach | Give::Detach | Give::Disband | Give::DetachHero)),
                 Some(player),
             ) => {
-                selected.iter().any(|&r| {
+                let given = match give {
+                    Give::Disband => ordered,
+                    _ => selected,
+                };
+                given.iter().any(|&r| {
                     // What only money stands in the way of is pressed, and refused
                     // with word of what it costs.
                     let short = give == Give::Attach
@@ -488,10 +486,7 @@ pub(crate) fn ready(
                             sim.check(player, &c) == Err(tgsim::Refused::Unaffordable)
                         });
                     short || can(sim, Some(player), give, r)
-                }) || (give == Give::Disband && selected.is_empty())
-                    && building
-                        .and_then(|b| hq_disband(sim, b))
-                        .is_some_and(|c| sim.check(player, &c).is_ok())
+                })
             }
             (give, _) => give.is_some(),
         },
@@ -550,12 +545,13 @@ pub(crate) fn contents(
     page: Page,
     sim: &tgsim::World,
     looks: &Looks,
-    selected: &[usize],
-    building: Option<usize>,
+    selection: &crate::Selection,
     local: Option<u32>,
     behavior: Option<bool>,
     people: &[u32],
 ) -> Shown {
+    let (selected, building) = (selection.organizations(), selection.building());
+    let ordered = selection.ordered(sim);
     let hq = first_hq(sim, selected, building);
     let menu = looks.menu(sim, building);
     let lacks: Vec<Lacking> = (menu.iter())
@@ -608,10 +604,8 @@ pub(crate) fn contents(
                     .sell
                     .0
                     .filter(|_| local.is_some_and(|p| sim.check(p, &sell_command(b)).is_ok())),
-                disband: (looks.orders[DISBAND].0).filter(|_| {
-                    let disband = hq_disband(sim, b);
-                    local.is_some_and(|p| disband.is_some_and(|c| sim.check(p, &c).is_ok()))
-                }),
+                disband: (looks.orders[DISBAND].0)
+                    .filter(|_| ordered.iter().any(|&r| can(sim, local, Give::Disband, r))),
                 site: looks.site.filter(|_| sim.buildings[b].constructing),
                 air_attack: (looks.air_attack.0).filter(|_| {
                     deploys
@@ -655,6 +649,7 @@ pub(crate) fn contents(
                 sim,
                 looks,
                 selected,
+                &ordered,
                 building,
                 local,
                 &lacks,

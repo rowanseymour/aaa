@@ -41,6 +41,13 @@ impl World {
         (!self.lone(organization) && self.buildings[b].standing()).then_some(b)
     }
 
+    /// The HQ regiment standing unpacked as the building at `b`, if it's
+    /// one: [`World::unpacked_hq`] the other way round.
+    pub fn hq_unpacked_as(&self, b: usize) -> Option<usize> {
+        let organization = self.buildings[b].unpacked_from?;
+        (self.unpacked_hq(organization) == Some(b)).then_some(organization)
+    }
+
     /// Whether `player` may disband the HQ regiment at `organization`
     /// standing unpacked as the building at `b`: only while the building
     /// can't be sold instead, as under siege, and isn't packing or
@@ -287,6 +294,8 @@ mod tests {
         let depot = unpacked_hq(&mut w);
         assert_eq!(w.hq_of(depot), Some(50));
         assert_eq!(w.organizations[1].hq, Some(50));
+        // A lone truck's building is in no regiment.
+        assert_eq!(w.hq_unpacked_as(depot), None);
         let before = w.stockpile(1);
         w.notices.clear();
         w.apply(1, Command::Sell { building: depot }).unwrap();
@@ -317,6 +326,7 @@ mod tests {
         w.rules.economy.sell_under_siege = false;
         let depot = unpacked_hq(&mut w);
         assert_eq!(w.unpacked_hq(0), Some(depot));
+        assert_eq!(w.hq_unpacked_as(depot), Some(0));
         let disband = Command::Disband { organization: 0 };
         assert_eq!(w.check(1, &disband), Err(Refused::Unable));
         w.buildings[depot].besieged = Some(w.time + 100.0 * crate::TICK);
@@ -329,6 +339,7 @@ mod tests {
         w.notices.clear();
         w.apply(1, disband).unwrap();
         assert!(w.buildings[depot].gone());
+        assert_eq!(w.hq_unpacked_as(depot), None);
         assert_eq!(w.stockpile(1), before);
         assert_eq!(w.organizations[1].hq, None);
         let lost = Notice::Destroyed {
