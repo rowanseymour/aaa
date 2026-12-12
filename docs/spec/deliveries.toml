@@ -468,7 +468,15 @@ text = '''The boat sails to the landing point as an ordinary unit of its side (w
 [[topic.rule]]
 id = "deployment-delay"
 tags = ["code"]
-text = '''Unloading puts one thing out at once and then the next once `deployment_delay` (0.5 seconds) has passed, in layout slot order. The boat looks every 0.3 seconds, so with 0.5 they come out about 0.6 seconds apart. Each is made at the boat's `creation_offset` (0, 2.5: just ahead of the boat) and walks straight to its `deployment_offset` (0, 8), as for a building with a `DeploymentInfo` block. If the spot it arrives at is blocked it moves to a free spot nearby; the sixth time that happens it dies.'''
+text = '''Unloading puts one thing out at once and then the next once `deployment_delay` (0.5 seconds) has passed, in layout slot order. The boat looks every 0.3 seconds, so with 0.5 they come out about 0.6 seconds apart. Each is made at the boat's `creation_offset` (0, 2.5: just ahead of the boat) and walks straight to its `deployment_offset` (0, 8), as for a building with a `DeploymentInfo` block: over water or anything else, and moved on to land near where it stops if it has no room there ([recruiting](recruiting.toml#walk-out)).'''
+
+[[topic.rule]]
+id = "boat-unload-facing"
+tags = ["code"]
+text = '''
+A boat unloads facing the way it was heading as it arrived. Its order carries no facing and it's in no regiment, so nothing turns it, towards T or anywhere else, on arriving or while it unloads. Both offsets are measured from the boat, ahead along that heading, so a boat that comes in along the coast puts its men out along the coast, ahead of its bow, where they can be over water; they walk out from there all the same ([deployment-delay](#deployment-delay)). The way each one faces as he's made is from his creation point towards his deployment point.
+- A trigger's boat is the same: its order carries no facing either.
+'''
 
 [[topic.rule]]
 id = "boat-regiment-appears"
@@ -651,5 +659,10 @@ asked = 2026-11-13
 
 [[open]]
 q = '''How does the player select the boat of a battleship's delivery? A boat is selected from the HQ place it holds ([commands](commands.toml#water-transport-commands)), and a battleship's boat holds none, so whether it can be selected and ordered at all (by clicking it on the map, say) is untraced.'''
+by = "analysis"
+asked = 2026-12-12
+
+[[open]]
+q = '''Does a Move with a dragged facing, given to a boat by the player, turn it on arrival before it unloads? A boat's own orders carry none, and the unloading points are measured from its facing.'''
 by = "analysis"
 asked = 2026-12-12

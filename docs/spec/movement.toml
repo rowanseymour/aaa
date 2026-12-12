@@ -608,7 +608,7 @@ text = '''
 Two units on the same side or allied sides don't block each other at all while both are in regiments that are moving: neither tests against the other, so they pass through each other. So a moving regiment's own members never block each other as they keep formation, and nor do members of two friendly regiments crossing on the move. A unit in a regiment that is standing still, or one with no regiment, blocks and is blocked as usual, friend or not.
 
 A regiment counts as moving only while it is carrying out a move: from a move order (the player's, a group's, the computer player's) until that move is over. Nothing else counts:
-- A newly recruited regiment whose members walk out of the building ([recruiting](recruiting.toml#walk-out)) isn't moving, so its recruits block each other at the door. The exception is a recruiter with a rally point: the new regiment is ordered there at once, and that move counts.
+- A newly recruited regiment whose members walk out of the building ([recruiting](recruiting.toml#walk-out)) isn't moving. While they walk out its recruits are tested against nothing and block nothing, but once out they block each other as any standing units do. The exception is a recruiter with a rally point: the new regiment is ordered there at once, and that move counts.
 - A regiment re-forming where it stands, its members walking to new places, isn't moving.
 - A unit with no regiment (a lone truck, say) never passes a friend. A regiment of one is a regiment like any other, and passes while it moves.
 '''
@@ -670,7 +670,7 @@ A short-range route takes the unit round what's near it, towards its next route 
 [[topic.rule]]
 id = "driving-keeps-clear"
 tags = ["code"]
-text = '''So driving never puts any part of a unit over a tile closed to it, nor into a building, scenery or unit it wasn't already overlapping. A unit stands over such ground or inside such a thing only by being put there: made inside a building as a recruit is ([recruiting](recruiting.toml#walk-out)), or placed by something other than its own driving. Its planning tests the same way: a short-range route worked out around obstacles starts by ignoring what the unit stands in.'''
+text = '''So driving never puts any part of a unit over a tile closed to it, nor into a building, scenery or unit it wasn't already overlapping. A unit stands over such ground or inside such a thing only by being put there, made inside a building as a recruit is, or placed by something other than its own driving; or by being `ethereal` while it drives, as a recruit is on its walk out ([recruiting](recruiting.toml#walk-out)). Its planning tests the same way: a short-range route worked out around obstacles starts by ignoring what the unit stands in.'''
 
 [[topic]]
 title = "A destination close by"
