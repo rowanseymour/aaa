@@ -438,16 +438,14 @@ fn random_map(
     seed: Option<u64>,
 ) -> Result<(String, tgmap::RandomMap), String> {
     let setups = game.random_map_setups();
-    let setup = (setups.iter())
-        .find(|s| s.id.as_str().eq_ignore_ascii_case(asked))
-        .ok_or_else(|| {
-            let ids: Vec<&str> = setups
-                .iter()
-                .filter(|s| s.listed)
-                .map(|s| s.id.as_str())
-                .collect();
-            format!("no random map type {asked:?}; there's {}", ids.join(", "))
-        })?;
+    let setup = (setups.iter()).find(|s| s.id == asked).ok_or_else(|| {
+        let ids: Vec<&str> = setups
+            .iter()
+            .filter(|s| s.listed)
+            .map(|s| s.id.as_str())
+            .collect();
+        format!("no random map type {asked:?}; there's {}", ids.join(", "))
+    })?;
     let mut numbers = tgmap::generator::Numbers::seeded(Seed(seed).get() as u32);
     let mut random = tgmap::RandomMap::first(setup, || numbers.fraction());
     if let Some(size) = size {

@@ -258,10 +258,7 @@ pub fn store_rules(rules: &[tgdata::LobbyRule], values: &RuleValues, stored: &mu
         let Some(value) = values.get(&rule.id) else {
             continue;
         };
-        let Some(found) = stored
-            .iter_mut()
-            .find(|r| Id::from(r.name.as_str()) == rule.id)
-        else {
+        let Some(found) = stored.iter_mut().find(|r| rule.id == r.name.as_str()) else {
             continue;
         };
         let written = match (&rule.kind, found.value) {
@@ -286,7 +283,7 @@ impl StoredRules {
     fn new(game: &GameData, stored: &[Rule]) -> StoredRules {
         let mut out = StoredRules::default();
         for rule in game.lobby_rules() {
-            let Some(found) = stored.iter().find(|r| Id::from(r.name.as_str()) == rule.id) else {
+            let Some(found) = stored.iter().find(|r| rule.id == r.name.as_str()) else {
                 continue;
             };
             let value = match (found.value, &rule.kind) {

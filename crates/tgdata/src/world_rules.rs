@@ -235,7 +235,7 @@ impl GameData {
     pub fn sun_for(&self, chosen: Option<&str>) -> Option<defs::Sun> {
         let chosen = Id::from(chosen?);
         let rule = self.world_rule(SUN)?;
-        if rule.default.is_some_and(|d| Id::from(d.trim()) == chosen) {
+        if rule.default.is_some_and(|d| chosen == d.trim()) {
             return None;
         }
         (self.sun_presets().into_iter()).find(|s| s.ids.as_ref() == Some(&chosen))

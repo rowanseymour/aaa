@@ -450,8 +450,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
     if let Some(ratio) = rule(tgdata::CITY_VICTORY_RATIO).and_then(tgdata::number) {
         rules.city_victory_ratio = ratio.min(100);
     }
-    let difficulty =
-        (game.lobby_rules().into_iter()).find(|r| r.id == Id::from(tgdata::DIFFICULTY_LEVEL));
+    let difficulty = (game.lobby_rules().into_iter()).find(|r| r.id == tgdata::DIFFICULTY_LEVEL);
     if let Some(level) = difficulty {
         if let tgdata::RuleKind::Choice(choices) = &level.kind {
             rules.difficulties = choices.iter().map(|c| c.id.clone()).collect();

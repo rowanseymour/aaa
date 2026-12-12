@@ -5,6 +5,8 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
+use tgdata::Id;
+
 use crate::actions::{SLOTS, Shown};
 use crate::{Loaded, Selection, Sim};
 
@@ -19,17 +21,17 @@ pub(crate) struct Sends(pub(crate) String);
 pub(crate) struct ButtonFlashes {
     look: tgdata::TargetFlash,
     /// The commands each grid slot last carried, which an empty slot
-    /// keeps, in lower case.
-    carried: [Vec<String>; SLOTS],
+    /// keeps.
+    carried: [Vec<Id>; SLOTS],
     /// Which slots had a button when last looked at.
     showing: [bool; SLOTS],
     grid: [Option<f32>; SLOTS],
-    /// Other buttons' flashes, by the command they send, in lower case.
-    others: Vec<(String, f32)>,
-    /// Formation buttons' flashes, by the command they send, in lower
-    /// case, and whether it was the group display's rather than the
-    /// regiment display's: only the display up as the flash began has it.
-    formations: Vec<(String, bool, f32)>,
+    /// Other buttons' flashes, by the command they send.
+    others: Vec<(Id, f32)>,
+    /// Formation buttons' flashes, by the command they send, and whether
+    /// it was the group display's rather than the regiment display's: only
+    /// the display up as the flash began has it.
+    formations: Vec<(Id, bool, f32)>,
     /// How many of the sim's scripted shows have been looked at.
     seen: usize,
 }
@@ -73,20 +75,18 @@ impl ButtonFlashes {
     /// formation button's in the group display if `several`, else the
     /// regiment display.
     pub(crate) fn sends(&self, command: &str, several: bool, now: f32) -> bool {
-        if (command.get(..FORMATION.len())).is_some_and(|c| c.eq_ignore_ascii_case(FORMATION)) {
+        if formation(command) {
             return self.formation(command, several, now);
         }
-        (self.others.iter())
-            .any(|(c, began)| c.eq_ignore_ascii_case(command) && self.on(*began, now))
+        (self.others.iter()).any(|(c, began)| *c == command && self.on(*began, now))
     }
 
     /// Whether the formation button sending `command` in the group
     /// display, if `several`, or else the regiment display, is lit at
     /// `now`.
     fn formation(&self, command: &str, several: bool, now: f32) -> bool {
-        (self.formations.iter()).any(|(c, group, began)| {
-            *group == several && c.eq_ignore_ascii_case(command) && self.on(*began, now)
-        })
+        (self.formations.iter())
+            .any(|(c, group, began)| *group == several && *c == command && self.on(*began, now))
     }
 
     /// Takes in the grid's buttons as they are now: replacing them clears
@@ -103,7 +103,7 @@ impl ButtonFlashes {
             if showing[slot] {
                 self.carried[slot] = shown.carries[slot]
                     .iter()
-                    .map(|c| c.to_lowercase())
+                    .map(|c| Id::from(c.as_str()))
                     .collect();
             }
         }
@@ -118,7 +118,7 @@ impl ButtonFlashes {
                 && now
                     .iter()
                     .zip(&self.carried[s])
-                    .all(|(a, b)| a.eq_ignore_ascii_case(b))
+                    .all(|(a, b)| *b == a.as_str())
         })
     }
 
@@ -128,8 +128,9 @@ impl ButtonFlashes {
     /// for the group display's (none for neither), or else whatever other
     /// button sends it.
     fn start(&mut self, command: &str, display: Option<bool>, now: f32) {
-        let command = command.to_lowercase();
-        if command.starts_with(FORMATION) {
+        let formation = formation(command);
+        let command = Id::from(command);
+        if formation {
             if let Some(several) = display {
                 (self.formations).retain(|(c, group, _)| *c != command || *group != several);
                 self.formations.push((command, several, now));
@@ -159,8 +160,11 @@ impl ButtonFlashes {
     }
 }
 
-/// How a formation button's command starts, in lower case.
-const FORMATION: &str = "formationchange ";
+/// Whether `command` is a formation button's.
+fn formation(command: &str) -> bool {
+    const FORMATION: &str = "formationchange ";
+    (command.get(..FORMATION.len())).is_some_and(|c| c.eq_ignore_ascii_case(FORMATION))
+}
 
 /// The flashes as they show now, for whatever draws a button.
 #[derive(SystemParam)]

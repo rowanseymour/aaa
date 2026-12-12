@@ -201,7 +201,7 @@ fn armies(war: &WorldWar, place: Option<Place>) -> String {
 fn side(war: &WorldWar, name: &str) -> Result<Side, String> {
     let sides = &war.campaign.rules.sides;
     (sides.iter())
-        .position(|s| s.id == Id::from(name))
+        .position(|s| s.id == name)
         .ok_or_else(|| format!("no side {name}"))
 }
 

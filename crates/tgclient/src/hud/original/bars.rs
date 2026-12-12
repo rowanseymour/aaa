@@ -81,11 +81,10 @@ impl Drawer<'_> {
         let resources = game.resources();
         let cells = (cells.iter())
             .filter_map(|resource| {
-                let child = widget.children.iter().find(|c| {
-                    c.fields
-                        .value(RESOURCE)
-                        .is_some_and(|r| Id::from(r) == *resource)
-                })?;
+                let child = widget
+                    .children
+                    .iter()
+                    .find(|c| c.fields.value(RESOURCE).is_some_and(|r| *resource == r))?;
                 let mut chain = within.clone();
                 chain.extend(child.view.iter().map(|v| Step::Into(v.bounds)));
                 let label = child.find(LABEL).and_then(|l| l.parts.first());

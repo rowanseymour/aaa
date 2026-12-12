@@ -218,7 +218,7 @@ fn campaign() -> Campaign {
 /// Our armies of `kind`, in the order they came.
 fn ours(c: &Campaign, kind: &str) -> Vec<ArmyId> {
     (c.armies.iter())
-        .filter(|a| a.owner == US && a.kind == Id::from(kind))
+        .filter(|a| a.owner == US && a.kind == kind)
         .map(|a| a.id)
         .collect()
 }
@@ -502,8 +502,7 @@ fn upgrade_all_buys_everything_it_can_take_or_nothing() {
 fn a_lone_capital_is_captured_and_wins_the_campaign() {
     let mut c = campaign();
     c.rules.sides[US].capital_captures = 1;
-    c.armies
-        .retain(|a| !(a.at == FAR && a.kind == Id::from("defensive")));
+    c.armies.retain(|a| !(a.at == FAR && a.kind == "defensive"));
     c.owners[EAST] = Some(US);
     c.armies.retain(|a| a.at != EAST);
     let id = infantry(&c);
@@ -511,7 +510,7 @@ fn a_lone_capital_is_captured_and_wins_the_campaign() {
     assert_eq!(c.command(US, id, FAR, None), Ok(Arrival::Undefended));
     c.end_turn(US).unwrap();
     assert_eq!(c.owners[FAR], Some(US));
-    let capital = c.armies_in(FAR).find(|a| a.kind == Id::from("capital"));
+    let capital = c.armies_in(FAR).find(|a| a.kind == "capital");
     assert_eq!(capital.unwrap().owner, US);
     assert_eq!(c.winner, Some(US));
     assert!(c.lost_capital(THEM));

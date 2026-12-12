@@ -455,7 +455,7 @@ impl GameData {
         let bar = (parsed.as_ref()).and_then(|p| {
             p.root
                 .blocks_of("Template")
-                .find(|t| t.name().is_some_and(|n| Id::from(n) == Id::from(BAR)))
+                .find(|t| t.name().is_some_and(|n| n.eq_ignore_ascii_case(BAR)))
         });
         bar_cells(&self.resources(), bar)
     }
@@ -508,9 +508,7 @@ impl GameData {
 /// bar's layout, places them, as [`GameData::economy_bar`] has them.
 fn bar_cells(resources: &[ResourceKind], bar: Option<&tgi::Block>) -> Vec<Id> {
     let offset = |id: &Id| -> Option<f32> {
-        let cell = bar?
-            .blocks()
-            .find(|b| b.kind().is_some_and(|k| Id::from(k) == *id))?;
+        let cell = bar?.blocks().find(|b| b.kind().is_some_and(|k| *id == k))?;
         cell.blocks_of("View")
             .next()?
             .value("L")?
