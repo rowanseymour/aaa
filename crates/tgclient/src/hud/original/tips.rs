@@ -67,7 +67,7 @@ impl Built {
         (letters, faces): (&mut Letters, &mut Assets<bevy::text::Font>),
         (key, short): (Color, Color),
     ) -> Option<Built> {
-        let named = |name: &str| widgets.iter().find(|w| w.name.eq_ignore_ascii_case(name));
+        let named = |name: &str| widgets.iter().find(|w| w.name == name);
         let pane = named(PANE)?;
         let game = named(GAME);
         let number = |w: Option<&Widget>, key: &str| w.and_then(|w| w.fields.number::<f32>(key));

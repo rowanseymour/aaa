@@ -61,7 +61,7 @@ pub struct Look {
 impl Look {
     pub fn new(game: &GameData) -> Look {
         let widgets = game.game_widgets();
-        let widget = widgets.iter().find(|w| w.name.eq_ignore_ascii_case(WIDGET));
+        let widget = widgets.iter().find(|w| w.name == WIDGET);
         let value = |key: &str| widget.and_then(|w| w.fields.value(key)).map(str::trim);
         let glyph = |key: &str| value(key).and_then(|id| game.glyph_named(id));
         Look {

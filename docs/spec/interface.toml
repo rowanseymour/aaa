@@ -91,6 +91,20 @@ tags = ["code"]
 text = '''Where a widget is sized to its text, the text's size in pixels is turned back into layout units (divided by the window's width over 1024 and height over 768) before padding is added, and the whole is then stretched again with the layout. Text wraps at its width in layout units turned into pixels the same way.'''
 
 [[topic]]
+title = "Widget names"
+intro = '''How the game matches the names in the widget files when it picks out a widget or one of its parts: a screen's panels and buttons, a widget's children, and the labels, bars and icons a widget draws.'''
+
+[[topic.rule]]
+id = "names-ignore-case"
+tags = ["code"]
+text = '''Every lookup of a widget or part by name ignores ASCII letter case, wherever the game makes it: the in-match interface finding a named panel or button, a widget's own sections and children, the parts it draws, and a widget named to be opened, closed or flashed. So `values` finds a widget written `Values`. Letters outside A to Z (accented ones) must match exactly. No widget or part lookup matches case exactly.'''
+
+[[topic.rule]]
+id = "names-differing-in-case"
+tags = ["code"]
+text = '''So two sibling sections in a widget file whose names differ only in case are one name written twice: writing the second is the error of [a repeated section](data.toml#repeated-section) that isn't a list, found as the file is read, and it [rejects the whole file](data.toml#rejected-file-defines-nothing). So the game uses neither: no widget that file defines is there.'''
+
+[[topic]]
 title = "The map view"
 intro = '''AA traced; Kohan II unchecked.'''
 
@@ -911,3 +925,8 @@ asked = 2026-11-27
 q = '''Does the tooltip label's `T = 1` move the text down by a layout unit inside the padding? A close look at where the first line's glyphs sit in a capture would settle it.'''
 by = "analysis"
 asked = 2026-11-27
+
+[[open]]
+q = '''What the screen shows when one of its widget files is rejected whole (for instance for two sibling sections whose names differ only in case): whether the game goes on without those widgets or stops.'''
+by = "analysis"
+asked = 2026-12-12

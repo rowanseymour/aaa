@@ -35,7 +35,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use crate::messages::colour;
-use crate::{GameData, ui_path};
+use crate::{GameData, Id, ui_path};
 
 /// The size of the screen the layouts are written for.
 pub const SCREEN: [f32; 2] = [1024.0, 768.0];
@@ -43,7 +43,7 @@ pub const SCREEN: [f32; 2] = [1024.0, 768.0];
 /// A widget, as its layout has it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Widget {
-    pub name: String,
+    pub name: Id,
     /// What kind of widget it is, e.g. `PUSH_BUTTON`, from its templates.
     pub kind: Option<String>,
     pub visible: bool,
@@ -97,14 +97,14 @@ impl Widget {
         out
     }
 
-    /// The widget among its own, not theirs, named exactly `name`.
+    /// The widget among its own, not theirs, named `name`.
     pub fn child(&self, name: &str) -> Option<&Widget> {
         self.children.iter().find(|c| c.name == name)
     }
 
     /// The widget among its descendants, at any depth, named `name`.
     pub fn find(&self, name: &str) -> Option<&Widget> {
-        (self.children.iter()).find_map(|c| match c.name.eq_ignore_ascii_case(name) {
+        (self.children.iter()).find_map(|c| match c.name == name {
             true => Some(c),
             false => c.find(name),
         })
@@ -115,7 +115,7 @@ impl Widget {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ViewElement {
     /// Its block's kind, e.g. `View`, `Decal` or `Child`.
-    pub name: String,
+    pub name: Id,
     /// What kind it is, e.g. `DECAL`, `LABEL` or `GROUP`, from its
     /// templates.
     pub kind: Option<String>,
@@ -435,7 +435,7 @@ fn widget(block: &tgi::Block, templates: &tgi::Templates) -> Option<Widget> {
         }
     }
     Some(Widget {
-        name: block.kind().unwrap_or("").to_string(),
+        name: Id::from(block.kind().unwrap_or("")),
         kind: value(block, "type"),
         visible: value(block, "visible").is_none_or(|v| !v.eq_ignore_ascii_case("false")),
         view,
@@ -462,7 +462,7 @@ fn view_element(block: &tgi::Block, templates: &tgi::Templates) -> Option<ViewEl
         .filter_map(|b| view_element(&templates.resolve(b), templates))
         .collect();
     Some(ViewElement {
-        name: block.kind().unwrap_or("").to_string(),
+        name: Id::from(block.kind().unwrap_or("")),
         kind: value(block, "type"),
         bounds: Bounds {
             left: edge("L", fallback.left),
@@ -626,7 +626,7 @@ mod tests {
         assert_eq!(panel.fields.number::<f32>("word"), None);
         assert_eq!(panel.fields.number::<f32>("missing"), None);
         assert_eq!(panel.child("Inner").map(|w| w.name.as_str()), Some("Inner"));
-        assert!(panel.child("inner").is_none());
+        assert_eq!(panel.child("INNER").map(|w| w.name.as_str()), Some("Inner"));
         assert!(panel.child("Deep").is_none());
         assert!(panel.find("deep").is_some());
     }

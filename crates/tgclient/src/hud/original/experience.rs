@@ -50,7 +50,7 @@ pub(super) fn build(
     (letters, faces): (&mut Letters, &mut Assets<Face>),
 ) -> Option<Built> {
     let panel = panel?;
-    let label = (widget.parts.iter()).find(|p| p.name.eq_ignore_ascii_case(LABEL))?;
+    let label = (widget.parts.iter()).find(|p| p.name == LABEL)?;
     let mut chain = within.to_vec();
     chain.push(Step::Into(label.bounds));
     let font = label.font.clone().unwrap_or(PLAIN.into());

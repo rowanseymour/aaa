@@ -61,17 +61,16 @@ pub(super) fn build(floater: &Widget, within: &[Step], drawer: &mut Drawer) -> B
         cap: Vec::new(),
     };
     for child in &floater.children {
-        let name = child.name.as_str();
-        if name.eq_ignore_ascii_case(TOGGLE) {
+        if child.name == TOGGLE {
             drawer.pressable(&TOGGLE_PRESS, child, within);
-        } else if name.eq_ignore_ascii_case(END) {
+        } else if child.name == END {
             if !drawer.flags.floater_end_cap {
                 continue;
             }
             let from = drawer.drawn.len();
             drawer.widget(child, within);
             built.cap = drawer.drawn.split_off(from);
-        } else if name.eq_ignore_ascii_case(GROUP_LIST) {
+        } else if child.name == GROUP_LIST {
             let Some(chain) = drawer.own(child, within) else {
                 continue;
             };

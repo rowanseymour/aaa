@@ -511,7 +511,7 @@ pub fn spawn(
     let game = &loaded.game;
     let skin = skin(game, &sim, &local);
     let widgets = game.game_widgets();
-    let named = |name: &str| (widgets.iter()).find(|w| w.name.eq_ignore_ascii_case(name));
+    let named = |name: &str| (widgets.iter()).find(|w| w.name == name);
     let mut column = None;
     let mut strip = None;
     let mut experience = None;
@@ -812,7 +812,7 @@ pub(crate) fn load_cards(
     let game = &loaded.game;
     let skin = skin(game, &sim, &local);
     let widgets = game.game_widgets();
-    let named = |name: &str| (widgets.iter()).find(|w| w.name.eq_ignore_ascii_case(name));
+    let named = |name: &str| (widgets.iter()).find(|w| w.name == name);
     let Some(display) = named(OBJECT_DISPLAY) else {
         return;
     };
@@ -897,12 +897,12 @@ impl Drawer<'_> {
     /// Adds the pictures of a widget's own, not its children's, and gives
     /// the steps to its bounds; `None` for a widget not shown.
     fn own(&mut self, widget: &Widget, within: &[Step]) -> Option<Vec<Step>> {
-        let optional = (OPTIONAL.iter()).find(|(name, _)| widget.name.eq_ignore_ascii_case(name));
-        let entry = (ENTRIES.iter()).any(|name| widget.name.eq_ignore_ascii_case(name));
+        let optional = (OPTIONAL.iter()).find(|(name, _)| widget.name == *name);
+        let entry = (ENTRIES.iter()).any(|name| widget.name == *name);
         if !widget.visible || entry || optional.is_some_and(|(_, flag)| !flag(&self.flags)) {
             return None;
         }
-        let press = (PRESSABLE.iter()).find(|p| widget.name.eq_ignore_ascii_case(p.widget));
+        let press = (PRESSABLE.iter()).find(|p| widget.name == p.widget);
         if let Some(press) = press {
             self.pressable(press, widget, within);
             return None;
@@ -1322,10 +1322,7 @@ fn grid_buttons(area: Rect, button: &Widget, pictures: &mut Pictures) -> Vec<Bui
         ]
     };
     // Only buttons that draw their command's icon have a place for it.
-    let has_icon = button
-        .parts
-        .iter()
-        .any(|p| p.name.eq_ignore_ascii_case(GRID_ICON));
+    let has_icon = button.parts.iter().any(|p| p.name == GRID_ICON);
     (0..columns * rows)
         .filter(|_| has_icon)
         .map(|slot| {

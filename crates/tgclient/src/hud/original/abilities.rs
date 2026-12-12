@@ -126,10 +126,9 @@ pub(super) fn build(
     let rows = Rows::of(floater, within);
     let mut cap = Vec::new();
     for child in &floater.children {
-        let name = child.name.as_str();
-        if name.eq_ignore_ascii_case(TOGGLE) {
+        if child.name == TOGGLE {
             drawer.pressable(&TOGGLE_PRESS, child, within);
-        } else if name.eq_ignore_ascii_case(END) {
+        } else if child.name == END {
             if !drawer.flags.floater_end_cap {
                 continue;
             }
@@ -228,10 +227,7 @@ fn one(
     });
     let bar = entry.find(RECHARGE).and_then(|bar| {
         let view = bar.view.as_ref()?;
-        let fill = bar
-            .parts
-            .iter()
-            .find(|p| p.name.eq_ignore_ascii_case(BAR))?;
+        let fill = bar.parts.iter().find(|p| p.name == BAR)?;
         Some((
             reach(&into(at, bar)),
             Color::srgb_from_array(view.colour),
@@ -445,7 +441,7 @@ mod tests {
 
     fn when(states: &[&str]) -> tgdata::widgets::ViewElement {
         tgdata::widgets::ViewElement {
-            name: String::new(),
+            name: "".into(),
             kind: None,
             bounds: Default::default(),
             when: states.iter().map(|s| s.to_string()).collect(),

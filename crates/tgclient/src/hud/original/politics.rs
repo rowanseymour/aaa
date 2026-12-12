@@ -44,7 +44,7 @@ pub(super) fn build(
     drawer: &mut Drawer,
     (letters, faces): (&mut Letters, &mut Assets<Face>),
 ) -> Option<Built> {
-    let widget = (widgets.iter()).find(|w| w.name.eq_ignore_ascii_case(WIDGET))?;
+    let widget = (widgets.iter()).find(|w| w.name == WIDGET)?;
     let number = |key: &str| widget.fields.number::<f32>(key).unwrap_or(0.0);
     let mut chain = Vec::new();
     if let Some(view) = &widget.view {

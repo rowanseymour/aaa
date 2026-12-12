@@ -316,9 +316,9 @@ impl Bindings {
 
     /// Leaves out what presses a widget the screen doesn't have, such as
     /// the main menu's, given the names of those it has.
-    pub fn on_screen(mut self, widgets: &std::collections::HashSet<String>) -> Self {
+    pub fn on_screen(mut self, widgets: &std::collections::HashSet<tgdata::Id>) -> Self {
         self.0.retain(|(.., scope)| match scope {
-            Scope::Widget(w) => widgets.contains(&unnumbered(w).to_ascii_lowercase()),
+            Scope::Widget(w) => widgets.contains(&tgdata::Id::from(unnumbered(w))),
             Scope::In(_) => true,
         });
         self
@@ -426,15 +426,18 @@ pub fn load(
     theme.key = (game.highlight_colour()).map(Color::srgb_from_array);
     let hotkeys = game.hotkeys(options.hotkeys());
     let mut widgets = std::collections::HashSet::new();
-    fn named(widget: &tgdata::widgets::Widget, out: &mut std::collections::HashSet<String>) {
-        out.insert(widget.name.to_ascii_lowercase());
+    fn named(widget: &tgdata::widgets::Widget, out: &mut std::collections::HashSet<tgdata::Id>) {
+        out.insert(widget.name.clone());
         // The hotkey files name a widget within a display after the
         // display, as `CompanyFormationButtons` for the company display's
         // `FormationButtons`.
-        let display = widget.name.strip_suffix("Display");
+        let name = widget.name.as_str();
+        let display = (name.len().checked_sub("Display".len()))
+            .filter(|&at| name.is_char_boundary(at) && name[at..].eq_ignore_ascii_case("Display"))
+            .map(|at| &name[..at]);
         for child in &widget.children {
             if let Some(display) = display {
-                out.insert(format!("{display}{}", child.name).to_ascii_lowercase());
+                out.insert(format!("{display}{}", child.name).into());
             }
             named(child, out);
         }
@@ -497,7 +500,7 @@ mod tests {
             press("ActionButtonsButton_0|action"),
             hotkey("m", "ActorCommand move"),
         ];
-        let widgets = ["actionbuttonsbutton".to_string()].into();
+        let widgets = [tgdata::Id::from("actionbuttonsbutton")].into();
         let bindings = Bindings::new(&hotkeys, &tgdata::Strings::default()).on_screen(&widgets);
         let actions: Vec<&str> = bindings.0.iter().map(|(_, a, ..)| a.as_str()).collect();
         assert_eq!(actions, ["ActionButtonsButton_0", "ActorCommand move"]);

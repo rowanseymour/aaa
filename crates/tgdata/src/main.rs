@@ -170,9 +170,7 @@ fn widgets(dir: &str, name: Option<&str>) -> Res {
     }
     let game = GameData::open(dir.as_ref())?;
     let widgets = game.game_widgets();
-    let picked = widgets
-        .iter()
-        .filter(|w| name.is_none_or(|n| w.name.eq_ignore_ascii_case(n)));
+    let picked = widgets.iter().filter(|w| name.is_none_or(|n| w.name == n));
     for w in picked {
         widget(w, Rect::SCREEN, 0)?;
     }
