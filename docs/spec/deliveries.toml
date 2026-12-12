@@ -241,6 +241,11 @@ id = "plane-sight"
 tags = ["code", "data"]
 text = '''The plane sees for its side all the way, as any unit does ([fog](fog.toml#detection-component)): its template gives it no detection of its own, so it has a lone unit's 18 sight and 10 remote range from `AAUnit`. Flying doesn't change that. Ground it passes over is explored, and enemy buildings it sees are remembered afterwards ([fog](fog.toml#remembered-things)), on the map and the minimap alike. Its turn home counts as well: a Supply Drop's plane sees the ground up to about 54 to the side its half turn swings towards.'''
 
+[[topic.rule]]
+id = "plane-picked-in-the-air"
+tags = ["code"]
+text = '''A delivery's plane can be picked on the map while it flies, as a boat can ([selecting-a-boat](#selecting-a-boat)), and ranks with boats in the lowest kind. A click is tested against the plane where it's drawn, up at its height, not at the ground under it: the pointer has to be over the plane itself. A box is tested the same way, against the plane as drawn: it takes the plane in when the plane's picture reaches into the box on screen, wholly or in part. The plane must be one the player can see now, as for any pick ([selection](selection.toml#click-visible-or-remembered)).'''
+
 [[topic]]
 title = "Losing it"
 under = "The air transport"
@@ -634,11 +639,6 @@ asked = 2026-11-13
 
 [[open]]
 q = '''Does Escape also end aiming? Only the right click and choosing another command were found.'''
-by = "implementer"
-asked = 2026-11-13
-
-[[open]]
-q = '''Can a delivery's plane be picked on the map while it flies? It ranks as a boat does ([selecting-a-boat](#selecting-a-boat)), but whether a thing at its height is ever under the pointer wasn't checked.'''
 by = "implementer"
 asked = 2026-11-13
 
