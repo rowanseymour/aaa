@@ -112,7 +112,7 @@ text = '''A thing with one (infantry) changes at once if the new stance uses the
 [[topic.rule]]
 id = "change-waits-for-animation"
 tags = ["code"]
-text = '''Otherwise (it's firing, fidgeting, dying) the change waits until that animation ends and the next one starts. Until then it keeps its old stance in every way: look, property and speed. So a man told to kneel mid-shot finishes the shot standing, at standing speed.'''
+text = '''Otherwise (it's firing, fidgeting, dying) the change waits until his next animation starts: when this one ends, or sooner if something starts another, as setting off does ([move-ends-animation](#move-ends-animation)). Until then it keeps its old stance in every way: look, property and speed. So a man told to kneel mid-shot finishes the shot standing, at standing speed, unless he sets off first. The animation that starts is taken from the new stance's set: the one with the same `IDS`, else that set's first of the same kind.'''
 
 [[topic.rule]]
 id = "waiting-change-kept"
@@ -180,6 +180,42 @@ A man with an attack never fidgets once he has used it: between shots, for the a
 id = "hit-animations-unused"
 tags = ["code", "data"]
 text = '''`HIT` animations are never played when a thing is struck, in either game: damage starts no animation. AA's data has the template but no unit uses it; four Kohan II units list a `hit` (dhavrum, anvil, khafra, slayer) that never plays. The trigger effect `actor_performs_animation`, which plays any animation by its `IDS`, could play one; no stock ability names one.'''
+
+[[topic]]
+title = "Setting off and stopping"
+under = "Moving, firing and changing stance"
+
+[[topic.rule]]
+id = "move-ends-animation"
+tags = ["code"]
+text = '''
+The moment a man sets off (his first step along a route, not the order itself), whatever he was playing ends there and his move animation starts with that first step. He never finishes it first, and never slides along while it plays (but see the open question on a man faster than all his move animations). This holds for:
+- idling or a fidget, however long it has left;
+- a shot's or another ability's animation, or the attack idle of its reload: the use is dropped, as [combat](combat.toml#use-cut-short) says;
+- one a trigger started ([triggers](triggers.toml#actor-performs-animation)).
+
+A paratrooper's landing animation is left out: whether he can set off before it ends is open ([deliveries](deliveries.toml#falling-unit-cant-move)).
+
+What he was playing is dropped for good: nothing of it resumes when he stops.
+'''
+
+[[topic.rule]]
+id = "stance-change-on-setting-off"
+tags = ["code"]
+text = '''So a stance change that was waiting for the cut animation ([change-waits-for-animation](#change-waits-for-animation)) happens as he sets off, and he walks off in the new stance's move animation, at its speed.'''
+
+[[topic.rule]]
+id = "firing-stops-him"
+tags = ["code"]
+text = '''A man never fires while moving: an attack stops him where he stands ([combat](combat.toml#firing-while-moving)). He plays the attack's animation and then its idle animation for the reload, standing ([attack-idle](#attack-idle)), and when he walks on his move animation starts with his first step, as above.'''
+
+[[topic.rule]]
+id = "stopping-starts-idle"
+tags = ["code"]
+text = '''
+When he stops (he arrives, his move is given up, or he's told to stop), he starts idling afresh by the rules above: his first `IDLE` from its start, a new loop count drawn as [idle-loops](#idle-loops) says, then a fidget. A man who has fired and is still engaged or bombarding idles with his attack's idle animation instead ([attack-idle](#attack-idle)). A fidget his move cut short isn't finished or made up.
+- A stop or arrival that comes while he's already standing idle or fidgeting changes nothing: the idle or fidget under way goes on, and no new loop count is drawn.
+'''
 
 [[topic]]
 title = "A stance's property"
@@ -382,6 +418,11 @@ under = "Regiments and entrenchment"
 id = "unused-entrenchment-stance"
 tags = ["code", "data"]
 text = '''`StanceEntrenchmentInfantry` and its look `aspect_entrenchment` (which has no model) are listed by nothing, and couldn't apply to a unit anyway: only regiments are ever `organization_entrenched`. Entrenched men keep their ordinary stances.'''
+
+[[open]]
+q = '''Which move animation a man plays at which speed, and what he plays when he's faster than every move animation in his set allows for (the rule for that case may leave his last animation playing as he moves).'''
+by = "analysis"
+asked = 2026-12-12
 
 [[open]]
 q = '''Check in the game that a destroyed tank or bunker shows its wreck model while its remains last.'''
