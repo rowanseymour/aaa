@@ -189,7 +189,7 @@ under = "Moving, firing and changing stance"
 id = "move-ends-animation"
 tags = ["code"]
 text = '''
-The moment a man sets off (his first step along a route, not the order itself), whatever he was playing ends there and his move animation starts with that first step. He never finishes it first, and never slides along while it plays (but see the open question on a man faster than all his move animations). This holds for:
+The moment a man sets off (his first step along a route, not the order itself), whatever he was playing ends there and his move animation starts with that first step. He never finishes it first, and never slides along while it plays (as long as his set has a move animation, [move-animation-by-speed](#move-animation-by-speed)). This holds for:
 - idling or a fidget, however long it has left;
 - a shot's or another ability's animation, or the attack idle of its reload: the use is dropped, as [combat](combat.toml#use-cut-short) says;
 - one a trigger started ([triggers](triggers.toml#actor-performs-animation)).
@@ -198,6 +198,20 @@ A paratrooper's landing animation is left out: whether he can set off before it 
 
 What he was playing is dropped for good: nothing of it resumes when he stops.
 '''
+
+[[topic.rule]]
+id = "move-animation-by-speed"
+tags = ["code", "data"]
+text = '''
+Which move animation plays goes by his speed. The `MOVE` animations of the set he's drawn in, in the order it lists them (those it takes from his own set come after its own, [animation-set-fallback](#animation-set-fallback); nothing sorts them), share out the speeds. Each one covers speeds up to halfway between its own `walk_distance` and the next one's; the last one covers any speed above that. He plays the first one whose limit his speed is at or under.
+- AA's infantry list `walk` then `jog`: walking up to 2.0 a second (`walk_distance` 1.5 and 2.5), or up to 1.75 where the jog's is 2, and jogging above that. Their kneel and prone sets give both the same `walk_distance` (2, 1 or 0.6), so the first one plays up to that speed and the second above it.
+- So every set with a `MOVE` animation has one for any speed. A set with none (a set needs no `MOVE` animation, and no stock set lacks one) never starts one: he keeps playing whatever he was as he moves.
+'''
+
+[[topic.rule]]
+id = "move-animation-speed-changes"
+tags = ["code"]
+text = '''It's picked again whenever his speed changes while he moves, so a stance's speed, a slowdown or speeding up as he sets off can change it. Going from one move animation to another doesn't restart it from its beginning. Each one's `.kf` plays at his speed ÷ (his scale × its `walk_distance`) times its own speed; its `length` plays no part.'''
 
 [[topic.rule]]
 id = "stance-change-on-setting-off"
@@ -418,11 +432,6 @@ under = "Regiments and entrenchment"
 id = "unused-entrenchment-stance"
 tags = ["code", "data"]
 text = '''`StanceEntrenchmentInfantry` and its look `aspect_entrenchment` (which has no model) are listed by nothing, and couldn't apply to a unit anyway: only regiments are ever `organization_entrenched`. Entrenched men keep their ordinary stances.'''
-
-[[open]]
-q = '''Which move animation a man plays at which speed, and what he plays when he's faster than every move animation in his set allows for (the rule for that case may leave his last animation playing as he moves).'''
-by = "analysis"
-asked = 2026-12-12
 
 [[open]]
 q = '''Check in the game that a destroyed tank or bunker shows its wreck model while its remains last.'''
