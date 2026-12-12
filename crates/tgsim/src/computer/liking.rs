@@ -2,7 +2,7 @@
 //! `[ActorPriority]` for them and goals' preferences for units.
 
 use tgdata::Id;
-use tgdata::sai::{ActorPreference, ActorPriority, Ego};
+use tgdata::sai::{ActorPriority, Ego, GoalPriority};
 
 use super::picture::Picture;
 use crate::{Piece, World};
@@ -118,7 +118,8 @@ pub(super) fn worth(
 /// A thing's `economic` worth and its strength together, scaled.
 fn scaled(ego: &Ego, economic: f32, combat_value: f32) -> f32 {
     let v = &ego.goal_engine.actor_value;
-    (economic + combat_value * v.military_cv_mult) * v.scaling_mult
+    let military = combat_value * v.military_cv_mult * v.military_value_scaling_mult;
+    (economic + military) * v.scaling_mult
 }
 
 /// What `templates`' production less upkeep is worth to a side whose
@@ -158,37 +159,76 @@ pub(super) fn made_worth(
     out
 }
 
-/// What goal kind `kind`'s preferences make of the organization at `r`:
-/// the value they add, and what they multiply by.
-pub(super) fn preference(ego: &Ego, world: &World, kind: &str, r: usize) -> (f32, f32) {
+/// What a goal's preferences make of one company on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Preference {
+    /// What they add.
+    pub value: f32,
+    /// What they multiply by for this company alone.
+    pub multiplier: f32,
+    /// The entries, by place, that it matches and that multiply once
+    /// for the whole goal however many companies match them.
+    pub once: u64,
+}
+
+impl Default for Preference {
+    fn default() -> Self {
+        Preference {
+            value: 0.0,
+            multiplier: 1.0,
+            once: 0,
+        }
+    }
+}
+
+/// What goal kind `kind`'s preferences make of the organization at `r`.
+pub(super) fn preference(ego: &Ego, world: &World, kind: &str, r: usize) -> Preference {
+    let mut out = Preference::default();
     let Some(weights) = ego.goal_engine.weights(kind) else {
-        return (0.0, 1.0);
+        return out;
     };
     let o = &world.organizations[r];
     let members: Vec<&Id> = world
         .survivors(r)
         .map(|u| &world.units[u].template)
         .collect();
-    let (mut value, mut multiplier) = (0.0, 1.0);
-    for p in &weights.actor_preference {
+    for (i, p) in weights.actor_preference.iter().enumerate() {
         let fits = |t: &Id| matches(world, &[t], p.actor_ids.as_ref(), p.property_ids.as_ref());
         let own = fits(&o.template);
         let count = members.iter().filter(|t| fits(t)).count();
         if !own && count == 0 {
             continue;
         }
-        value += per_company(p, own, count) * p.value;
-        multiplier *= p.multiplier;
+        // The company and each of its members that match.
+        let each = own as i32 + count as i32;
+        out.value += match p.count_value_once_per_company {
+            true => p.value,
+            false => p.value * each as f32,
+        };
+        match (
+            p.count_multiplier_once_per_goal,
+            p.count_multiplier_once_per_company,
+        ) {
+            // Past the mask's width an entry counts once per company
+            // instead, which no data comes near.
+            (true, _) if i < 64 => out.once |= 1 << i,
+            (true, _) | (false, true) => out.multiplier *= p.multiplier,
+            (false, false) => out.multiplier *= libm::powf(p.multiplier, each as f32),
+        }
     }
-    (value, multiplier)
+    out
 }
 
-/// How many times a preference's value counts for one company.
-fn per_company(p: &ActorPreference, own: bool, members: usize) -> f32 {
-    match p.count_value_once_per_company || own {
-        true => 1.0,
-        false => members as f32,
-    }
+/// What a goal kind's `weights` multiply by once for the whole goal, its
+/// companies having matched the entries in `once`.
+pub(super) fn goal_multiplier(weights: Option<&GoalPriority>, once: u64) -> f32 {
+    let Some(weights) = weights else {
+        return 1.0;
+    };
+    (weights.actor_preference.iter().enumerate())
+        .filter(|&(i, _)| i < 64 && once & (1 << i) != 0)
+        .map(|(_, p)| p.multiplier)
+        .product()
 }
 
 /// What travelling `seconds` on average to a goal leaves of its worth.

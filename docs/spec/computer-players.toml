@@ -322,7 +322,8 @@ text = '''Wherever it weighs strength, a thing counts by its combat value as it 
 [[topic.rule]]
 id = "targets-by-worth"
 tags = ["code"]
-text = '''When choosing what to attack it weighs a target by its worth instead ([Worth](#worth)), reckoned as the thing's own side would reckon it: by that side's income, the strength around it and its distance from that side's centre. Its own liking (`[ActorPriority]`) for the kind is added ([attack-priority](#attack-priority)). This goes for region and thing attacks, air attacks and bombardment alike.'''
+text = '''When choosing what to attack it weighs a target by its worth instead ([Worth](#worth)), reckoned by the target's side's income but otherwise from its own point of view: its own centre ([side-centre](#side-centre)), so a target nearer its own centre is worth more; its own strength picture; and its own things as those the target supplies (none) or covers ([static-military-worth](#static-military-worth)). Its own liking (`[ActorPriority]`) for the kind is added ([attack-priority](#attack-priority)). This goes for region and thing attacks, air attacks and bombardment alike.'''
+quirk = '''For a target the parts look meant to be the target's side's point of view, as its income is: its centre, its strength picture, its things. Instead an enemy defence's ratio q is the computer player's enemies' strength there (the target's side's own included) ÷ the target's side's, and it is credited with covering the computer player's own things near it.'''
 
 [[topic]]
 title = "Goals"
@@ -628,43 +629,93 @@ text = '''AA's styles give research low priorities (around 20 before weights), s
 [[topic]]
 title = "Worth"
 under = "Building up"
+intro = '''How much a thing is worth to the computer player (the template's `[ActorValue]`). It always reckons from its own strength picture and its own things, even when weighing a thing of another side.'''
 
 [[topic.rule]]
 id = "thing-worth"
 tags = ["code", "data"]
 text = '''
-How much a thing is worth to the computer player (the template's `[ActorValue]`), used for recruiting, building, targets and selling:
-- Its economic worth: for each resource it makes or uses, a need per point, from the side's net income of that resource: `short_need` for the part that takes income below 0, `enough_need` up to `plenty_value`, `plenty_need` above (never plenty when `plenty_value` is 0 or less). Money uses the `stockpilable_*` numbers, other resources the `other_*` ones, unless a `[ResourceNeed]` names the resource. A packed mobile building counts the building it unpacks into, if that's worth more.
+A thing's worth is built from these parts, each weighed at a spot (where the thing stands, or where it would be built):
+- E, what it brings: for each resource it makes or uses, a need per point, from the net income of that resource of the side whose worth it is: `short_need` for the part that takes income below 0, `enough_need` up to `plenty_value`, `plenty_need` above (never plenty when `plenty_value` is 0 or less). Money uses the `stockpilable_*` numbers, other resources the `other_*` ones, unless a `[ResourceNeed]` names the resource. A packed mobile building counts the building it unpacks into, if that's worth more. Plus each `[ComponentValue]` entry for a component its template has, one marked `new_construction_only` only while it isn't standing yet (AA lists none);
+- I, the enemy-strength factor ([worth-enemy-strength](#worth-enemy-strength));
+- S, the buildings it supplies ([supplied-buildings-worth](#supplied-buildings-worth));
+- M, its military worth ([mobile-military-worth](#mobile-military-worth), [static-military-worth](#static-military-worth));
+- D, the distance factor ([worth-distance](#worth-distance)).
 '''
+
+[[topic.rule]]
+id = "worth-factors"
+tags = ["code", "data"]
+text = '''Worth = ((E × I) + S + M) × D × `scaling_mult` (0.3). Each use takes only some of I, S, M and D ([worth-uses](#worth-uses)); a part it doesn't take is left out (I and D count as 1, S and M as 0). So I scales only E, and D and `scaling_mult` scale everything. A thing's economic worth is its worth with none of the four: E × `scaling_mult`. A regiment then adds the worth of each of its members, each weighed with the same parts at its own spot (a regiment not yet recruited: its template's members, at its spot).'''
+
+[[topic.rule]]
+id = "worth-uses"
+tags = ["code"]
+text = '''
+Which parts each use takes:
+
+| use | I | S | M | D |
+|---|---|---|---|---|
+| a target to attack: region and thing attacks, air attacks, bombardment ([targets-by-worth](#targets-by-worth)) | | ✓ | ✓ | ✓ |
+| defending a thing ([Defending](#defending)); a thing that can move ([unpacked-regiment-counted](#unpacked-regiment-counted)) is worth 0 there | | | ✓ | |
+| repairing ([repair-goal](#repair-goal)) | ✓ | ✓ | ✓ | |
+| a building weighed for building, at the spot found for it ([Building](#building)) | ✓ | ✓ | ✓ | only for one that must stand on a required object, which none of AA's do |
+| selling or disbanding ([economic-term](#economic-term)), giving a building to an ally ([team commands](team-commands.toml#building-goal)) | ✓ | ✓ | ✓ | ✓ |
+| a request for a particular thing ([specific-request-priority](#specific-request-priority)); weighed at no spot, so even a building counts as one that can move | | | ✓ | |
+| a special operation's `[ActorValue]` ([score-factors](#score-factors)) | | ✓ | ✓ | |
+
+Everywhere else that a rule says economic worth (a recruit candidate, the things a defence covers, the buildings a source supplies), none of them.
+'''
+
+[[topic.rule]]
+id = "worth-enemy-strength"
+tags = ["code", "data"]
+text = '''I comes from the computer player's strength picture of the region the spot is in ([Regions and strength](#regions-and-strength)): F is its own side's influence there, mobile and static (allies not counted), and N its enemies' (every side at war with it), mobile and static. With F above 0, I = max(1 − `enemy_influence_mult` (0.5) × N ÷ F, `min_influence_factor` (0.5))^`influence_exponent` (2): the minimum is taken before the exponent. With F 0 or less, I is `min_influence_factor` itself (not raised to the exponent) if N is above 0, else 1. When E is below 0, E is divided by I instead of multiplied. It applies to units and buildings alike, in the uses that take it.'''
+
+[[topic.rule.example]]
+given = { own_influence = 100, enemy_influence = 60, E = 50 }
+then = { I = 0.49, E_times_I = 24.5 }
+
+[[topic.rule.example]]
+given = { own_influence = 100, enemy_influence = 300, E = 50 }
+then = { I = 0.25, E_times_I = 12.5 }
+note = "1 − 1.5 is below the minimum, so 0.5, squared"
+
+[[topic.rule.example]]
+given = { own_influence = 0, enemy_influence = 10, E = -20 }
+then = { I = 0.5, E_times_I = -40 }
+
+[[topic.rule]]
+id = "worth-distance"
+tags = ["code", "data"]
+text = '''D = `distance_mult_min` (0.01) + (`distance_mult_max` (1) − `distance_mult_min`) × (1 − d ÷ the map's diagonal), d being the straight-line distance from the spot to the computer player's centre ([side-centre](#side-centre)) and the diagonal √(width² + height²) of the whole map. So D runs from the max at the centre down towards the min at the far side of the map. If the spot or the centre lies off the map, D is 1.'''
+
+[[topic.rule]]
+id = "side-centre"
+tags = ["code", "data"]
+text = '''The computer player's centre is the average position of its buildings that it has held for at least `kingdom_center_min_time_owned` (120 seconds), its settlements' buildings among them when `kingdom_center_count_settlement_bldgs` (true in AA). With none, it's the average position of its other things (which ones is still open); with no things at all, the map's corner (0, 0). It's worked out again at each planning think. It is always the computer player's own centre, whoever's thing is being weighed.'''
 
 [[topic.rule]]
 id = "supplied-buildings-worth"
 tags = ["code"]
-text = '''Plus the worth of its side's buildings that it supplies, plus its military worth (below).'''
-
-[[topic.rule]]
-id = "worth-factors"
-tags = []
-text = '''× a factor for enemy strength where it stands, as the template's formula with `enemy_influence_mult`, `min_influence_factor` and `influence_exponent`; × a factor between `distance_mult_min` and `distance_mult_max`, higher the nearer it is to the side's centre (the average position of its buildings); × `scaling_mult` (0.3).'''
+text = '''S, for a thing whose template has a `supply_range` above 0: the economic worth of each of the computer player's own things that needs supply (`supply_required`) and stands strictly nearer the spot than that range (straight line, centre to centre), apart from the thing itself and its own regiment or settlement. Each is reckoned by its own side's income. Since that's economic worth only, a relay counts what it supplies, never what those supply in turn. For a building not yet standing, only those that are out of supply now count. Nothing counts when the side whose worth it is is neither the computer player's nor an ally's, so an enemy's supply source has no S.'''
 
 [[topic.rule]]
 id = "mobile-military-worth"
 tags = ["code", "data"]
-text = '''
-Military worth, all × `military_value_scaling_mult` (1):
-- A thing that can move (or a spot off the map): its combat value × `military_cv_mult` (5).
-'''
+text = '''M for a thing whose template can move (a unit, a truck), and for any thing weighed at a spot off the map: its template's own combat value at full health × `military_cv_mult` (5) × `military_value_scaling_mult` (1). Whether it can move goes by its template, not by its regiment ([unpacked-regiment-counted](#unpacked-regiment-counted)): a regiment's members each count by their own. A template with no combat value of its own adds nothing.'''
 
 [[topic.rule]]
 id = "static-military-worth"
-tags = ["guess"]
+tags = ["code", "data"]
 text = '''
-A thing that can't move: nothing unless it has strength, its combat value plus that of its garrison stock (each `[Inventory]` entry's count × that kind's combat value), and a reach r above 0: its garrison's `guard_range` if it has a garrison, else its defence's `control_range`. Then, with the ratio q = the enemies' influence in its region ÷ its own side's (mobile and static, allies not counted; [Regions and strength](#regions-and-strength)):
-- q is 0 when below `military_value_influence_ratio_min` (0.5); above `…_max` (2) it's held at 2 for a building that stands, and 0 for one only being considered for building; then f = q^`…_exponent` (2). So a new defence is worth nothing where the enemy is weak, or more than twice as strong;
-- + f × the worth of each of its side's things within r × `military_value_radius_mult` (0.6) of it, apart from itself and the rest of its own regiment or settlement;
-- + f × `military_value_marker_value` (200) for each marker in its region (the whole region, not only within reach) that nothing is built on, other than one at its own spot;
+M for a thing whose template can't move, weighed on the map. Nothing unless it has strength, its template's combat value plus that of its garrison stock (each `[Inventory]` entry's count × that kind's combat value), above 0, and a reach r above 0: its garrison's `guard_range` if it has a garrison, else its defence's `control_range`. Then, with q = N ÷ F, N being the influence in its region of the computer player's enemies and F that of the side whose worth it is (mobile and static, allies not counted; [Regions and strength](#regions-and-strength)):
+- q is 0 when below `military_value_influence_ratio_min` (0.5); above `…_max` (2), or infinite (F is 0, N isn't), it's held at 2 for a thing that stands, and 0 for a building only being weighed for building; then f = q^`…_exponent` (2). So a new defence is worth nothing where the enemy is weak, or more than twice as strong;
+- + f × the economic worth, reckoned by the income of the side whose worth it is, of each of the computer player's own things, units and buildings, within r × `military_value_radius_mult` (0.6) of the spot (at that distance included), apart from the thing itself and its own regiment or settlement;
+- + f × `military_value_marker_value` (200) for each marker in its region (the whole region, not only within reach) that nothing stands on, other than one at its own spot;
 - + `military_value_enemy_traffic_value` (20) for each note of an enemy thing leaving its region ([learning-departures](#learning-departures)), without f;
-- + f × `military_value_bottleneck_value` (200) if the region is a bottleneck, one that must be crossed to go between two of its neighbours ([How the map is cut](#how-the-map-is-cut)).
+- + f × `military_value_bottleneck_value` (200) if the region is a bottleneck ([bottleneck-regions](#bottleneck-regions));
+- all × `military_value_scaling_mult` (1).
 '''
 
 [[topic]]
@@ -781,7 +832,7 @@ text = '''A point passes when it's on the map; in its side's supply if the goal 
 [[topic.rule]]
 id = "required-object-ids"
 tags = ["code", "data"]
-text = '''A building that must stand on a given object (`required_object_ids`) takes instead the first free one of that kind in the region that its side may use; AA's data hardly uses this.'''
+text = '''A building that must stand on a given object (`required_object_ids`) takes instead the first free one of that kind in the region that its side may use; AA's data never uses this.'''
 
 [[topic.rule]]
 id = "builders-sent"
@@ -819,7 +870,7 @@ text = '''Economy in trouble: for any stockpiled resource (money in AA), the sid
 [[topic.rule]]
 id = "economic-term"
 tags = ["code"]
-text = '''Economic term: −(the thing's economic worth ([Worth](#worth), without its `[ActorPriority]`)) × `economic_value_mult` (0.85). A thing worth more than nothing gives a negative term, which always counts; a positive one (a thing that costs more than it brings) counts only while the economy is in trouble, else it's 0.'''
+text = '''Economic term: −(the thing's worth ([worth-uses](#worth-uses)), without its `[ActorPriority]`) × `economic_value_mult` (0.85). A thing worth more than nothing gives a negative term, which always counts; a positive one (a thing that costs more than it brings) counts only while the economy is in trouble, else it's 0.'''
 
 [[topic.rule]]
 id = "sale-term"
@@ -1103,7 +1154,7 @@ text = '''
 Each candidate is scored; a region off the main island scores 0, and so does every region while the goal has no explorer.
 
 1. **Fog.** The bonus + a fog score. Looking out from the region through its neighbours, up to `fog_search_depth` steps, d is the number of steps to the nearest region of the main island its side hasn't explored (the region itself being 0 steps), and n = depth + 1; d = n when there's none in reach. The fog score is `black_fog_priority` − (`black_fog_priority` − `grey_fog_priority`) × d ÷ n. A negative depth looks at nothing, not even the region itself: n = d = 1, so every candidate gets `grey_fog_priority`. (AA's styles set −1 with black and grey equal, so it's a flat 200 for deep goals, 100 or 250 for air recon.)
-2. **Distance.** × a factor for each distance whose `consider_distance_to_…` flag is set: from its side's centre ([Worth](#worth-factors)), from the region it explored last (once there is one), and from the explorer, each measured to the region's centre. With x = min(distance, `_max`) ÷ `_max`, or 1 − that when `_prefer_close`, the factor is `_floor` + (`_ceil` − `_floor`) × x^`_exp`. A region farther than `_cap` scores 0 outright; a cap of 0 or less is no cap. Stock values: from the centre max 400, floor 0.7 and no cap; from the last region and the explorer max 100 and cap 100, floor 0.7 and 0.5; ceil 1 and exp 1 for all.
+2. **Distance.** × a factor for each distance whose `consider_distance_to_…` flag is set: from its side's centre ([side-centre](#side-centre)), from the region it explored last (once there is one), and from the explorer, each measured to the region's centre. With x = min(distance, `_max`) ÷ `_max`, or 1 − that when `_prefer_close`, the factor is `_floor` + (`_ceil` − `_floor`) × x^`_exp`. A region farther than `_cap` scores 0 outright; a cap of 0 or less is no cap. Stock values: from the centre max 400, floor 0.7 and no cap; from the last region and the explorer max 100 and cap 100, floor 0.7 and 0.5; ceil 1 and exp 1 for all.
 3. **Time since scouted**, when `use_time_since_last_scouted` ([below](#explore-time-since-scouted)).
 4. **Fuzz.** + a random amount from 0 up to `fuzzy_factor` (200), not scaled by the above.
 
@@ -1602,3 +1653,13 @@ asked = 2026-11-23
 q = '''Kohan II's goals one by one.'''
 by = "analysis"
 asked = 2026-11-23
+
+[[open]]
+q = '''A defence weighed where neither side has any strength in its region makes q in [static-military-worth](#static-military-worth) 0 ÷ 0, so its covering, marker and bottleneck terms aren't numbers (traffic alone still is). What the building and repair goals then make of such a worth hasn't been traced.'''
+by = "analysis"
+asked = 2026-12-12
+
+[[open]]
+q = '''Which of its things make its centre when it has no building held long enough ([side-centre](#side-centre)): the fallback averages its things other than some it leaves out, and the test that leaves them out hasn't been identified.'''
+by = "analysis"
+asked = 2026-12-12
