@@ -504,6 +504,16 @@ tags = ["code", "data"]
 text = '''A water transport ordered from a recruiter that isn't on water comes in from the map's edge like a plane, at ground level. No shipped recruiter on land offers one that isn't hidden.'''
 
 [[topic.rule]]
+id = "selecting-a-boat"
+tags = ["code"]
+text = '''
+Every boat, a building's, a battleship's or a trigger's, can be picked on the map like anything else the player can see: clicking it, or taking it in a box ([selection](selection.toml#what-a-click-picks)). So a battleship's boat, which holds no HQ place, is selected by clicking it.
+- Every boat is made so that it ranks in the lowest kind, with things that move outside a regiment ([selection](selection.toml#kinds)): clicked alone it's selected, several boats can be selected together, and a box that also takes in a regiment takes the regiment and not the boat. The keys that step through the player's things skip it.
+- Selected, it has a boat's commands and takes the orders below ([commands](commands.toml#water-transport-commands)).
+- A Move given to it with a dragged facing is carried out without the facing, as for any lone unit ([commands](commands.toml#order-facing)), so it still unloads facing the way it arrived ([boat-unload-facing](#boat-unload-facing)).
+'''
+
+[[topic.rule]]
 id = "ordering-a-boat"
 tags = ["code"]
 text = '''
@@ -596,7 +606,7 @@ quirk = '''A ship's empty boat goes home to its ship and is removed there; a tri
 [[topic.rule]]
 id = "trigger-boat-counts"
 tags = ["code"]
-text = '''Until it has unloaded the boat carries the cargo's upkeep for its side ([economy](economy.toml)); it's a loose unit, so it doesn't by itself keep the side alive ([outcome](outcome.toml#what-keeps-side-alive)). Whether it can be selected and ordered is open, as for any transport (below).'''
+text = '''Until it has unloaded the boat carries the cargo's upkeep for its side ([economy](economy.toml)); it's a loose unit, so it doesn't by itself keep the side alive ([outcome](outcome.toml#what-keeps-side-alive)). It can be selected and ordered as any boat can ([selecting-a-boat](#selecting-a-boat)).'''
 
 [[topic.rule]]
 id = "trigger-boat-maps"
@@ -628,7 +638,7 @@ by = "implementer"
 asked = 2026-11-13
 
 [[open]]
-q = '''Can the transport be selected by clicking it on the map and given orders? Known: it's an ordinary unit of its side, the HQ panel's slot selects it, and it's skipped by the selection-cycling keys. Not traced: map clicks. What orders a selected boat has, and what they do: [ordering-a-boat](#ordering-a-boat). Who can hit it is in [combat](combat.toml#things-in-the-air).'''
+q = '''Can a delivery's plane be picked on the map while it flies? It ranks as a boat does ([selecting-a-boat](#selecting-a-boat)), but whether a thing at its height is ever under the pointer wasn't checked.'''
 by = "implementer"
 asked = 2026-11-13
 
@@ -656,13 +666,3 @@ asked = 2026-11-13
 q = '''Does the computer player order a battleship's amphibious Corps truck without a place, which would take the plain recruit path in [recruiting](recruiting.toml#a-single-unit)?'''
 by = "analysis"
 asked = 2026-11-13
-
-[[open]]
-q = '''How does the player select the boat of a battleship's delivery? A boat is selected from the HQ place it holds ([commands](commands.toml#water-transport-commands)), and a battleship's boat holds none, so whether it can be selected and ordered at all (by clicking it on the map, say) is untraced.'''
-by = "analysis"
-asked = 2026-12-12
-
-[[open]]
-q = '''Does a Move with a dragged facing, given to a boat by the player, turn it on arrival before it unloads? A boat's own orders carry none, and the unloading points are measured from its facing.'''
-by = "analysis"
-asked = 2026-12-12

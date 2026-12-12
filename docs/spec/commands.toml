@@ -219,7 +219,7 @@ It has no Deploy to Location button either, though its list names the paratroope
 [[topic.rule]]
 id = "water-transport-commands"
 tags = ["code", "data"]
-text = '''A water transport, when it's selected (from its HQ place in the panel, [deliveries](deliveries.toml)), offers Move, Stop and Disband: it has no `[ConstructionComponent]`, so unlike the battleship and carrier it can be disbanded. It has no `[PerformerComponent]`, no list to recruit from, and no `[DenizenGroup]` under its `[DenizenComponent]` (which is where air and militia commands come from), so nothing else. What those orders do to a delivery: [deliveries](deliveries.toml#ordering-a-boat).'''
+text = '''A water transport, when it's selected (from its HQ place in the panel, or on the map: [deliveries](deliveries.toml#selecting-a-boat)), offers Move, Stop and Disband: it has no `[ConstructionComponent]`, so unlike the battleship and carrier it can be disbanded. It has no `[PerformerComponent]`, no list to recruit from, and no `[DenizenGroup]` under its `[DenizenComponent]` (which is where air and militia commands come from), so nothing else. What those orders do to a delivery: [deliveries](deliveries.toml#ordering-a-boat).'''
 
 [[topic.rule]]
 id = "ships-in-a-selection"
