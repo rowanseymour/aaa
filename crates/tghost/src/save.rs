@@ -13,7 +13,7 @@ use std::time::SystemTime;
 use tgck::map::{
     Ability, Actor, Aircraft, AircraftMind, Block, Body, COMPONENTS, Component, Damage, DamageTail,
     Detail, DropRun, ElementMind, ElementState, Experience, Faction, Fighting, Flight, FlightPath,
-    FlightPiece, FlightStates, Fly, Head, IdManager, MapFile, Mind, MindBase,
+    FlightPiece, FlightStates, Fly, Head, IdManager, Layout, MapFile, Mind, MindBase,
     Organization as Record, OrganizationMind, Placement, Position, Projectile, Property, State,
     Thing, Trailer, TrailerLists, Transport, Updatable, Updatables, Update,
 };
@@ -47,6 +47,11 @@ const TRANSPORT_VERSION: u32 = 6;
 ///
 /// [saved-games#save-plane]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
 const PLANE_OUT: u32 = 4;
+/// The same flag on a boat on its trip, as every transport has
+/// ([saved-games#save-boat]).
+///
+/// [saved-games#save-boat]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+const TRANSPORT: u32 = PLANE_OUT;
 /// A projectile's reason for an attack and a bombardment
 /// ([combat#kinds-of-use]).
 ///
@@ -447,6 +452,9 @@ impl Saving<'_> {
                 put_midway(mind, &midway, world.saved_position(u), world.time);
             }
             put_speed(&mut thing, &midway);
+            if let Some(b) = world.boat_of(u) {
+                self.boat_trip(&mut thing, &world.saved_trip(b));
+            }
             return Some(thing);
         }
         let record = own(record, &o.template);
@@ -849,6 +857,81 @@ impl Saving<'_> {
                 COMPONENTS.iter().position(|&c| c == "Mover").unwrap_or(3) as i32;
         }
         Some(thing)
+    }
+
+    /// Writes into `thing`, a boat's unit, the trip it goes on with after
+    /// loading ([saved-games#save-boat]): its transport, and its mind
+    /// unloading where it's putting out what it brings.
+    ///
+    /// [saved-games#save-boat]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    fn boat_trip(&self, thing: &mut Thing, trip: &tgsim::SavedTrip) {
+        thing.head.flags |= TRANSPORT;
+        let Some(actor) = thing.actor_mut() else {
+            return;
+        };
+        let arrangement = self.raising.arrangement(trip.cargo.as_str());
+        // Empty slots are passed over, so the next is one past the slot
+        // of the last put out.
+        let next_slot = match (&arrangement, trip.started) {
+            (Some(a), true) => (a.slots.iter().enumerate())
+                .filter(|(_, slot)| !slot.is_empty())
+                .nth(trip.delivered.wrapping_sub(1))
+                .map_or(0, |(i, _)| i + 1),
+            _ => 0,
+        };
+        let layout = arrangement.map(|a| Layout {
+            id: a.layout.to_string(),
+            layout: a.layout.to_string(),
+            slots: a.slots,
+        });
+        let stored = actor.transport().cloned();
+        let mut transport = stored.unwrap_or_else(|| Transport {
+            version: TRANSPORT_VERSION,
+            template: String::new(),
+            layout: None,
+            destination: trip.landing,
+            started: false,
+            assigned: true,
+            to_deliver: 0,
+            delivered: 0,
+            old: None,
+            last_delivered: Some(0),
+            next_slot: 0,
+            cargo_cost: Vec::new(),
+            cargo_upkeep: Vec::new(),
+            summon: Some(None),
+            delivered_name: Some(String::new()),
+            hq: Some(0),
+        });
+        transport.template = trip.cargo.to_string();
+        transport.layout = layout;
+        transport.destination = trip.landing;
+        (transport.started, transport.assigned) = (trip.started, true);
+        transport.to_deliver = trip.members as u32;
+        transport.delivered = trip.delivered as u32;
+        transport.next_slot = next_slot as u32;
+        // Its cargo's cost and upkeep go once it starts putting it out.
+        if trip.started {
+            transport.cargo_cost.clear();
+            transport.cargo_upkeep.clear();
+        }
+        if transport.version >= 4 {
+            transport.last_delivered = Some(trip.regiment.unwrap_or(0));
+        }
+        if transport.version >= 3 {
+            transport.summon = Some(Some(trip.from));
+        }
+        if transport.version >= 5 {
+            transport.delivered_name = Some(trip.name.clone());
+        }
+        if transport.version >= 6 {
+            transport.hq = Some(0);
+        }
+        if let (Some(next), Some(mind)) = (trip.unloading, actor.mind_mut()) {
+            tgmap::put_unloading(mind, next);
+        }
+        remove_components(actor, &["Transport"]);
+        add_component(actor, Component::Transport(Box::new(transport)));
     }
 
     /// The building at `b`, written over `record` where it has one; none
@@ -1494,7 +1577,9 @@ fn fly_planes(updatables: &mut Updatables, things: &mut [Thing]) {
         .collect();
     let count = &mut updatables.count;
     for thing in things {
-        if thing.head.flags & PLANE_OUT == 0 {
+        // A boat has the flag too, but no flight.
+        let flies = thing.actor().is_some_and(|a| a.aircraft().is_some());
+        if thing.head.flags & PLANE_OUT == 0 || !flies {
             continue;
         }
         let Some(mover) = thing.actor_mut().and_then(Actor::mover_mut) else {

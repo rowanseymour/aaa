@@ -376,6 +376,53 @@ fn activities(rest: &mut OrganizationMindRest) -> impl Iterator<Item = &mut u32>
     .chain(rest.pack_activity.as_mut())
 }
 
+/// The state a unit's mind is in while it puts out what it carries.
+const UNLOADING: &str = "uai_unload";
+
+/// When a boat whose mind is `mind` puts its next passenger out, if it's
+/// unloading ([saved-games#load-boat-carries-on]).
+///
+/// [saved-games#load-boat-carries-on]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+pub fn unloading(mind: &Mind) -> Option<f32> {
+    let Mind::Element(ElementMind {
+        base: Some(base),
+        rest: Some(rest),
+        ..
+    }) = mind
+    else {
+        return None;
+    };
+    let top = base.states.as_deref()?.first()?;
+    top.eq_ignore_ascii_case(UNLOADING)
+        .then_some(rest.unload_next)
+        .flatten()
+}
+
+/// Sets a unit's `mind` unloading, its next passenger out at game time
+/// `next`, in place of whatever else it was doing ([saved-games#save-boat]);
+/// false, with nothing changed, for a mind too old to unload.
+///
+/// [saved-games#save-boat]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+pub fn put_unloading(mind: &mut Mind, next: f32) -> bool {
+    let Mind::Element(ElementMind {
+        base: Some(base),
+        rest: Some(rest),
+        ..
+    }) = mind
+    else {
+        return false;
+    };
+    if rest.unload_next.is_none() || rest.unload_activity.is_none() {
+        return false;
+    }
+    for activity in unit_activities(rest) {
+        *activity = 0;
+    }
+    (rest.unload_activity, rest.unload_next) = (Some(ACTIVE), Some(next));
+    base.states = Some(vec![UNLOADING.into()]);
+    true
+}
+
 /// Whether `unit`'s mind is new enough to keep `carried` as its state.
 fn unit_state_fits(unit: &ElementMind, carried: &Carried) -> bool {
     let mut rest = match &unit.rest {
@@ -627,6 +674,39 @@ mod tests {
             base: Some(MindBase::default()),
             rest: Some(ElementMindRest::empty(14)),
         })
+    }
+
+    #[test]
+    fn a_boat_put_unloading_reads_back_as_unloading_and_carrying_out_nothing() {
+        let mut mind = unit_mind();
+        Orders {
+            current: Some(Carried::Move {
+                to: [1.0, 2.0],
+                facing: None,
+            }),
+            queued: Vec::new(),
+        }
+        .put(&mut mind);
+        assert_eq!(unloading(&mind), None);
+        assert!(put_unloading(&mut mind, 12.5));
+        assert_eq!(unloading(&mind), Some(12.5));
+        let Mind::Element(m) = &mind else {
+            unreachable!()
+        };
+        let rest = m.rest.as_ref().unwrap();
+        assert_eq!(
+            (rest.unload_activity, rest.move_activity),
+            (Some(ACTIVE), 0)
+        );
+        assert_eq!(Orders::of_mind(&mind).and_then(|o| o.current), None);
+        // One too old to unload is left as it is.
+        let mut old = Mind::Element(ElementMind {
+            version: 10,
+            base: Some(MindBase::default()),
+            rest: Some(ElementMindRest::empty(10)),
+        });
+        assert!(!put_unloading(&mut old, 12.5));
+        assert_eq!(unloading(&old), None);
     }
 
     #[test]
