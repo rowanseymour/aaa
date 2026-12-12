@@ -531,9 +531,11 @@ pub fn run(program: Program) -> ExitCode {
         let name = game
             .find_map(map)
             .ok_or_else(|| format!("no map named {map:?}; run without one to pick from a menu"))?;
-        Ok((game, Some(name), None, faces, None))
+        // Only for its title: a map whose brief won't read still plays.
+        let brief = tgmap::Brief::load(&game, &name).ok();
+        Ok((game, Some(name), None, faces, brief))
     });
-    let (game, map, random, faces, saved_brief) = match opened {
+    let (game, map, random, faces, brief) = match opened {
         Ok(o) => o,
         Err(e) => {
             eprintln!("{}: {e}", program.name);
@@ -732,11 +734,11 @@ pub fn run(program: Program) -> ExitCode {
     match setup {
         Some(setup) => {
             app.insert_resource(Pending {
-                title: match &saved_brief {
+                title: match &brief {
                     Some(brief) => brief.name.clone(),
                     None => tgdata::map_title(&setup.map).to_string(),
                 },
-                description: (saved_brief.map(|b| b.description)).unwrap_or_default(),
+                description: (brief.map(|b| b.description)).unwrap_or_default(),
                 pictures: None,
                 person: None,
                 from_menu: false,
