@@ -309,6 +309,17 @@ tags = ["code", "data"]
 text = '''When it reaches the ground the `falling` state ends. A unit with a character then plays its `SUMMON` animation (`summon1`, the `Landing.kf` of its character component) and is in the `summoning` state while it plays: from the moment it reaches the ground, for the `[Animation]`'s `length` in seconds (1 when the data leaves it out), not the `.kf` file's own length. No AA `SummonAnimation` sets `length`, so it's 1 second.'''
 
 [[topic.rule]]
+id = "first-move-after-landing"
+tags = ["code"]
+text = '''
+Nothing is timed from his touchdown. An order to move that reaches him while he falls fails at once, his order to his place on leaving the plane included, so he lands with no move under way. A falling man isn't [with his regiment](movement.toml#with-regiment), and he goes on counting as away until he's next judged, so the first thing to set him moving is whichever comes first:
+- his own look as a resting member away from his regiment ([stray-resting](movement.toml#stray-resting)), every 2 seconds, which sends him back to it; if by then he has been judged inside its zone, it does nothing;
+- once he's judged inside the zone (within about a second, if he landed in it), his regiment's next look, every 2 seconds, which sends him to his place ([going-back](movement.toml#going-back)).
+
+So a man sets off anywhere from at once to about 3 seconds after touching down. The regiment's leader is the exception: he always counts as with it, falling or not, so neither of these moves him. The regiment comes to him ([regiment-follows-leader](#regiment-follows-leader)), and he walks only if it sends its members to their places again ([formation-recheck](#formation-recheck)). When that comes within his 1-second landing animation, the animation is cut short (below).
+'''
+
+[[topic.rule]]
 id = "landing-cut-short"
 tags = ["code"]
 text = '''If he sets off before his landing animation ends, it's cut short as any animation is ([stances](stances.toml#move-ends-animation)), and the `summoning` state, which only that animation's end clears, stays on him for good. A man left `summoning` isn't set idling by a stop, and a stop doesn't drop a use he has under way ([combat](combat.toml#use-cut-short)).'''
@@ -341,7 +352,7 @@ text = '''The men don't stay in the line they came down in. A regiment keeps its
 [[topic.rule]]
 id = "falling-unit-cant-move"
 tags = ["code", "game"]
-text = '''He can't act on that while he falls: a falling unit doesn't move. Once down he runs to his place, and on arriving turns at once to the regiment's facing, like any member ending a move ([movement](movement.toml)). In `jpn-airborne-drop-3-landing.jpg` the first men down are already running, closer together than they landed. He doesn't wait for his landing animation to finish: if he sets off during it, it's cut short ([landing-cut-short](#landing-cut-short)); how soon after touchdown he's sent is an open question.'''
+text = '''He can't act on that while he falls: a falling unit doesn't move. Once down he runs to his place, and on arriving turns at once to the regiment's facing, like any member ending a move ([movement](movement.toml)). In `jpn-airborne-drop-3-landing.jpg` the first men down are already running, closer together than they landed. He doesn't wait for his landing animation to finish: when he first sets off is below ([first-move-after-landing](#first-move-after-landing)).'''
 
 [[topic.rule]]
 id = "falling-unit-cant-fight"
@@ -484,10 +495,18 @@ id = "ordering-a-boat"
 tags = ["code"]
 text = '''
 The player can give a boat Move, Stop and Disband ([commands](commands.toml#water-transport-commands)). What they do to its delivery:
-- Move, while it's still sailing to its landing point: it sails to the new place instead, and on arriving unloads there exactly as it would have at its landing point ([deployment-delay](#deployment-delay), [boat-regiment-appears](#boat-regiment-appears)); the regiment then still moves to T. If it can't put anything out there it goes home and the cost is refunded ([boat-returns](#boat-returns)). Arriving anywhere is what starts unloading, so a boat moved short of the shore unloads where it stops.
-- Move, after it has unloaded (on its way home): it is taken off the map where the move ends, not at its ship.
-- Stop: it stops where it is, cargo still aboard, and stays so: only arriving somewhere starts unloading, so nothing is delivered until it's moved again. Meanwhile it keeps its HQ place and its side keeps paying the cargo's upkeep ([saved-state](saved-state.toml#deliveries)).
-- Disband: the boat leaves the map at once and its cargo with it, never created. The HQ place is freed, and the cost isn't refunded: the refund comes only with a boat that gets home without unloading. No message is posted.
+- Move while it's still sailing to its landing point: it sails to the new place instead, and on arriving unloads there exactly as it would have at its landing point ([deployment-delay](#deployment-delay), [boat-regiment-appears](#boat-regiment-appears)); the regiment then still moves to T. If it can't put anything out there it goes home and the cost is refunded ([boat-returns](#boat-returns)). Arriving anywhere is what starts unloading, so a boat moved short of the shore unloads where it stops.
+- Stop while it's still sailing: it stops where it is, cargo still aboard, and stays so: only arriving somewhere starts unloading, so nothing is delivered until it's moved again. Meanwhile it keeps its HQ place and its side keeps paying the cargo's upkeep ([saved-state](saved-state.toml#deliveries)).
+- Disband: the boat leaves the map at once, and whatever is still aboard goes with it, never created. The HQ place is freed, and the cost isn't refunded: the refund comes only with a boat that gets home without unloading. No message is posted.
+'''
+
+[[topic.rule]]
+id = "ordering-a-boat-unloading"
+tags = ["code"]
+text = '''
+Move or Stop while it's unloading ends the unloading there and then: nothing more comes out. It counts as having unloaded once the first thing is out, which for a regiment is the moment the regiment appears ([boat-regiment-appears](#boat-regiment-appears)): from then on the cost and upkeep are the regiment's, so the regiment comes ashore without the men still aboard, who are never made, and nothing is refunded. A man already out keeps walking to his place. The regiment's order to move to T comes only when its leader is ashore ([ashore-move-to-target](#ashore-move-to-target)), so if he was still aboard the regiment stays where it landed. A truck boat has only the one thing to put out, so it's never caught part way.
+
+Move after it has unloaded, whether it's on its way home or was stopped part way: it is taken off the map where the move ends, not at its ship, with whatever is still aboard. Stopped instead, it stays where it is.
 '''
 
 [[topic]]
@@ -611,11 +630,6 @@ by = "analysis"
 asked = 2026-11-14
 
 [[open]]
-q = '''How soon after touching down is a man first sent to his place? An order to move fails at once while he falls, so it's a later one from his regiment; if it comes within his 1-second landing animation, that animation is cut short ([landing-cut-short](#landing-cut-short)).'''
-by = "implementer"
-asked = 2026-11-13
-
-[[open]]
 q = '''Does any sound confirm the order? A unit ordered about plays its `WhenCommanded` reply ([sounds](sounds.toml#unit-replies)); whether that covers this order to a building, and which HQs name one, wasn't checked.'''
 by = "implementer"
 asked = 2026-11-13
@@ -629,8 +643,3 @@ asked = 2026-11-13
 q = '''Does the computer player order a battleship's amphibious Corps truck without a place, which would take the plain recruit path in [recruiting](recruiting.toml#a-single-unit)?'''
 by = "analysis"
 asked = 2026-11-13
-
-[[open]]
-q = '''What does a Move or Stop do to a boat that is partway through unloading: do the rest still come out, and does it unload again where the move ends?'''
-by = "analysis"
-asked = 2026-12-12
