@@ -215,7 +215,7 @@ text = '''A carrier offers Move (0), Deploy to Location (1, its paratrooper regi
 [[topic.rule]]
 id = "water-transport-commands"
 tags = ["code", "data"]
-text = '''A water transport, when it's selected (from its HQ place in the panel, [deliveries](deliveries.toml)), offers Move, Stop and Disband: it has no `[ConstructionComponent]`, so unlike the battleship and carrier it can be disbanded. It has no `[PerformerComponent]`, no list to recruit from, and no `[DenizenGroup]` under its `[DenizenComponent]` (which is where air and militia commands come from), so nothing else.'''
+text = '''A water transport, when it's selected (from its HQ place in the panel, [deliveries](deliveries.toml)), offers Move, Stop and Disband: it has no `[ConstructionComponent]`, so unlike the battleship and carrier it can be disbanded. It has no `[PerformerComponent]`, no list to recruit from, and no `[DenizenGroup]` under its `[DenizenComponent]` (which is where air and militia commands come from), so nothing else. What those orders do to a delivery: [deliveries](deliveries.toml#ordering-a-boat).'''
 
 [[topic.rule]]
 id = "ships-in-a-selection"
@@ -384,6 +384,16 @@ This holds for every building's Deploy menu. Limits aren't part of the check: a 
 id = "deploy-to-location-entry-press"
 tags = ["code"]
 text = '''Pressing an entry of a Deploy to Location menu is checked the same way, and a refused press likewise leaves the menu open. One that passes closes the menu and starts aiming the delivery: [deliveries](deliveries.toml#aiming).'''
+
+[[topic.rule]]
+id = "deploy-to-location-several-selected"
+tags = ["code", "data"]
+text = '''
+With several things selected, a Deploy or Deploy to Location menu shows the list of the thing added to the selection last (with Shift-clicks, the last one clicked), and its entries are offered, greyed or hidden as they are for that thing. The order an entry gives goes to every selected thing that has the command, not just that one:
+- each recruits the entry for itself, as if it alone had been given it: it pays from the stockpile, queues it and sends its own transport. So two battleships given the amphibious regiment recruit two regiments and pay twice; once the stockpile can't pay, the rest recruit nothing, with no message;
+- a selected thing for which the entry isn't offered (its requirements aren't met, such as the Marine regiment for a battleship other than `usa_battleship_marine`) recruits nothing. Whether the entry is in its own list isn't checked: any recruiter whose requirements the entry meets takes it;
+- the place is spread as a move's is ([movement](movement.toml#spread-from-selection-centre)): each recruiter aims at the clicked place plus its own offset from the selection's centre, cut to 18, since `recruit_location` keeps `apply_group_offset`. Only the clicked place is tested while aiming ([deliveries](deliveries.toml#aiming)); each boat then finds its landing point from its own place, and that is where a bad place is refused ([deliveries](deliveries.toml#boat-landing-point-check)).
+'''
 
 [[topic]]
 title = "Build menu"
@@ -714,13 +724,3 @@ asked = 2026-11-10
 q = '''Does a defeated ally still make the Team Commands button show, or does a defeated side leave the match's list of sides?'''
 by = "analysis"
 asked = 2026-11-22
-
-[[open]]
-q = '''With two battleships (or carriers) selected, Deploy to Location shows; whose list does its menu hold, and which ship recruits from it?'''
-by = "analysis"
-asked = 2026-12-12
-
-[[open]]
-q = '''What do Move, Stop and Disband do to a water transport that still carries its cargo: is the cargo lost with a disbanded boat, and does a moved boat still unload?'''
-by = "analysis"
-asked = 2026-12-12
