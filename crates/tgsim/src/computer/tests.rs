@@ -645,6 +645,68 @@ fn a_goal_takes_a_unit_from_one_ranked_above_that_gains_less_from_it() {
 }
 
 #[test]
+fn a_goals_preferences_count_as_their_entries_say() {
+    use tgdata::sai::ActorPreference;
+    let w = testing::skirmish();
+    let mut ego = mood();
+    let soldier = || Some(Id::from("soldier"));
+    ego.goal_engine.goal_priority.push(GoalPriority {
+        goal_ids: Some(Id::from("ATTACK_REGION")),
+        actor_preference: vec![
+            // Once per matching company.
+            ActorPreference {
+                actor_ids: soldier(),
+                value: 7.0,
+                ..Default::default()
+            },
+            // Once for each matching member.
+            ActorPreference {
+                actor_ids: soldier(),
+                value: 10.0,
+                count_value_once_per_company: false,
+                ..Default::default()
+            },
+            // Once for the whole goal.
+            ActorPreference {
+                actor_ids: soldier(),
+                multiplier: 2.0,
+                ..Default::default()
+            },
+            // Once for each matching company.
+            ActorPreference {
+                actor_ids: soldier(),
+                multiplier: 3.0,
+                count_multiplier_once_per_goal: false,
+                ..Default::default()
+            },
+            // Once for each matching company and member.
+            ActorPreference {
+                actor_ids: soldier(),
+                multiplier: 5.0,
+                count_multiplier_once_per_goal: false,
+                count_multiplier_once_per_company: false,
+                ..Default::default()
+            },
+            // Matching nothing.
+            ActorPreference {
+                actor_ids: Some(Id::from("tank")),
+                value: 1000.0,
+                multiplier: 0.0,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    });
+    let each = |r| super::liking::preference(&ego, &w, "ATTACK_REGION", r);
+    let (one, two) = (each(0), each(1));
+    assert_eq!((one.value, one.multiplier, one.once), (17.0, 15.0, 0b111));
+    // Both companies on the goal still multiply its once-per-goal entry
+    // by 2 only once.
+    let once = super::liking::goal_multiplier(&ego, "ATTACK_REGION", one.once | two.once);
+    assert_eq!(once, 2.0);
+}
+
+#[test]
 fn a_unit_stays_on_its_attack_when_one_nearby_is_ranked_higher() {
     use super::planner::Key;
     let mut w = testing::skirmish();

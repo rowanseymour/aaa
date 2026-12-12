@@ -292,6 +292,10 @@ pub struct ActorPreference {
     pub count_value_once_per_company: bool,
     #[default(1.0)]
     pub multiplier: f32,
+    #[default(true)]
+    pub count_multiplier_once_per_goal: bool,
+    #[default(true)]
+    pub count_multiplier_once_per_company: bool,
 }
 
 #[derive(SmartDefault, Debug, Clone, Deserialize)]
@@ -384,6 +388,8 @@ pub struct ActorValue {
     pub scaling_mult: f32,
     #[default(5.0)]
     pub military_cv_mult: f32,
+    #[default(1.0)]
+    pub military_value_scaling_mult: f32,
 }
 
 /// How much strength an attack or defence wants.
