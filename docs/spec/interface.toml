@@ -21,6 +21,11 @@ tags = ["game", "data"]
 text = '''So a `b` or `r` value only looks screen-relative when the parent reaches the screen's bottom or right edge, as the control panel does: AA's `ObjectDisplay` at `T = 192b` sits 192 above the control panel's bottom, which is the screen's, at 576; its `GameMiniMap` (`T = 42`) and `ActionButtons` (`T = 108`) count down from the control panel's top at 511.'''
 
 [[topic.rule]]
+id = "draw-order"
+tags = ["code"]
+text = '''Within a parent, widgets are drawn in the order they were added to it, each over those before. A menu screen adds its layout file's top-level widgets itself, choosing which and in what order, so the file's order alone doesn't decide what's on top; a widget can also be put behind all its siblings instead of over them. Each screen's spec says its order where it matters, as for the [debriefing](campaigns.toml#debriefing-draw-order).'''
+
+[[topic.rule]]
 id = "layout-stretch"
 tags = ["code"]
 text = '''The layout is stretched to the window: x scales by the window's width over 1024 and y by its height over 768, independently. Nothing is re-laid out for another size or shape.'''

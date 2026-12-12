@@ -363,7 +363,7 @@ text = '''The events above arrive as message-log lines with their sounds, as any
 [[topic.rule]]
 id = "debriefing-result"
 tags = ["code"]
-text = '''The debriefing treats the player as having won only if their side's outcome is won; lost, or still playing when the host ended the match, is a defeat there. It shows one of two sets of widgets and plays `victory_music` or `defeat_music` accordingly (see [music](music.toml)), shows the mission's success or failure text on a campaign map, and lists the side's objectives (see [objectives](objectives.toml)).'''
+text = '''The debriefing treats the player as having won only if their side's outcome is won; lost, or still playing when the host ended the match, is a defeat there. It shows one of two sets of widgets and plays `victory_music` or `defeat_music` accordingly (see [music](music.toml)), shows the mission's success or failure text, and lists the side's objectives (see [objectives](objectives.toml)). Only campaign missions have a debriefing ([campaigns](campaigns.toml#debriefing-campaigns-only)).'''
 
 [[topic]]
 title = "Saved games"

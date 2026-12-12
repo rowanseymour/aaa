@@ -213,7 +213,7 @@ text = '''Objectives taken away aren't listed, nor are "Defeat all enemies" and 
 [[topic.rule]]
 id = "debrief-status-box"
 tags = ["code", "data"]
-text = '''Each is its text after a status box: `Selected.png` (ticked) if completed, `Failed.png` (red cross) otherwise, so one still active at the end shows as failed. Text is in the panel's own colour, not the window's state colours.'''
+text = '''Each is its text after a status box: the panel's `icon_completed` (`Selected.png`, ticked) if completed, its `icon_failed` (`Failed.png`, red cross) otherwise, so one still active at the end shows as failed. Text is in the panel's own colour, not the window's state colours. The panels' `icon_required` and `icon_optional` are loaded but never drawn here.'''
 
 [[open]]
 q = '''Loading a saved game gives each side its saved objectives again the same way a trigger does, which would post a "gained" line and sound for each; does the player see and hear these after loading?'''
