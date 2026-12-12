@@ -702,7 +702,8 @@ fn a_goals_preferences_count_as_their_entries_say() {
     assert_eq!((one.value, one.multiplier, one.once), (17.0, 15.0, 0b111));
     // Both companies on the goal still multiply its once-per-goal entry
     // by 2 only once.
-    let once = super::liking::goal_multiplier(&ego, "ATTACK_REGION", one.once | two.once);
+    let weights = ego.goal_engine.weights("ATTACK_REGION");
+    let once = super::liking::goal_multiplier(weights, one.once | two.once);
     assert_eq!(once, 2.0);
 }
 

@@ -189,12 +189,13 @@ impl<'a> Board<'a> {
     /// from what `base` makes of how it fits.
     fn best_single(&self, g: usize, set: &[Member], base: impl Fn(&Fit) -> f32) -> f32 {
         let ego = self.planner.ego();
+        let weights = ego.goal_engine.weights(self.goals[g].kind);
         (set.iter())
             .map(|&r| {
                 let fit = self.fit(g, r);
                 let travel = liking::travel_factor(ego, fit.seconds);
                 let p = fit.preference;
-                let multiplier = p.multiplier * liking::goal_multiplier(ego, self.goals[g].kind, p.once);
+                let multiplier = p.multiplier * liking::goal_multiplier(weights, p.once);
                 (base(&fit) + p.value) * multiplier * travel
             })
             .fold(0.0, f32::max)
@@ -238,7 +239,7 @@ impl<'a> Board<'a> {
                     once |= fit.preference.once;
                     seconds += fit.seconds;
                 }
-                multiplier *= liking::goal_multiplier(ego, goal.kind, once);
+                multiplier *= liking::goal_multiplier(ego.goal_engine.weights(goal.kind), once);
                 let travel = liking::travel_factor(ego, seconds / set.len() as f32);
                 let linked = self.linked_strength(g, set);
                 (goal.priority * strength.factor(on + linked) + value) * multiplier * travel

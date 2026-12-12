@@ -2,7 +2,7 @@
 //! `[ActorPriority]` for them and goals' preferences for units.
 
 use tgdata::Id;
-use tgdata::sai::{ActorPriority, Ego};
+use tgdata::sai::{ActorPriority, Ego, GoalPriority};
 
 use super::picture::Picture;
 use crate::{Piece, World};
@@ -205,7 +205,10 @@ pub(super) fn preference(ego: &Ego, world: &World, kind: &str, r: usize) -> Pref
             true => p.value,
             false => p.value * each as f32,
         };
-        match (p.count_multiplier_once_per_goal, p.count_multiplier_once_per_company) {
+        match (
+            p.count_multiplier_once_per_goal,
+            p.count_multiplier_once_per_company,
+        ) {
             // Past the mask's width an entry counts once per company
             // instead, which no data comes near.
             (true, _) if i < 64 => out.once |= 1 << i,
@@ -216,10 +219,10 @@ pub(super) fn preference(ego: &Ego, world: &World, kind: &str, r: usize) -> Pref
     out
 }
 
-/// What goal kind `kind`'s preferences multiply by once for the whole
-/// goal, its companies having matched the entries in `once`.
-pub(super) fn goal_multiplier(ego: &Ego, kind: &str, once: u64) -> f32 {
-    let Some(weights) = ego.goal_engine.weights(kind) else {
+/// What a goal kind's `weights` multiply by once for the whole goal, its
+/// companies having matched the entries in `once`.
+pub(super) fn goal_multiplier(weights: Option<&GoalPriority>, once: u64) -> f32 {
+    let Some(weights) = weights else {
         return 1.0;
     };
     (weights.actor_preference.iter().enumerate())
