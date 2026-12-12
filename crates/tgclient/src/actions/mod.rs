@@ -512,10 +512,11 @@ pub fn fill_slots(
     // is selected.
     let now = match crate::selection::commanded(&sim.0, local.0, &selection) {
         true => contents(
-            *page, &sim.0, &looks, selected, building, local.0, behavior, &people,
+            *page, &sim.0, &looks, &selection, local.0, behavior, &people,
         ),
         false if allied(&sim.0, local.0) => {
-            contents(*page, &sim.0, &looks, &[], None, local.0, None, &people)
+            let nothing = crate::Selection::Nothing;
+            contents(*page, &sim.0, &looks, &nothing, local.0, None, &people)
         }
         false => Shown::default(),
     };
