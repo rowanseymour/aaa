@@ -1109,6 +1109,7 @@ pub(crate) mod testing {
             organization: Some(Box::new(organization)),
             awake: false,
             stockpile: 0.0,
+            states: Vec::new(),
         }]);
         w
     }

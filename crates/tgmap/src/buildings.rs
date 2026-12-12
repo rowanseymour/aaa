@@ -39,6 +39,8 @@ pub struct Building {
     pub awake: bool,
     /// For a relay, the stockpile the map stores, as a share of its most.
     pub stockpile: f32,
+    /// The states the map stores it in.
+    pub states: Vec<Id>,
     /// The organization it stands in, as a Division HQ's building does,
     /// without its members: packing puts the truck in the building's
     /// place there.
@@ -77,6 +79,7 @@ pub(crate) fn buildings(
                 health: health(t),
                 awake: awake(t),
                 stockpile: actor.supply_stockpile().unwrap_or(0.0),
+                states: actor.state_ids().map(Id::from).collect(),
                 zone: zones.get(&template).copied(),
                 members: actor
                     .city()

@@ -75,12 +75,8 @@ pub(super) fn follow(
     screens: Query<&OnScreen>,
 ) {
     let now = time.elapsed_secs_f64();
-    // A building's hidden once it's gone, though its view stays.
-    let there = |anchor: Entity| {
-        (anchors.get(anchor).ok())
-            .filter(|(_, v, building)| !(building.is_some() && **v == Visibility::Hidden))
-    };
-    // Fog hides a building that's still there, so that's asked of the sim.
+    // A building's view stays once it's gone, and fog hides one that's
+    // still there, so that's asked of the sim.
     let stays = |anchor: Entity| {
         (anchors.get(anchor).ok())
             .filter(|(_, _, b)| b.is_none_or(|v| !sim.0.buildings[v.building].gone()))
@@ -135,10 +131,12 @@ pub(super) fn follow(
             visibility.set_if_neq(with(shown));
         }
         if let Some(f) = follow {
-            let Some((root, _, building)) = there(f.anchor) else {
+            let Some((root, shown, building)) = stays(f.anchor) else {
                 commands.entity(e).despawn();
                 continue;
             };
+            // Hidden with what it's on, as in the fog.
+            visibility.set_if_neq(with(shown));
             // What's on a site stays on the ground as its model's sunk.
             let standing = building.filter(|v| sim.0.buildings[v.building].constructing);
             let root = match standing {

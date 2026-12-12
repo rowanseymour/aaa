@@ -665,6 +665,7 @@ impl World {
                 properties: Vec::new(),
                 created: self.time,
                 constructing: false,
+                stored: b.states.clone(),
                 airbase: crate::Airbase {
                     hangar,
                     ..Default::default()

@@ -1457,7 +1457,59 @@ fn skip_defender(cur: &mut Cursor) -> Result<()> {
     Ok(())
 }
 
+/// Actor state ids by their bit in [`Actor::states`], the `actor_state`
+/// enum of [`rmp.ksy`].
+///
+/// [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
+pub const STATES: [&str; 37] = [
+    "mind_attacking",
+    "mind_bombard",
+    "mind_building",
+    "mind_chasing",
+    "mind_engaged",
+    "mind_exhausted",
+    "mind_guarding",
+    "mind_joining",
+    "mind_moving",
+    "mind_reattaching",
+    "mind_regrouping",
+    "mind_repairing",
+    "mind_resting",
+    "mind_retreating",
+    "mind_routing",
+    "mind_reforming",
+    "mind_exploring",
+    "mind_rampaging",
+    "mind_razing",
+    "out_of_supply",
+    "under_siege",
+    "construction",
+    "organization_entrenched",
+    "dead",
+    "falling",
+    "structure_packing",
+    "structure_unpacking",
+    "structure_normal",
+    "structure_researching",
+    "structure_upgrading",
+    "structure_razing",
+    "structure_recruiting",
+    "active_construction",
+    "summoning",
+    "unpacked",
+    "mind_packing",
+    "mind_unpacking",
+];
+
 impl Actor {
+    /// The ids of the states it's in, as [`STATES`] names them.
+    pub fn state_ids(&self) -> impl Iterator<Item = &'static str> + use<> {
+        let states = self.states;
+        (STATES.iter().enumerate())
+            .filter(move |&(bit, _)| states & (1 << bit) != 0)
+            .map(|(_, &id)| id)
+    }
+
     /// Its trailer, where its state could be decoded.
     pub fn trailer(&self) -> Option<&Trailer> {
         match &self.state {

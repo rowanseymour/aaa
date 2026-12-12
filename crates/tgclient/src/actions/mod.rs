@@ -585,6 +585,7 @@ mod tests {
             organization: None,
             awake: false,
             stockpile: 0.0,
+            states: Vec::new(),
         }]);
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)

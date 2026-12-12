@@ -28,8 +28,7 @@ The events and when they happen:
   - `ABSOLUTE_ABOVE`: health was at or below `health` and is now above it.
   - `RELATIVE_DECREASE` / `RELATIVE_INCREASE`: one change lowers or raises health by more than `health`. These also play whenever any other `WhenHealth` command of the same thing plays. Stock data doesn't use them.
   - A command without `health_trigger_type` never plays.
-- Every crossing counts, so a `WhenHealth` effect plays again each time health is repaired back above its threshold and then damaged below it. Nothing stops the earlier one: `rising_flame` is permanent and there's no stop command, so a packable building repaired and burnt again gets a second flame on each of its points (80, 60 and 20% health), and a tank repaired above 40% and hit again gets a second `smoke_tank`. Health changes while a thing is under construction trigger nothing.
-- Health a map stores is simply set as the match loads; it isn't a change, so a thing placed already damaged shows none of its `WhenHealth` effects. Each one first plays when health next crosses its threshold: a depot stored at 50% shows no flames, gets the 40% explosion if it's damaged further, and gets its 80 and 60% flames only after being repaired above those points and damaged below them again.
+- Every crossing counts, so a `WhenHealth` effect plays again each time health is repaired back above its threshold and then damaged below it. Nothing stops the earlier one, and repair doesn't put any out: `rising_flame`, `smoke_oil` and the like are permanent, and no stock command stops them (none uses `ABSOLUTE_ABOVE`). So a building burning from its stored damage ([stored-damage-effects](#stored-damage-effects)) keeps burning once repaired to full, and a packable building repaired and burnt again gets a second flame on each of its points (80, 60 and 20% health), and a tank repaired above 40% and hit again gets a second `smoke_tank`. Health changes while a thing is under construction trigger nothing.
 - `WhenHealth` commands are inherited like the others, and a thing's own add to its templates' (see [data](data.toml)). In stock data they come almost all from templates:
   - Vehicles (tanks, halftracks, jeeps, trucks, HQ trucks): `smoke_tank` at 40%, and at 0 debris sized to the vehicle (`light_tank_debris`, `medium_tank_debris` or `heavy_tank_debris`).
   - Aircraft: `airplane_engine_smoke` at 80%, `airplane_engine_fire` at 60%, `plane_disable` at 0.
@@ -55,6 +54,30 @@ text = '''
 
 Scenery and other things that aren't units or buildings never play it. So a ship flies its flag from the moment it is on the map: the USA battleship's `WhenConstructed` puts `usa_waving_flag` on its `flag_dummy` point (`FlagDummy` in its model, `Game/bones_AA.tgi`), and every nation's battleship and carrier does the same with its own nation's flag. The flag is the one the template names whoever owns the ship: no flag model has a part that takes a side colour ([lighting](lighting.toml#repcolor-parts)).
 '''
+
+[[topic.rule]]
+id = "stored-damage-effects"
+tags = ["code", "game"]
+text = '''
+A thing a map places below full health starts the match as if it had just been damaged from full health down to its stored health in one change, with the rules above: every `ABSOLUTE_BELOW` whose `health` is below 1 and at or above the stored fraction plays. This happens once, as the match starts, before the first tick, whoever owns the thing and whether or not any player can see it, so its effects are already there when it's first seen.
+- It holds for every placed thing with health, units, ships and aircraft as much as buildings, except one stored under construction, whose health changes trigger nothing anyway.
+- So Tutorial Mission 2's supply depot, stored at 375 of 750 (50%), burns from the start with the packable building's 80 and 60% flames; it gets the 40% explosion and `smoke_oil` only if damaged further. A tank stored at 30% starts with `smoke_tank`.
+'''
+
+[[topic.rule.example]]
+given = { stored_health = 0.5, absolute_below = [0.8, 0.6, 0.4, 0.2, 0.0] }
+then = { plays = [0.8, 0.6] }
+note = "a packable depot stored at half health"
+
+[[topic.rule.example]]
+given = { stored_health = 0.6, absolute_below = [0.8, 0.6, 0.4] }
+then = { plays = [0.8, 0.6] }
+note = "a threshold equal to the stored health plays"
+
+[[topic.rule]]
+id = "stored-states-not-entered"
+tags = ["code", "game"]
+text = '''A state a map stores for a thing, such as `out_of_supply`, is held from the start without being entered: no `WhenEnter` command plays for it, then or later, until the thing leaves the state and enters it again. Leaving it plays its `WhenLeave` commands as usual. So a building stored out of supply shows no out-of-supply tint while it stays out ([supply](supply.toml#out-of-supply-tint)).'''
 
 [[topic.rule]]
 id = "per-target-events"
