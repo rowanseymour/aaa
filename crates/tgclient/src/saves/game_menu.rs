@@ -105,8 +105,8 @@ fn open(world: &mut World, purpose: Purpose) {
     let Some((folder, shown, extension)) = folder(world) else {
         return;
     };
-    let title = (world.get_resource::<Loaded>())
-        .map(|l| l.map.title.clone())
+    let title = (world.get_resource::<crate::leaving::Mission>())
+        .map(|m| m.title.clone())
         .unwrap_or_default();
     let kind = match world.contains_resource::<Playing>() {
         true => super::Kind::Campaign,
