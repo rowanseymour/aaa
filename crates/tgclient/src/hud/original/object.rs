@@ -260,7 +260,7 @@ pub struct Economy {
 /// Where each part drawn of a widget was put, by its path from the
 /// widget, e.g. `StatusBar` or `Portrait/Model`; the widget's own node is
 /// at the empty path.
-type Parts = HashMap<String, (Entity, Rect)>;
+type Parts = HashMap<Id, (Entity, Rect)>;
 
 /// Draws widgets as their layouts have them, within `frame`: the
 /// rectangle of the layouts' screen that the node they're drawn in covers.
@@ -301,24 +301,24 @@ impl Painter<'_> {
         skip: &[&str],
         parts: &mut Parts,
     ) {
-        if !widget.visible || skip.contains(&path) {
+        if !widget.visible || skip.iter().any(|s| s.eq_ignore_ascii_case(path)) {
             return;
         }
         let at = widget.bounds(within);
         let own = s.spawn((self.place(at), Pickable::IGNORE)).id();
-        parts.insert(path.to_string(), (own, at));
+        parts.insert(Id::from(path), (own, at));
         let join = |name: &str| match path {
             "" => name.to_string(),
             _ => format!("{path}/{name}"),
         };
         if let Some(view) = &widget.view {
-            self.element(s, view, within, &join(&view.name), parts);
+            self.element(s, view, within, &join(view.name.as_str()), parts);
         }
         for part in &widget.parts {
-            self.element(s, part, at, &join(&part.name), parts);
+            self.element(s, part, at, &join(part.name.as_str()), parts);
         }
         for child in &widget.children {
-            self.widget(s, child, at, &join(&child.name), skip, parts);
+            self.widget(s, child, at, &join(child.name.as_str()), skip, parts);
         }
     }
 
@@ -410,7 +410,7 @@ impl Painter<'_> {
             _ => self.picture(s, element, node),
         };
         if let Some(entity) = entity {
-            parts.insert(path.to_string(), (entity, at));
+            parts.insert(Id::from(path), (entity, at));
         }
         for child in &element.children {
             let path = format!("{path}/{}", child.name);
@@ -604,7 +604,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
             label.insert(Text::new(name));
         }
         let parts = self.part("Owner", &[]);
-        let Some(&(label, at)) = parts.get("Label") else {
+        let Some(&(label, at)) = parts.get(&Id::from("Label")) else {
             return;
         };
         let owner_side = owner;
@@ -648,7 +648,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
         let skip = ["ModelPortrait", "Icon"];
         let parts = self.part("PortraitButton", &skip);
         let picture = self.shows.picture(template);
-        if let Some(&(model, _)) = parts.get("Portrait/Model") {
+        if let Some(&(model, _)) = parts.get(&Id::from("Portrait/Model")) {
             let face = (
                 Node {
                     width: percent(100),
@@ -678,7 +678,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
     /// economy, and the one saying what it's doing.
     fn status(&mut self, status: Status) {
         let parts = self.part("Economy", &[]);
-        if let Some(&(label, at)) = parts.get("Label") {
+        if let Some(&(label, at)) = parts.get(&Id::from("Label")) {
             // Its figures, each after its resource's glyph, in its place.
             let font = self.font("Economy");
             self.s.commands_mut().entity(label).despawn();
@@ -1045,7 +1045,7 @@ impl<'a, 'w> Draw<'a, 'w> {
     }
 
     fn entity(&mut self, parts: &Parts, path: &str) -> Option<EntityCommands<'_>> {
-        let &(entity, _) = parts.get(path)?;
+        let &(entity, _) = parts.get(&Id::from(path))?;
         Some(self.s.commands_mut().entity(entity))
     }
 
@@ -1181,15 +1181,17 @@ impl<'a, 'w> Draw<'a, 'w> {
             _ => format!("{path}/{name}"),
         };
         let (status, target) = (join("StatusBar"), join("TargetPercentage"));
-        let decal = format!("{target}/Decal");
+        let decal = Id::from(format!("{target}/Decal"));
         self.fill(parts, &status, fill);
         self.says(parts, path, Says::Organization(marker.organization()));
-        let (Some(&(bar, at)), Some(&(picture, _)), Some(&(_, mark))) =
-            (parts.get(&status), parts.get(&decal), parts.get(&target))
-        else {
+        let (Some(&(bar, at)), Some(&(picture, _)), Some(&(_, mark))) = (
+            parts.get(&Id::from(status.as_str())),
+            parts.get(&decal),
+            parts.get(&Id::from(target.as_str())),
+        ) else {
             // A marker that can't be placed isn't shown at all.
             let commands = self.s.commands_mut();
-            for (_, &(e, _)) in parts.iter().filter(|(p, _)| p.starts_with(&target)) {
+            for (_, &(e, _)) in parts.iter().filter(|(p, _)| under(p, &target)) {
                 commands.entity(e).despawn();
             }
             return;
@@ -1223,7 +1225,7 @@ impl<'a, 'w> Draw<'a, 'w> {
         bar.add_child(picture);
         for (_, &(e, _)) in parts
             .iter()
-            .filter(|(p, _)| p.starts_with(&target) && **p != decal)
+            .filter(|(p, _)| under(p, &target) && **p != decal)
         {
             commands.entity(e).despawn();
         }
@@ -1231,7 +1233,7 @@ impl<'a, 'w> Draw<'a, 'w> {
 
     /// The organization at `r`'s banner in the model at `path`.
     fn banner(&mut self, parts: &Parts, path: &str, r: usize) {
-        let Some(&(model, _)) = parts.get(path) else {
+        let Some(&(model, _)) = parts.get(&Id::from(path)) else {
             return;
         };
         let layers = self.shows.banner(r);
@@ -1572,6 +1574,12 @@ fn said(line: &[(Id, String)]) -> String {
     each.collect::<String>().trim_end().to_string()
 }
 
+/// Whether the part at `path` is `prefix` or within it, matching names
+/// ignoring case as the layouts' names do.
+fn under(path: &Id, prefix: &str) -> bool {
+    (path.as_str().get(..prefix.len())).is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1645,5 +1653,17 @@ mod tests {
             Some(("UI/Game/Ends.tga".into(), "UI/Game/Center.tga".into()))
         );
         assert_eq!(super::strip(&strip("vertical")), None);
+    }
+
+    #[test]
+    fn parts_are_under_a_path_ignoring_case() {
+        assert!(super::under(
+            &Id::from("Values/TARGETPERCENTAGE/Decal"),
+            "Values/TargetPercentage"
+        ));
+        assert!(!super::under(
+            &Id::from("Values/StatusBar"),
+            "Values/TargetPercentage"
+        ));
     }
 }

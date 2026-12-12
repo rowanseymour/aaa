@@ -29,7 +29,7 @@ pub fn spawn(
     let screen = Rect::SCREEN;
     let mut panels: Vec<_> = (Idle::ALL.iter())
         .filter_map(|&idle| {
-            let panel = (widgets.iter()).find(|w| w.name.eq_ignore_ascii_case(idle.widget()))?;
+            let panel = (widgets.iter()).find(|w| w.name == idle.widget())?;
             let pictures: Vec<_> = (panel.resting().into_iter())
                 .filter_map(|path| cache.get(game, &mut images, path))
                 .collect();
