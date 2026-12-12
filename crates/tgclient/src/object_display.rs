@@ -3054,6 +3054,7 @@ mod tests {
             view: None,
             parts,
             children,
+            videos: Vec::new(),
             fields: Default::default(),
         };
         let decal = ViewElement {

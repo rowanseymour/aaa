@@ -1570,6 +1570,7 @@ impl Shown {
 }
 
 impl Dropdown {
+    /// Spawns it, giving its list if it's open.
     pub fn spawn<B: Bundle, C: Bundle, S: Into<Shown>, M1, M2>(
         self,
         commands: &mut Commands,
@@ -1577,7 +1578,7 @@ impl Dropdown {
         on_open: impl IntoEntityObserver<M1>,
         choices: impl Iterator<Item = (String, C, S)>,
         on_choose: impl IntoEntityObserver<M2> + Copy,
-    ) {
+    ) -> Option<Entity> {
         let cell = Node {
             width: percent(100),
             justify_content: JustifyContent::Start,
@@ -1601,7 +1602,7 @@ impl Dropdown {
         self.label.spawn(commands, label);
         commands.spawn((ChildOf(label), arrow(self.open)));
         if !self.open {
-            return;
+            return None;
         }
         let list = commands
             .spawn((ChildOf(holder), dropdown(), GlobalZIndex(layer::LIST)))
@@ -1614,7 +1615,21 @@ impl Dropdown {
                 .id();
             shown.into().spawn(commands, item);
         }
+        Some(list)
     }
+}
+
+/// Has a [`dropdown`] rise above what opens it rather than drop below,
+/// for an opener near the bottom of the screen.
+pub fn rise(commands: &mut Commands, list: Entity) {
+    commands
+        .entity(list)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.top = auto();
+            node.bottom = percent(100);
+            node.margin = UiRect::bottom(px(4));
+        });
 }
 
 type Lighting<'a> = (

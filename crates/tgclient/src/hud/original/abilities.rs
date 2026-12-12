@@ -469,6 +469,7 @@ mod tests {
             }),
             parts: Vec::new(),
             children,
+            videos: Vec::new(),
             fields: Default::default(),
         };
         let at = |top: f32, height: f32| Bounds {

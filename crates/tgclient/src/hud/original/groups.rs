@@ -214,6 +214,7 @@ mod tests {
             view: Some(view),
             parts: Vec::new(),
             children: Vec::new(),
+            videos: Vec::new(),
             fields: Default::default(),
         };
         let list = Rect {

@@ -4,6 +4,9 @@
 //! is hidden. Esc stops a campaign's video, which counts as its end; over a
 //! match it can't be stopped, and keys go on reaching the match, but clicks
 //! don't.
+//!
+//! Videos can also play round and round into a picture, for a menu to
+//! show.
 
 use std::time::Duration;
 
@@ -34,7 +37,7 @@ impl Plugin for VideoPlugin {
                     .run_if(crate::console::closed),
             )
             .add_observer(release)
-            .add_systems(Update, (show, hide_pointer))
+            .add_systems(Update, (show, show_loops, shape, hide_pointer))
             .add_systems(Update, play_from_triggers.run_if(in_state(Screen::Match)));
     }
 }
@@ -91,10 +94,7 @@ fn start(
     over_match: bool,
     then: Then,
 ) -> Result<(), (String, Then)> {
-    let name = path
-        .trim()
-        .trim_start_matches(['/', '\\'])
-        .replace('\\', "/");
+    let name = archive_name(path);
     let Some(data) = world.resource::<Data>().0.read(&name) else {
         return Err(("can't be read".into(), then));
     };
@@ -112,20 +112,8 @@ fn start(
                 None
             }
         });
-    let frame = Duration::from_secs_f64(video.fps_den as f64 / video.fps_num as f64);
-    let size = Extent3d {
-        width: video.width,
-        height: video.height,
-        depth_or_array_layers: 1,
-    };
-    let image = Image::new_fill(
-        size,
-        TextureDimension::D2,
-        &[0, 0, 0, 255],
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
-    );
-    let image = world.resource_mut::<Assets<Image>>().add(image);
+    let frame = frame_time(&video);
+    let image = world.resource_mut::<Assets<Image>>().add(blank(&video));
     let aspect = video.width as f32 / video.height as f32;
 
     let mut playing =
@@ -209,6 +197,213 @@ fn start(
         },
     ));
     Ok(())
+}
+
+/// Videos drawn into a picture one after another, round and round, each
+/// with its sound, such as those a menu shows behind its content. They
+/// stand still while a video plays full screen.
+#[derive(Component)]
+pub(crate) struct Looping {
+    /// By archive path, in the order they play.
+    paths: Vec<String>,
+    /// Which plays now.
+    at: usize,
+    pass: Option<Pass>,
+    /// Whether a round of the list found none that plays.
+    dead: bool,
+    pub(crate) image: Handle<Image>,
+}
+
+/// One video's play through.
+struct Pass {
+    video: bink::Bink,
+    decoder: bink::VideoDecoder,
+    drawn: usize,
+    frame: Duration,
+    /// How long it's played.
+    played: Duration,
+    sound: Option<Entity>,
+}
+
+impl Looping {
+    /// `paths` played from the one at `first`.
+    pub(crate) fn new(paths: Vec<String>, first: usize, images: &mut Assets<Image>) -> Self {
+        Looping {
+            at: first.min(paths.len().saturating_sub(1)),
+            paths,
+            pass: None,
+            dead: false,
+            image: images.add(Image::default()),
+        }
+    }
+}
+
+/// Draws each looping video's frame for the time, going on to the next
+/// once one's played out.
+#[allow(clippy::too_many_arguments)]
+fn show_loops(
+    mut loops: Query<(Entity, &mut Looping)>,
+    full_screen: Query<(), With<Playing>>,
+    time: Res<Time<Real>>,
+    data: Res<Data>,
+    volumes: Res<Volumes>,
+    mut images: ResMut<Assets<Image>>,
+    mut sounds: ResMut<Assets<AudioSource>>,
+    mut commands: Commands,
+) {
+    if !full_screen.is_empty() {
+        return;
+    }
+    for (e, mut l) in &mut loops {
+        let l = &mut *l;
+        if l.dead {
+            continue;
+        }
+        // Once its last frame has had its time.
+        let ended = (l.pass.as_ref()).is_some_and(|p| {
+            p.played.as_secs_f64() >= p.frame.as_secs_f64() * p.video.frame_count() as f64
+        });
+        if ended {
+            if let Some(sound) = l.pass.take().and_then(|p| p.sound) {
+                commands.entity(sound).try_despawn();
+            }
+            l.at = (l.at + 1) % l.paths.len();
+        }
+        if l.pass.is_none() {
+            // Tried once round the list for one that plays.
+            for _ in 0..l.paths.len() {
+                let path = &l.paths[l.at];
+                l.pass = begin(&data.0, path, &l.image, &mut images);
+                if l.pass.is_some() {
+                    break;
+                }
+                l.at = (l.at + 1) % l.paths.len();
+            }
+            let Some(pass) = &mut l.pass else {
+                l.dead = true;
+                continue;
+            };
+            let path = &l.paths[l.at];
+            if let Some(wav) = (!pass.video.audio.is_empty())
+                .then(|| sound(&pass.video, path))
+                .and_then(|s| s.inspect_err(|e| warn!("{path}: its sound: {e}")).ok())
+            {
+                let loudness = volumes.of(AudioCategory::Music);
+                let source = sounds.add(AudioSource { bytes: wav.into() });
+                let sound = commands.spawn((
+                    ChildOf(e),
+                    AudioPlayer::new(source),
+                    PlaybackSettings::ONCE.with_volume(Volume::Linear(loudness)),
+                ));
+                pass.sound = Some(sound.id());
+            }
+        }
+        let path = &l.paths[l.at];
+        let Some(pass) = &mut l.pass else {
+            continue;
+        };
+        pass.played += time.delta();
+        let due = (pass.played.as_secs_f64() / pass.frame.as_secs_f64()) as usize + 1;
+        let mut decoded = false;
+        while pass.drawn < due.min(pass.video.frame_count()) {
+            let result = (pass.video.frame(pass.drawn))
+                .and_then(|packets| pass.decoder.decode(packets.video));
+            match result {
+                Ok(_) => decoded = true,
+                Err(e) => warn!("{path}: frame {}: {e}", pass.drawn),
+            }
+            pass.drawn += 1;
+        }
+        if decoded
+            && let Some(frame) = pass.decoder.last_frame()
+            && let Some(mut image) = images.get_mut(&l.image)
+        {
+            frame.write_rgba(image.data.get_or_insert_default());
+        }
+    }
+}
+
+/// A picture of a [`Looping`]'s, kept at the shape of the video it shows.
+#[derive(Component)]
+#[require(ImageNode)]
+pub(crate) struct Shaped;
+
+fn shape(mut pictures: Query<(&ImageNode, &mut Node), With<Shaped>>, images: Res<Assets<Image>>) {
+    for (picture, mut node) in &mut pictures {
+        let Some(size) = images.get(&picture.image).map(|i| i.size_f32()) else {
+            continue;
+        };
+        let aspect = Some(size.x / size.y);
+        if size.y > 0.0 && node.aspect_ratio != aspect {
+            node.aspect_ratio = aspect;
+        }
+    }
+}
+
+/// Starts playing the video at `path` into `image`, sized to it, or
+/// `None` if it can't be read.
+fn begin(
+    game: &tgdata::GameData,
+    path: &str,
+    image: &Handle<Image>,
+    images: &mut Assets<Image>,
+) -> Option<Pass> {
+    let video = match game.read(&archive_name(path)).map(bink::Bink::parse) {
+        Some(Ok(video)) => video,
+        Some(Err(e)) => {
+            warn!("{path}: {e}");
+            return None;
+        }
+        None => {
+            warn!("{path}: can't be read");
+            return None;
+        }
+    };
+    if video.frame_count() == 0 {
+        return None;
+    }
+    let fits =
+        (images.get(image)).is_some_and(|i| i.size() == UVec2::new(video.width, video.height));
+    if !fits {
+        _ = images.insert(image, blank(&video));
+    }
+    debug!("{path}: looping");
+    Some(Pass {
+        decoder: video.video_decoder(),
+        frame: frame_time(&video),
+        video,
+        drawn: 0,
+        played: Duration::ZERO,
+        sound: None,
+    })
+}
+
+/// A path as the archives name it.
+fn archive_name(path: &str) -> String {
+    path.trim()
+        .trim_start_matches(['/', '\\'])
+        .replace('\\', "/")
+}
+
+fn frame_time(video: &bink::Bink) -> Duration {
+    Duration::from_secs_f64(video.fps_den as f64 / video.fps_num as f64)
+}
+
+/// A black picture the size of `video`'s frames, for them to be drawn
+/// into.
+fn blank(video: &bink::Bink) -> Image {
+    let size = Extent3d {
+        width: video.width,
+        height: video.height,
+        depth_or_array_layers: 1,
+    };
+    Image::new_fill(
+        size,
+        TextureDimension::D2,
+        &[0, 0, 0, 255],
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    )
 }
 
 /// The first audio track decoded whole, as a WAV file of 16-bit samples.
