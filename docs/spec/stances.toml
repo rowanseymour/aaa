@@ -434,6 +434,6 @@ tags = ["code", "data"]
 text = '''`StanceEntrenchmentInfantry` and its look `aspect_entrenchment` (which has no model) are listed by nothing, and couldn't apply to a unit anyway: only regiments are ever `organization_entrenched`. Entrenched men keep their ordinary stances.'''
 
 [[open]]
-q = '''Check in the game that a destroyed tank or bunker shows its wreck model while its remains last.'''
+q = '''Check in the game that a destroyed bunker or packable building shows its ruin model, and that a wreck lasts as long as its remains do. Destroyed tanks are seen as charred wrecks in the game (`desert-film-camera.jpg`).'''
 by = "analysis"
 asked = 2026-11-19

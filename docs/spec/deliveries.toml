@@ -309,6 +309,12 @@ tags = ["code", "data"]
 text = '''When it reaches the ground the `falling` state ends. A unit with a character then plays its `SUMMON` animation (`summon1`, the `Landing.kf` of its character component) and is in the `summoning` state while it plays: from the moment it reaches the ground, for the `[Animation]`'s `length` in seconds (1 when the data leaves it out), not the `.kf` file's own length. No AA `SummonAnimation` sets `length`, so it's 1 second.'''
 
 [[topic.rule]]
+id = "landing-cut-short"
+tags = ["code"]
+text = '''If he sets off before his landing animation ends, it's cut short as any animation is ([stances](stances.toml#move-ends-animation)), and the `summoning` state, which only that animation's end clears, stays on him for good. A man left `summoning` isn't set idling by a stop, and a stop doesn't drop a use he has under way ([combat](combat.toml#use-cut-short)).'''
+quirk = '''`summoning` is evidently meant to last only as long as the landing animation.'''
+
+[[topic.rule]]
 id = "falling-not-with-regiment"
 tags = ["code"]
 text = '''While it falls a member doesn't count as with its regiment ([supply](supply.toml)).'''
@@ -335,7 +341,7 @@ text = '''The men don't stay in the line they came down in. A regiment keeps its
 [[topic.rule]]
 id = "falling-unit-cant-move"
 tags = ["code", "game"]
-text = '''He can't act on that while he falls: a falling unit doesn't move. Once down he runs to his place, and on arriving turns at once to the regiment's facing, like any member ending a move ([movement](movement.toml)). In `jpn-airborne-drop-3-landing.jpg` the first men down are already running, closer together than they landed. Whether he waits for his landing animation to finish first is an open question.'''
+text = '''He can't act on that while he falls: a falling unit doesn't move. Once down he runs to his place, and on arriving turns at once to the regiment's facing, like any member ending a move ([movement](movement.toml)). In `jpn-airborne-drop-3-landing.jpg` the first men down are already running, closer together than they landed. He doesn't wait for his landing animation to finish: if he sets off during it, it's cut short ([landing-cut-short](#landing-cut-short)); how soon after touchdown he's sent is an open question.'''
 
 [[topic.rule]]
 id = "falling-unit-cant-fight"
@@ -594,7 +600,7 @@ by = "analysis"
 asked = 2026-11-14
 
 [[open]]
-q = '''Does a landed man wait for his landing animation before running to his place?'''
+q = '''How soon after touching down is a man first sent to his place? An order to move fails at once while he falls, so it's a later one from his regiment; if it comes within his 1-second landing animation, that animation is cut short ([landing-cut-short](#landing-cut-short)).'''
 by = "implementer"
 asked = 2026-11-13
 
