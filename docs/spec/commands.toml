@@ -162,6 +162,67 @@ tags = ["code"]
 text = '''Units and regiments: no `type` is read for them. A truck, or the regiment it leads, has no commands from the moment it reaches the spot it was told to unpack on until the building it becomes has finished unpacking. On the way there it has all its usual ones ([buildings](buildings.toml#an-unpack-order-from-start-to-finish)). A falling paratrooper's commands are his regiment's as usual ([combat](combat.toml)).'''
 
 [[topic]]
+title = "A lone unit's commands, ships included"
+under = "Command grid"
+intro = '''A unit that isn't in a regiment is selected as itself, and its grid comes from what its own template gives it, never from a regiment's commands.'''
+
+[[topic.rule]]
+id = "lone-unit-commands"
+tags = ["code", "data"]
+text = '''
+A lone unit offers:
+- Move (`move`), unless it can't move at all;
+- Stop (`stop`), when it has a `[MoverComponent]` or any ability in its `[PerformerComponent]`;
+- Bombard (`bombard`), when some ability in its `[PerformerComponent]` is flagged `bombard`;
+- Attack (`kill`), when it has a `[MoverComponent]` and a `[PerformerComponent]` ability, and, if it can bombard, at least one of those abilities isn't flagged `bombard`. Abilities under `[DefenderComponent]` count for none of these, so a unit whose only performer abilities bombard has Bombard and no Attack;
+- Disband, as [buildings](buildings.toml#lone-unit-disband) says;
+- whatever its other parts give, as they do a building's: Deploy and Deploy to Location from a `[RecruitComponent]` list ([deploy menus](#deploy-or-deploy-to-location)), with Set Rally Point only beside Deploy ([set-rally-point](#set-rally-point)); Air Attack, Air Recon and Escort from a stock of planes ([airfields](airfields.toml#carrier-is-airfield)); Sell and Raze from a `[ConstructionComponent]` ([buildings](buildings.toml#who-can-sell)).
+
+Run (`retreat`), Rout, Guard ([combat](combat.toml#guard-regiments-only)), Explore and Construct are regiments' commands: a lone unit never offers them, whatever it is. The in-combat greyed exception is a regiment's ([unavailable-commands](#unavailable-commands)), so a lone unit's commands are never greyed for fighting; Pack and Unpack grey by their own rule ([pack-command](#pack-command)).
+'''
+
+[[topic.rule]]
+id = "ships-are-lone-units"
+tags = ["code", "data"]
+text = '''Battleships (`<nation>_battleship`, `_dynamic`, `usa_battleship_marine`), carriers (`<nation>_carrier`) and the water transports (`<nation>_transport_water`, `_hq`) are lone units: no regiment template lists one as a member, the World War campaign's battles place the battleship and carrier as single things, and Tutorial 2's battleship is placed that way too. So selecting a ship selects the ship itself, and its grid follows [lone-unit-commands](#lone-unit-commands).'''
+
+[[topic.rule]]
+id = "battleship-commands"
+tags = ["code", "game", "data"]
+text = '''
+Every battleship, of every nation, offers exactly:
+
+| Slot | Command |
+|---|---|
+| 0 | Move |
+| 1 | Deploy to Location ([battleship-menus](#battleship-menus)) |
+| 3 | Stop |
+| 9 | Bombard |
+
+plus Team Commands in slot 8 when the side has an ally ([packing-unpacking-no-commands](#packing-unpacking-no-commands)). None is ever greyed. What it doesn't offer, and why:
+- Attack: every gun under its `[PerformerComponent]` is flagged `bombard`; its anti-aircraft guns are under `[DefenderComponent]` and don't count;
+- Run, Guard, Explore: it isn't in a regiment;
+- Disband: it has a `[ConstructionComponent]` (from `AAUnitSeaMajor`), [buildings](buildings.toml#lone-unit-disband);
+- Sell and Raze: that component sets `can_sell` and `can_raze` false;
+- Deploy and Set Rally Point: every entry in its list comes by transport.
+'''
+
+[[topic.rule]]
+id = "carrier-commands"
+tags = ["code", "data"]
+text = '''A carrier offers Move (0), Deploy to Location (1, its paratrooper regiments, which come by air transport), Stop (3), and the air commands of a thing with a stock of planes ([airfields](airfields.toml#carrier-is-airfield)). It has no `[PerformerComponent]`, so no Attack and no Bombard, and like the battleship it has no Run, Guard, Explore, Disband, Sell, Raze, Deploy or Set Rally Point, for the same reasons.'''
+
+[[topic.rule]]
+id = "water-transport-commands"
+tags = ["code", "data"]
+text = '''A water transport, when it's selected (from its HQ place in the panel, [deliveries](deliveries.toml)), offers Move, Stop and Disband: it has no `[ConstructionComponent]`, so unlike the battleship and carrier it can be disbanded. It has no `[PerformerComponent]`, no list to recruit from, and no `[DenizenGroup]` under its `[DenizenComponent]` (which is where air and militia commands come from), so nothing else.'''
+
+[[topic.rule]]
+id = "ships-in-a-selection"
+tags = ["code", "data"]
+text = '''With several things selected, [whose-commands-show](#whose-commands-show) applies unchanged: a command shows when any selected thing offers it, and the one-thing commands (Disband, the air commands) don't show. So two battleships show Move, Deploy to Location, Stop and Bombard, and a battleship selected with a land regiment shows the regiment's commands too, Attack and Run included. Being a ship changes nothing about this.'''
+
+[[topic]]
 title = "How the grid is drawn"
 under = "Command grid"
 intro = '''`ActionButtons` (`UI/Game/action_buttons.tgi`) is the grid's area; its 12 buttons are `ActionButtonsButton`, laid out by the program. Positions below are in the 1024×768 layout and stretch with it ([interface](interface.toml#layout-units-and-placement)).'''
@@ -653,3 +714,13 @@ asked = 2026-11-10
 q = '''Does a defeated ally still make the Team Commands button show, or does a defeated side leave the match's list of sides?'''
 by = "analysis"
 asked = 2026-11-22
+
+[[open]]
+q = '''With two battleships (or carriers) selected, Deploy to Location shows; whose list does its menu hold, and which ship recruits from it?'''
+by = "analysis"
+asked = 2026-12-12
+
+[[open]]
+q = '''What do Move, Stop and Disband do to a water transport that still carries its cargo: is the cargo lost with a disbanded boat, and does a moved boat still unload?'''
+by = "analysis"
+asked = 2026-12-12
