@@ -194,6 +194,11 @@ tags = ["code", "data"]
 text = '''The thing under the pointer, and each thing a drag box would take, shows its `focused_vfx` instead (default `focused_circle_vfx`; buildings `focused_square_vfx`, flares `flare_focus_vfx`). A thing both selected and pointed at shows both.'''
 
 [[topic.rule]]
+id = "mark-size-and-place"
+tags = ["code", "data"]
+text = '''The circle and square marks (the default ones and buildings') are ground decals sized to the thing's footprint and turned with its facing ([effects](effects.toml#decal-oval)); regiments' and flares' marks are models. For a ship the marks lie on the sea bed under it, beneath the water ([effects](effects.toml#decal-under-water)).'''
+
+[[topic.rule]]
 id = "mark-standing-colour"
 tags = ["code"]
 text = '''Both marks are tinted by the thing's standing towards the viewing player (self, ally, neutral, enemy), the same standing [Who goes together](#who-goes-together) ranks by.'''

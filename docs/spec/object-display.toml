@@ -43,7 +43,7 @@ text = '''Size is fixed by the model: it isn't scaled by the thing's size (`atta
 [[topic.rule]]
 id = "health-bar-placement"
 tags = ["code", "game"]
-text = '''Placement: the bar's centre sits on the thing's own position, on the ground at its centre, with no offset. From the usual camera angle a unit's bar reads as under it and a building's as on the ground in front of its middle.'''
+text = '''Placement: the bar's centre sits on the thing's own position, where its model stands, with no offset: on the ground at its centre for a thing on land, at the waterline for a ship ([terrain](terrain.toml#snapping-to-ground)). From the usual camera angle a unit's bar reads as under it and a building's as on the ground in front of its middle. Being drawn without depth testing, a ship's bar shows over the water, while its selection and focus marks lie on the bed below ([effects](effects.toml#decal-under-water)), so the bar can sit apart from the mark where the water is deep.'''
 
 [[topic.rule]]
 id = "health-bar-fill"
@@ -1628,6 +1628,11 @@ under = "Formation buttons"
 id = "formation-targeted-look"
 tags = ["code"]
 text = '''`FormationIconTargeted.tga` (the `TARGETED` child) draws only while the button is flashing for a trigger's `flash_ui_button` effect, on and off as a command button flashes ([commands](commands.toml)). The game never flashes them otherwise. The effect names a formation button by its command, `FormationChange <n> %i` ([commands](commands.toml#flash-targets)).'''
+
+[[open]]
+q = '''Tutorial 2's battleship, seen in the real game, shows its health bar in the middle of its dim mark on the sea bed, apart from the ship, where [Health bars](#health-bar-placement) puts the bar at the waterline with the ship. Is the bar at the ship or at the mark, and how deep is the water there?'''
+by = "implementer"
+asked = 2026-12-12
 
 [[open]]
 q = '''The formation buttons' tooltip for Aggressive and Column: their `ATTACK_EFFICIENCY_DESIRED` modifier has no `modifier_desc_multiply_attack_efficiency_desired` string, so is its line blank, the bare key, or left out? None of the formation buttons' behaviour has been watched in the game.'''
