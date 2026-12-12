@@ -642,6 +642,128 @@ pub fn run(program: Program) -> ExitCode {
     for s in &scripts {
         console.exec_on_start(s);
     }
+    app.insert_resource(console)
+        .insert_resource(UiScaleSetting(ui_scale))
+        .insert_resource(ui::Theme::of(&modern))
+        .insert_resource(look)
+        .insert_resource(Side(side))
+        .insert_resource(Nickname(name))
+        .insert_resource(set)
+        .insert_resource(Seed(seed))
+        .insert_resource(Dev(dev));
+    plays(&mut app);
+    if let Some(remote) = remote {
+        app.insert_resource(remote);
+    }
+    let strings = game.strings();
+    let subtitles_given = (settings.iter())
+        .any(|(n, _)| n.eq_ignore_ascii_case(subtitles::SETTING))
+        .then(|| game.interface_vars().flag(subtitles::SETTING, true));
+    // Nobody is at a run without a window to hear it.
+    let volumes = sound::Volumes::from(game.volumes()).muted(windowless);
+    let notifications = messages::Notification::all(game.notification_switches());
+    app.insert_resource(lobby::Nations(game.nations()))
+        .insert_resource(lobby::Handicaps::new(game.handicaps()))
+        .insert_resource(lobby::Sais(game.sais()))
+        .insert_resource(lobby::Leaving::of(&strings))
+        .insert_resource(lobby::TeamLabels::of(&strings))
+        .insert_resource(confirm::Words::of(&strings))
+        .insert_resource(outcome::Words::of(&strings))
+        .insert_resource(connection::Words::of(&strings))
+        .insert_resource(pause::Words::of(&strings))
+        .insert_resource(chat::Words::of(&strings))
+        .insert_resource(lan::Words::of(&strings))
+        .insert_resource(naming::Words::of(&strings))
+        .insert_resource(staging::Words::of(&strings))
+        .insert_resource(random_map::Words::of(&strings))
+        .insert_resource(StageWords::of(&strings))
+        .insert_resource(messages::LogSettings::of(
+            &game.interface_vars(),
+            &notifications,
+        ))
+        .insert_resource(options::Options::new(&game, notifications))
+        .insert_resource(times::Elapsed(game.shows_elapsed_game_time()))
+        .insert_resource(effects::ObjectNames(game.shows_object_names()))
+        .insert_resource(effects::DamageNumbers(game.shows_damage()))
+        .insert_resource(ui::Tooltips(game.shows_tooltips()))
+        .insert_resource(scrolling::CameraRotation(game.turns_camera()))
+        .insert_resource(scrolling::ScrollSpeed(game.camera_scroll().top))
+        .insert_resource(scrolling::CameraZoom(game.camera_zoom()))
+        .insert_resource(confirm::Confirming(game.confirms_commands()))
+        .insert_resource(sound::Sounds::new(&game, &ui::CLICKS))
+        .insert_resource(music::Music::new(&game))
+        .insert_resource(volumes)
+        .insert_resource(campaigns::Campaigns::of(&game))
+        .insert_resource(Data(Arc::new(game)))
+        .insert_resource(faces);
+    saved.apply(app.world_mut());
+    // One given on the command line stands over the options kept.
+    if let Some(on) = subtitles_given {
+        app.insert_resource(subtitles::Subtitles(Some(on)));
+    }
+    // Beside where the options belong, whether or not they could be read.
+    let progress = {
+        let campaigns = app.world().resource::<campaigns::Campaigns>();
+        let levels = campaigns.difficulties.iter().map(|(id, _)| id.clone());
+        let folder = campaigns.folder.as_ref().map(|f| f.folder.as_str());
+        let levels = levels.collect();
+        campaigns::Progress::beside(options.as_deref(), folder, levels, &campaigns.default)
+    };
+    app.insert_resource(progress)
+        .insert_resource(saved)
+        .insert_resource(saves::game_menu::UserFolder(
+            (options.as_deref().and_then(std::path::Path::parent)).map(Into::into),
+        ));
+    let (joined, reachable) = joined.unzip();
+    if let Some(reachable) = reachable {
+        app.insert_resource(reachable);
+    }
+    let setup = match &joined {
+        Some((_, welcome, _)) => Some(welcome.setup.clone()),
+        None => map.map(|name| tghost::Setup {
+            map: name,
+            random,
+            saved: saved_game,
+            seed: Seed(seed).get(),
+            rules: (fog.map(|f| (tgdata::Id::from(tgdata::FOG_OF_WAR), f.id().to_string())))
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        }),
+    };
+    match setup {
+        Some(setup) => {
+            app.insert_resource(Pending {
+                title: match &saved_brief {
+                    Some(brief) => brief.name.clone(),
+                    None => tgdata::map_title(&setup.map).to_string(),
+                },
+                description: (saved_brief.map(|b| b.description)).unwrap_or_default(),
+                pictures: None,
+                person: None,
+                from_menu: false,
+                mission: false,
+                back: None,
+                setup,
+                joined,
+            })
+            .insert_state(Screen::Loading);
+        }
+        None => {
+            app.insert_state(Screen::MainMenu);
+        }
+    }
+    hud::add_states(&mut app);
+    match app.run() {
+        AppExit::Success => ExitCode::SUCCESS,
+        AppExit::Error(code) => ExitCode::from(code.get()),
+    }
+}
+
+/// Adds what plays the game, menus to match: this crate's plugins and
+/// systems, but not the engine's own plugins, the game's data, what the
+/// command line chooses or the screens' states.
+fn plays(app: &mut App) {
     let render = MapRenderPlugin {
         edge: Edge::Fade,
         pickable: false,
@@ -658,10 +780,6 @@ pub fn run(program: Program) -> ExitCode {
         .add_plugins(subtitles::SubtitlesPlugin)
         .add_plugins(weather::WeatherPlugin)
         .add_plugins(banner::BannerPlugin)
-        .insert_resource(console)
-        .insert_resource(UiScaleSetting(ui_scale))
-        .insert_resource(ui::Theme::of(&modern))
-        .insert_resource(look)
         .init_resource::<hud::Hud>()
         // The menu's backdrop has a camera too, which stays put.
         .configure_sets(
@@ -705,11 +823,6 @@ pub fn run(program: Program) -> ExitCode {
         .init_per_match::<actions::Page>()
         .init_per_match::<actions::AimedFor>()
         .init_per_match::<formations::Formations>()
-        .insert_resource(Side(side))
-        .insert_resource(Nickname(name))
-        .insert_resource(set)
-        .insert_resource(Seed(seed))
-        .insert_resource(Dev(dev))
         .init_resource::<DevMode>()
         .add_plugins((
             ui::UiPlugin,
@@ -970,51 +1083,7 @@ pub fn run(program: Program) -> ExitCode {
         )
         // So that a pause asked for by a key holds the match from this
         // frame, not the next.
-        .configure_sets(Update, (pause::Toggle, displays::Keys).before(carry_out));
-    if let Some(remote) = remote {
-        app.insert_resource(remote);
-    }
-    let strings = game.strings();
-    let subtitles_given = (settings.iter())
-        .any(|(n, _)| n.eq_ignore_ascii_case(subtitles::SETTING))
-        .then(|| game.interface_vars().flag(subtitles::SETTING, true));
-    // Nobody is at a run without a window to hear it.
-    let volumes = sound::Volumes::from(game.volumes()).muted(windowless);
-    let notifications = messages::Notification::all(game.notification_switches());
-    app.insert_resource(lobby::Nations(game.nations()))
-        .insert_resource(lobby::Handicaps::new(game.handicaps()))
-        .insert_resource(lobby::Sais(game.sais()))
-        .insert_resource(lobby::Leaving::of(&strings))
-        .insert_resource(lobby::TeamLabels::of(&strings))
-        .insert_resource(confirm::Words::of(&strings))
-        .insert_resource(outcome::Words::of(&strings))
-        .insert_resource(connection::Words::of(&strings))
-        .insert_resource(pause::Words::of(&strings))
-        .insert_resource(chat::Words::of(&strings))
-        .insert_resource(lan::Words::of(&strings))
-        .insert_resource(naming::Words::of(&strings))
-        .insert_resource(staging::Words::of(&strings))
-        .insert_resource(random_map::Words::of(&strings))
-        .insert_resource(StageWords::of(&strings))
-        .insert_resource(messages::LogSettings::of(
-            &game.interface_vars(),
-            &notifications,
-        ))
-        .insert_resource(options::Options::new(&game, notifications))
-        .insert_resource(times::Elapsed(game.shows_elapsed_game_time()))
-        .insert_resource(effects::ObjectNames(game.shows_object_names()))
-        .insert_resource(effects::DamageNumbers(game.shows_damage()))
-        .insert_resource(ui::Tooltips(game.shows_tooltips()))
-        .insert_resource(scrolling::CameraRotation(game.turns_camera()))
-        .insert_resource(scrolling::ScrollSpeed(game.camera_scroll().top))
-        .insert_resource(scrolling::CameraZoom(game.camera_zoom()))
-        .insert_resource(confirm::Confirming(game.confirms_commands()))
-        .insert_resource(sound::Sounds::new(&game, &ui::CLICKS))
-        .insert_resource(music::Music::new(&game))
-        .insert_resource(volumes)
-        .insert_resource(campaigns::Campaigns::of(&game))
-        .insert_resource(Data(Arc::new(game)))
-        .insert_resource(faces)
+        .configure_sets(Update, (pause::Toggle, displays::Keys).before(carry_out))
         .init_resource::<ui::Gem>()
         .add_systems(
             Startup,
@@ -1025,85 +1094,22 @@ pub fn run(program: Program) -> ExitCode {
             (ui::ImageCache::forget, |mut commands: Commands| {
                 commands.remove_resource::<tgrender::screen::Blocks>()
             }),
-        );
-    saved.apply(app.world_mut());
-    // One given on the command line stands over the options kept.
-    if let Some(on) = subtitles_given {
-        app.insert_resource(subtitles::Subtitles(Some(on)));
-    }
-    // Beside where the options belong, whether or not they could be read.
-    let progress = {
-        let campaigns = app.world().resource::<campaigns::Campaigns>();
-        let levels = campaigns.difficulties.iter().map(|(id, _)| id.clone());
-        let folder = campaigns.folder.as_ref().map(|f| f.folder.as_str());
-        let levels = levels.collect();
-        campaigns::Progress::beside(options.as_deref(), folder, levels, &campaigns.default)
-    };
-    app.insert_resource(progress)
-        .insert_resource(saved)
-        .add_plugins(saved::SavedPlugin)
-        .add_plugins(saves::SavesPlugin)
-        .insert_resource(saves::game_menu::UserFolder(
-            (options.as_deref().and_then(std::path::Path::parent)).map(Into::into),
-        ));
-    let (joined, reachable) = joined.unzip();
-    if let Some(reachable) = reachable {
-        app.insert_resource(reachable);
-    }
-    let setup = match &joined {
-        Some((_, welcome, _)) => Some(welcome.setup.clone()),
-        None => map.map(|name| tghost::Setup {
-            map: name,
-            random,
-            saved: saved_game,
-            seed: Seed(seed).get(),
-            rules: (fog.map(|f| (tgdata::Id::from(tgdata::FOG_OF_WAR), f.id().to_string())))
-                .into_iter()
-                .collect(),
-            ..Default::default()
-        }),
-    };
-    match setup {
-        Some(setup) => {
-            app.insert_resource(Pending {
-                title: match &saved_brief {
-                    Some(brief) => brief.name.clone(),
-                    None => tgdata::map_title(&setup.map).to_string(),
-                },
-                description: (saved_brief.map(|b| b.description)).unwrap_or_default(),
-                pictures: None,
-                person: None,
-                from_menu: false,
-                mission: false,
-                back: None,
-                setup,
-                joined,
-            })
-            .insert_state(Screen::Loading);
-        }
-        None => {
-            app.insert_state(Screen::MainMenu);
-        }
-    }
-    hud::add_states(&mut app);
-    // Before what's placed over the map in Update, once the screen and the
-    // interface have changed, and again once a menu has opened or closed,
-    // so the scale changes with them rather than a frame late.
-    app.add_systems(
-        bevy::state::state::StateTransition,
-        fit_ui.after(bevy::state::state::StateTransitionSystems::EnterSchedules),
-    )
-    .add_systems(
-        PostUpdate,
-        fit_ui
-            .before(hud::original::fit_view)
-            .before(bevy::ui::UiSystems::Prepare),
-    );
-    app.add_systems(Last, orders::leave_on_exit);
-    match app.run() {
-        AppExit::Success => ExitCode::SUCCESS,
-        AppExit::Error(code) => ExitCode::from(code.get()),
-    }
+        )
+        .add_plugins((saved::SavedPlugin, saves::SavesPlugin))
+        // Before what's placed over the map in Update, once the screen and
+        // the interface have changed, and again once a menu has opened or
+        // closed, so the scale changes with them rather than a frame late.
+        .add_systems(
+            bevy::state::state::StateTransition,
+            fit_ui.after(bevy::state::state::StateTransitionSystems::EnterSchedules),
+        )
+        .add_systems(
+            PostUpdate,
+            fit_ui
+                .before(hud::original::fit_view)
+                .before(bevy::ui::UiSystems::Prepare),
+        )
+        .add_systems(Last, orders::leave_on_exit);
 }
 
 /// Whether none of the console, the pause menu and the loading screen is
@@ -1149,6 +1155,47 @@ fn title_window(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_system_can_start() {
+        // The engine's plugins as a run draws them, but with no window,
+        // sound or graphics card.
+        let render = bevy::render::RenderPlugin {
+            render_creation: bevy::render::settings::WgpuSettings {
+                backends: None,
+                ..default()
+            }
+            .into(),
+            ..default()
+        };
+        let window = WindowPlugin {
+            primary_window: None,
+            exit_condition: bevy::window::ExitCondition::DontExit,
+            ..default()
+        };
+        let mut app = App::new();
+        app.add_plugins(
+            DefaultPlugins
+                .set(render)
+                .set(window)
+                .disable::<bevy::winit::WinitPlugin>()
+                .disable::<bevy::audio::AudioPlugin>(),
+        )
+        .init_asset::<AudioSource>();
+        plays(&mut app);
+        // Each system panics as it starts if what it asks of the world
+        // clashes, as two queries both reaching one component mutably do.
+        let world = app.world_mut();
+        let labels: Vec<_> = (world.resource::<Schedules>().iter())
+            .map(|(_, schedule)| schedule.label())
+            .collect();
+        for label in labels {
+            let started = world.schedule_scope(label, |world, schedule| schedule.initialize(world));
+            if let Err(e) = started {
+                panic!("{label:?}: {e}");
+            }
+        }
+    }
 
     #[test]
     fn the_dev_mode_hotkey_turns_dev_mode_on_and_off() {
