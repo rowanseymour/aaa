@@ -1476,6 +1476,16 @@ fn a_build_flare_on_a_hurt_unit_sends_it_to_recover() {
 }
 
 #[test]
+fn ships_never_go_to_recover() {
+    let mut w = hurt_and_flared(0.3);
+    for u in w.organizations[1].units.clone() {
+        w.units[u].domain = tgmap::Domain::Naval;
+    }
+    let orders = planner(vec![recovers_only_above_1000()]).thought(&w, 1);
+    assert!(!runs(&orders, 1), "{orders:?}");
+}
+
+#[test]
 fn a_build_flare_alone_gives_no_recover_goal() {
     // Hurt, but not enough to want to recover.
     let w = hurt_and_flared(0.6);

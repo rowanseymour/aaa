@@ -335,7 +335,7 @@ fn recover(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let rec = planner.ego().goal_engine.recover.clone();
     let mut out = Vec::new();
     for &r in &picture.organizations {
-        if !picture.fights(r) {
+        if !picture.fights(r) || !recovers(picture.world, r) {
             continue;
         }
         let under_way = planner.serving_of(r) == Some(&Key::Recover(r));
@@ -747,6 +747,15 @@ fn fight_region(world: &World, key: &Key) -> Option<usize> {
         Key::AttackThing(piece) | Key::DefendThing(piece) => world.regions.at(world.middle(piece)),
         _ => None,
     }
+}
+
+/// Whether the organization at `r` ever has a recover goal: only what moves
+/// on land, never a ship ([computer-players#who-recovers]).
+///
+/// [computer-players#who-recovers]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/computer-players.toml
+fn recovers(world: &World, r: usize) -> bool {
+    (world.survivors(r)).any(|u| world.units[u].speed_max > 0.0)
+        && (world.survivors(r)).all(|u| world.units[u].domain == tgmap::Domain::Land)
 }
 
 /// Whether the organization at `r` is an enemy of `player`'s on the map.
