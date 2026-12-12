@@ -1592,12 +1592,11 @@ impl Lookup {
     }
 }
 
-/// [`GroundSize`]'s size from the view's `ground_size`, where it sets it,
-/// and the model's foot reach `foot`: each of its numbers that's 0 is
-/// twice the foot's reach on that axis.
+/// [`GroundSize`]'s size: twice the view's `ground_size` on each axis it
+/// sets, or else twice the model's foot reach `foot` there.
 fn ground_size(set: Option<[f32; 2]>, foot: [f32; 2]) -> Vec2 {
     let [across, along] = set.unwrap_or_default();
-    let either = |set: f32, reach: f32| if set == 0.0 { 2.0 * reach } else { set };
+    let either = |set: f32, reach: f32| 2.0 * if set == 0.0 { reach } else { set };
     Vec2::new(either(across, foot[0]), either(along, foot[1]))
 }
 
@@ -2043,11 +2042,11 @@ mod tests {
         assert_eq!(ground_size(None, [1.32, 7.79]), Vec2::new(2.64, 15.58));
         assert_eq!(
             ground_size(Some([4.0, 0.0]), [1.0, 2.0]),
-            Vec2::new(4.0, 4.0)
+            Vec2::new(8.0, 4.0)
         );
         assert_eq!(
             ground_size(Some([4.0, 6.5]), [1.0, 2.0]),
-            Vec2::new(4.0, 6.5)
+            Vec2::new(8.0, 13.0)
         );
     }
 
