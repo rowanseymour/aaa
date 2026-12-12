@@ -41,6 +41,18 @@ impl PartialEq for Id {
 
 impl Eq for Id {}
 
+impl PartialEq<str> for Id {
+    fn eq(&self, other: &str) -> bool {
+        self.0.eq_ignore_ascii_case(other)
+    }
+}
+
+impl PartialEq<&str> for Id {
+    fn eq(&self, other: &&str) -> bool {
+        self.0.eq_ignore_ascii_case(other)
+    }
+}
+
 impl Hash for Id {
     fn hash<H: Hasher>(&self, state: &mut H) {
         for b in self.folded() {
@@ -92,5 +104,8 @@ mod tests {
             .map(Id::to_string)
             .collect();
         assert_eq!(sorted, ["A", "a_", "b", "C"]);
+        let tank = Id::from("USA_Tank");
+        assert!(tank == "usa_tank");
+        assert!(tank != "usa_tanks");
     }
 }

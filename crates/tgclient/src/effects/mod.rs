@@ -425,7 +425,7 @@ impl Effects {
             for state in entered {
                 let cues = by_state(&o.entered, state.as_str());
                 self.queue(at, &cues, Source::Thing(me), None);
-                if *state == Id::from(DEAD) {
+                if *state == DEAD {
                     self.queue(at, &o.destroyed, Source::Thing(me), None);
                 }
             }

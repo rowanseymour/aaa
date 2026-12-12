@@ -63,10 +63,7 @@ pub(crate) struct Campaigns {
 
 impl Campaigns {
     pub(crate) fn of(game: &tgdata::GameData) -> Self {
-        let rule = game
-            .lobby_rules()
-            .into_iter()
-            .find(|r| r.id == Id::from(DIFFICULTY));
+        let rule = game.lobby_rules().into_iter().find(|r| r.id == DIFFICULTY);
         let difficulties = match rule.as_ref().map(|r| &r.kind) {
             Some(tgdata::RuleKind::Choice(choices)) => (choices.iter())
                 .map(|c| (c.id.clone(), c.name.clone()))

@@ -306,10 +306,7 @@ impl Arrivals<'_> {
             return;
         };
         let names = &mut self.terrain.names;
-        let index = match names
-            .iter()
-            .position(|n| Id::from(n.as_str()) == *variation)
-        {
+        let index = match names.iter().position(|n| *variation == n.as_str()) {
             Some(i) => i,
             None => {
                 names.push(variation.to_string());

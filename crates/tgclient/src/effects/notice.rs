@@ -124,7 +124,7 @@ pub(super) fn changes<'a>(before: &'a [Id], after: &'a [Id]) -> (Vec<&'a Id>, Ve
 
 pub(super) fn by_state(cues: &[(Id, VfxCue)], state: &str) -> Vec<VfxCue> {
     cues.iter()
-        .filter(|(s, _)| s.as_str().eq_ignore_ascii_case(state))
+        .filter(|(s, _)| *s == state)
         .map(|(_, c)| c.clone())
         .collect()
 }

@@ -522,10 +522,7 @@ pub(crate) fn commission(world: &mut World, args: &[&str]) -> Reply {
     let b = selected_building(world)?;
     let raising = &world.resource::<Raising>().0;
     let hq = &world.resource::<Sim>().0.buildings[b].template;
-    let listed = raising
-        .list(hq.as_str())
-        .iter()
-        .find(|t| t.as_str().eq_ignore_ascii_case(template));
+    let listed = raising.list(hq.as_str()).iter().find(|&t| t == template);
     let template = listed.ok_or_else(|| format!("{hq} doesn't commission {template}"))?;
     let (building, template) = (b, template.clone());
     let sim = &world.resource::<Sim>().0;
@@ -589,8 +586,7 @@ pub(crate) fn research(world: &mut World, args: &[&str]) -> Reply {
     let player = playing(world)?;
     let b = selected_building(world)?;
     let sim = &world.resource::<Sim>().0;
-    let listed = (sim.research_list(b).iter())
-        .find(|r| r.technology.as_str().eq_ignore_ascii_case(technology));
+    let listed = (sim.research_list(b).iter()).find(|r| r.technology == *technology);
     let Some(item) = listed else {
         let template = &sim.buildings[b].template;
         return Err(format!("{template} doesn't research {technology}"));
@@ -718,7 +714,7 @@ pub(super) fn detach_hero(world: &mut World, args: &[&str]) -> Reply {
 fn held_hero(sim: &tgsim::World, player: u32, word: &str) -> Result<Id, String> {
     (sim.heroes(player).iter())
         .map(|h| &h.hero)
-        .find(|h| h.as_str().eq_ignore_ascii_case(word))
+        .find(|&h| *h == word)
         .cloned()
         .ok_or_else(|| format!("kingdom {player} holds no hero {word}"))
 }

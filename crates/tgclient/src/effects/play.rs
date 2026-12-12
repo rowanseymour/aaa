@@ -39,7 +39,7 @@ pub(super) fn detail_allows(critical: bool, detail: f32, roll: f32) -> bool {
 pub(super) fn terrain_allows(filter: Option<&Id>, group: Option<&Id>) -> bool {
     match filter {
         None => true,
-        Some(f) => group.is_some_and(|g| g.as_str().eq_ignore_ascii_case(f.as_str())),
+        Some(f) => group == Some(f),
     }
 }
 

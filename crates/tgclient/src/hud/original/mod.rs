@@ -794,9 +794,7 @@ pub(crate) fn skin(game: &tgdata::GameData, sim: &Sim, local: &Local) -> Option<
         .and_then(|p| sim.0.sides.player(p))
         .and_then(|p| p.nation.clone())?;
     let nations = game.nations();
-    let nation = nations
-        .into_iter()
-        .find(|n| n.id == tgdata::Id::from(nation.as_str()))?;
+    let nation = nations.into_iter().find(|n| n.id == nation.as_str())?;
     game.skin(&nation.skin)
 }
 

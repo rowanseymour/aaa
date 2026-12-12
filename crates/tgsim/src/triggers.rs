@@ -2200,7 +2200,7 @@ mod tests {
         let [change] = w.triggers.suns.as_slice() else {
             panic!("one sun change, not {:?}", w.triggers.suns);
         };
-        assert_eq!(change.sun, "sun_night".into());
+        assert_eq!(change.sun, "sun_night");
         assert_eq!(change.seconds, 3600.0);
         assert!(change.at > 0.0 && change.at <= w.time);
     }
