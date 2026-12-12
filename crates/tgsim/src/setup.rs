@@ -534,6 +534,7 @@ impl World {
             awaited: m.lost.is_some(),
             walking_out: false,
             stepped_from: None,
+            set_off: false,
             walk_out_checks: 0,
             short_route_at: None,
             descent: None,

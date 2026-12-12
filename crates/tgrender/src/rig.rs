@@ -890,15 +890,19 @@ impl Playing {
     }
 
     /// Switches between idling and moving at `speed`, for rigs with a
-    /// moving animation.
+    /// moving animation. Setting off ends what it was playing once
+    /// ([stances](../../../docs/spec/stances.toml#move-ends-animation)).
     pub fn set_moving(&mut self, speed: Option<f32>) {
-        if self.held {
+        if self.held || self.dying() {
             return;
         }
         let speed = speed.filter(|_| set_of(&self.rig, self.look).moving.is_some());
         if speed.is_some() != self.moving.is_some() {
             self.time = 0.0;
             self.posed = false;
+            if speed.is_some() {
+                self.once = None;
+            }
         }
         self.moving = speed;
     }
@@ -1474,6 +1478,55 @@ mod tests {
         // A look without its own set plays the plain one's.
         p.set_look(Some("prone"));
         assert_eq!((p.look, p.time), (None, 0.0));
+    }
+
+    #[test]
+    fn setting_off_ends_a_fidget_for_the_move_animation() {
+        let clip = |length| Clip {
+            channels: Vec::new(),
+            speed: 1.0,
+            length,
+        };
+        let rig = Rig {
+            nodes: Vec::new(),
+            index: HashMap::new(),
+            meshes: Vec::new(),
+            own: ClipSet {
+                idle: clip(3.0),
+                moving: Some(clip(1.0)),
+                abilities: vec![("fidget5".into(), clip(10.0))],
+                deaths: vec![("die1".into(), clip(2.0))],
+            },
+            own_file: false,
+            looks: Vec::new(),
+        };
+        let mut p = Playing {
+            rig: Arc::new(rig),
+            joints: Vec::new(),
+            time: 2.0,
+            moving: None,
+            once: None,
+            pace: Pace::default(),
+            phase: None,
+            held: false,
+            look: None,
+            turned: Vec::new(),
+            posed: false,
+        };
+        assert!(p.use_ability("fidget5"));
+        p.advance(1.0);
+        p.set_moving(Some(4.0));
+        assert!(!p.busy());
+        assert_eq!(p.time, 0.0);
+        // Nothing of it comes back once he stops.
+        p.advance(0.5);
+        p.set_moving(None);
+        assert!(!p.busy());
+        assert_eq!(p.time, 0.0);
+        // A death isn't cut short.
+        p.die(Some("die1"), 0.0);
+        p.set_moving(Some(4.0));
+        assert!(p.busy());
     }
 
     #[test]

@@ -1071,6 +1071,9 @@ pub struct Unit {
     /// Where it stood and how it faced as its last step of driving began,
     /// what it overlapped then being no obstacle to its walk out.
     pub(crate) stepped_from: Option<([f32; 2], [f32; 2])>,
+    /// Whether it's set off along its route, taking its first step, and
+    /// not stood still since: what it plays then is its move animation.
+    set_off: bool,
     /// How many times it's found no room to stand on its walk out.
     pub(crate) walk_out_checks: u8,
     /// The game time it last worked out a short-range route.
@@ -2197,7 +2200,7 @@ digest!(Unit {
     turrets, health,
     health_factor,
     fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mended, died, death, dying, stance, stance_due,
-    stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, walking_out, stepped_from, walk_out_checks, short_route_at, descent,
+    stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, walking_out, stepped_from, set_off, walk_out_checks, short_route_at, descent,
     aloft, landed, summoning_till, properties, airbase, defender,
 } skip {
     // Its template's.

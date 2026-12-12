@@ -248,6 +248,23 @@ impl Unit {
         !self.course.path.is_empty()
     }
 
+    /// Whether it's walking: set off along its route and not stood still
+    /// since, which it plays its move animation for
+    /// ([stances](../../../docs/spec/stances.toml#move-ends-animation)).
+    pub fn walking(&self) -> bool {
+        self.set_off && self.moving()
+    }
+
+    /// Ends what it was playing as it sets off with its first step,
+    /// taking up any stance that was waiting on that.
+    fn take_first_step(&mut self) {
+        if !self.set_off {
+            self.set_off = true;
+            (self.playing, self.idle_until) = (0.0, None);
+            self.take_due_stance(0.0);
+        }
+    }
+
     /// Whether it's still on the map and in one piece.
     pub fn alive(&self) -> bool {
         self.died.is_none() && self.left.is_none() && !self.awaited
@@ -348,6 +365,7 @@ impl Unit {
     /// Stops it where it is, with nowhere left to go.
     pub(crate) fn halt(&mut self) {
         self.course = Course::default();
+        self.set_off = false;
     }
 
     /// Stands it at `at` facing `facing` as if just made: still, with
@@ -466,7 +484,7 @@ impl Unit {
     /// it's time it looked at how its move is going, or what `blocker`
     /// finds in the way of its step, which it doesn't take, looking again
     /// at once.
-    fn drive(
+    pub(crate) fn drive(
         &mut self,
         (top, own): (f32, f32),
         reach: f32,
@@ -519,6 +537,9 @@ impl Unit {
             return Err(b);
         }
         self.stepped_from = Some((self.position, self.facing));
+        if go > 0.0 {
+            self.take_first_step();
+        }
         self.position = to;
         if ends || within(self.position, leg.aim, AT_AIM) {
             self.pass();
@@ -2153,7 +2174,7 @@ impl World {
             // as does one using an ability till the use is over.
             let using = unit.using.is_some() || now < unit.used_till;
             if using || waiting[r] && unit.astray.is_none() && unit.errand.is_none() {
-                unit.speed = 0.0;
+                (unit.speed, unit.set_off) = (0.0, false);
                 continue;
             }
             let top = match (unit.astray, unit.errand) {
@@ -2213,6 +2234,9 @@ impl World {
                 self.end_area_stage(u);
             }
             self.arrive_or_try_again(u, (!alone).then_some(facing));
+            if !self.units[u].moving() {
+                self.units[u].set_off = false;
+            }
             if moving && self.units[u].course.path.is_empty() {
                 self.judge_with(u, &mut zones);
                 if self.units[u].walking_out {

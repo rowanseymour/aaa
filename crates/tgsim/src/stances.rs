@@ -19,7 +19,7 @@ const STATES: [&str; 4] = [DEAD, FALLING, ENGAGED, UNDER_SIEGE];
 impl crate::Unit {
     /// Takes up the stance it's waiting to, once what it's playing ends by
     /// game time `now`.
-    fn take_due_stance(&mut self, now: f32) {
+    pub(crate) fn take_due_stance(&mut self, now: f32) {
         if now >= self.playing
             && let Some(due) = self.stance_due.take()
         {
@@ -512,6 +512,27 @@ mod tests {
         w.keep_idling();
         w.keep_idling();
         assert_eq!(w.units[0].fidget.as_ref().map(|f| f.0), Some(scratched));
+    }
+
+    #[test]
+    fn setting_off_ends_what_he_plays_and_takes_a_waiting_change() {
+        let mut w = kneeling();
+        shoot(&mut w);
+        under_fire(&mut w);
+        w.keep_stances();
+        assert_eq!(w.units[0].stance, None);
+        // Ordered off, he's still playing his shot till his first step.
+        let [x, y] = w.units[0].position;
+        w.units[0].take(vec![[x + 10.0, y]], false);
+        assert!(!w.units[0].walking());
+        let step = w.units[0].drive((2.0, 2.0), 0.1, crate::TICK, |_, _, _| None);
+        assert!(step.is_ok());
+        assert!(w.units[0].walking());
+        assert_eq!(w.units[0].stance, Some(Id::from("kneel")));
+        assert!(w.units[0].playing <= w.time);
+        // Stopped, he idles afresh.
+        w.units[0].halt();
+        assert!(!w.units[0].walking());
     }
 
     #[test]
