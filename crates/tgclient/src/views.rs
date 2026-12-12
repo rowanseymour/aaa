@@ -778,7 +778,7 @@ pub(crate) fn show_units(
         }
         if let Some(mut playing) = playing.filter(|_| unit.alive()) {
             let speed = sim.0.organizations[unit.organization].speed;
-            playing.set_moving(unit.moving().then_some(speed));
+            playing.set_moving(unit.walking().then_some(speed));
         }
     }
 }

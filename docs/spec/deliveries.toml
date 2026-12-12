@@ -309,6 +309,23 @@ tags = ["code", "data"]
 text = '''When it reaches the ground the `falling` state ends. A unit with a character then plays its `SUMMON` animation (`summon1`, the `Landing.kf` of its character component) and is in the `summoning` state while it plays: from the moment it reaches the ground, for the `[Animation]`'s `length` in seconds (1 when the data leaves it out), not the `.kf` file's own length. No AA `SummonAnimation` sets `length`, so it's 1 second.'''
 
 [[topic.rule]]
+id = "first-move-after-landing"
+tags = ["code"]
+text = '''
+Nothing is timed from his touchdown. An order to move that reaches him while he falls fails at once, his order to his place on leaving the plane included, so he lands with no move under way. A falling man isn't [with his regiment](movement.toml#with-regiment), and he goes on counting as away until he's next judged, so the first thing to set him moving is whichever comes first:
+- his own look as a resting member away from his regiment ([stray-resting](movement.toml#stray-resting)), every 2 seconds, which sends him back to it; if by then he has been judged inside its zone, it does nothing;
+- once he's judged inside the zone (within about a second, if he landed in it), his regiment's next look, every 2 seconds, which sends him to his place ([going-back](movement.toml#going-back)).
+
+So a man sets off anywhere from at once to about 3 seconds after touching down. The regiment's leader is the exception: he always counts as with it, falling or not, so neither of these moves him. The regiment comes to him ([regiment-follows-leader](#regiment-follows-leader)), and he walks only if it sends its members to their places again ([formation-recheck](#formation-recheck)). When that comes within his 1-second landing animation, the animation is cut short (below).
+'''
+
+[[topic.rule]]
+id = "landing-cut-short"
+tags = ["code"]
+text = '''If he sets off before his landing animation ends, it's cut short as any animation is ([stances](stances.toml#move-ends-animation)), and the `summoning` state, which only that animation's end clears, stays on him for good. A man left `summoning` isn't set idling by a stop, and a stop doesn't drop a use he has under way ([combat](combat.toml#use-cut-short)).'''
+quirk = '''`summoning` is evidently meant to last only as long as the landing animation.'''
+
+[[topic.rule]]
 id = "falling-not-with-regiment"
 tags = ["code"]
 text = '''While it falls a member doesn't count as with its regiment ([supply](supply.toml)).'''
@@ -335,7 +352,7 @@ text = '''The men don't stay in the line they came down in. A regiment keeps its
 [[topic.rule]]
 id = "falling-unit-cant-move"
 tags = ["code", "game"]
-text = '''He can't act on that while he falls: a falling unit doesn't move. Once down he runs to his place, and on arriving turns at once to the regiment's facing, like any member ending a move ([movement](movement.toml)). In `jpn-airborne-drop-3-landing.jpg` the first men down are already running, closer together than they landed. Whether he waits for his landing animation to finish first is an open question.'''
+text = '''He can't act on that while he falls: a falling unit doesn't move. Once down he runs to his place, and on arriving turns at once to the regiment's facing, like any member ending a move ([movement](movement.toml)). In `jpn-airborne-drop-3-landing.jpg` the first men down are already running, closer together than they landed. He doesn't wait for his landing animation to finish: when he first sets off is below ([first-move-after-landing](#first-move-after-landing)).'''
 
 [[topic.rule]]
 id = "falling-unit-cant-fight"
@@ -592,11 +609,6 @@ asked = 2026-11-14
 q = '''Do the first two men, whose landing points are the same to within 0.1, end up on one spot, or does the second get moved to a ring point because the first is in the way? The first is still in the air, well short of the spot, when the second's is chosen.'''
 by = "analysis"
 asked = 2026-11-14
-
-[[open]]
-q = '''Does a landed man wait for his landing animation before running to his place?'''
-by = "implementer"
-asked = 2026-11-13
 
 [[open]]
 q = '''Does any sound confirm the order? A unit ordered about plays its `WhenCommanded` reply ([sounds](sounds.toml#unit-replies)); whether that covers this order to a building, and which HQs name one, wasn't checked.'''

@@ -1159,7 +1159,13 @@ text = '''
 [[topic.rule]]
 id = "actor-performs-animation"
 tags = ["code", "data"]
-text = '''`actor_performs_animation` (`ma_actor`, `ma_animation`): the thing plays that animation of its model (`build1`). Fails if it has no such animation.'''
+text = '''
+`actor_performs_animation` (`ma_actor`, `ma_animation`): the thing plays that animation of its model (`build1`) once, for its `length`, then goes back to idling ([stances](stances.toml#idle-behaviour)). Fails if the thing isn't a man (has no `[CharacterComponent]`) or has no such animation.
+- A man on the move stops where he is to play it, but his move isn't dropped: he walks on at his move's next steer, which comes 0.3 to 1.3 seconds after the last one, and that cuts the animation short as below.
+- While it plays he's locked, as [actors-lock](#actors-lock) locks (without its stop), and he's unlocked as it ends.
+- Setting off cuts it short, as it does any animation ([stances](stances.toml#move-ends-animation)): an order given straight to him is still carried out while he's locked ([lock-allows-direct-orders](#lock-allows-direct-orders)). He then stays locked, since the unlock comes only with the animation's end, until a trigger unlocks him (`actors_unlock`, or one of the trigger orders that unlock first, [orders-unlock](#orders-unlock)).
+'''
+quirk = '''Staying locked after a cut-short animation looks unintended: the lock is evidently meant to last only as long as the animation.'''
 
 [[topic.rule]]
 id = "ability-used-by-kingdom"
