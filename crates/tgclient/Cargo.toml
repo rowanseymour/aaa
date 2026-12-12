@@ -24,3 +24,7 @@ toml = "1"
 directories = "6"
 ttf-parser = "0.25"
 jiff = "1"
+
+[dev-dependencies]
+# Names the systems and components a failing test reports.
+bevy = { version = "0.20", default-features = false, features = ["debug"] }
