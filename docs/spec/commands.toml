@@ -210,7 +210,11 @@ plus Team Commands in slot 8 when the side has an ally ([packing-unpacking-no-co
 [[topic.rule]]
 id = "carrier-commands"
 tags = ["code", "data"]
-text = '''A carrier offers Move (0), Deploy to Location (1, its paratrooper regiments, which come by air transport), Stop (3), and the air commands of a thing with a stock of planes ([airfields](airfields.toml#carrier-is-airfield)). It has no `[PerformerComponent]`, so no Attack and no Bombard, and like the battleship it has no Run, Guard, Explore, Disband, Sell, Raze, Deploy or Set Rally Point, for the same reasons.'''
+text = '''
+A carrier offers Move (0), Stop (3), and the air commands of a thing with a stock of planes ([airfields](airfields.toml#carrier-is-airfield)). It has no `[PerformerComponent]`, so no Attack and no Bombard, and like the battleship it has no Run, Guard, Explore, Disband, Sell, Raze, Deploy or Set Rally Point, for the same reasons.
+
+It has no Deploy to Location button either, though its list names the paratrooper regiments, which come by air transport: both entries are always hidden for a carrier ([deliveries](deliveries.toml#runway-launch)), and a button with no entry offered doesn't show ([deploy-or-deploy-to-location](#deploy-or-deploy-to-location)). Slot 1 stays empty.
+'''
 
 [[topic.rule]]
 id = "water-transport-commands"

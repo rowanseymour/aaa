@@ -198,6 +198,22 @@ tags = ["code"]
 text = '''AA: the order joins the building's queue, takes the template's recruit time, and has the regiment and building limits checked when it reaches the front: [economy](economy.toml#paying-for-commissions).'''
 
 [[topic.rule]]
+id = "battleship-queue"
+tags = ["code", "data"]
+text = '''
+A battleship's queue is a building's in every way: its orders queue one at a time with the same times, the queue shows on its panel in place of the description ([object display](object-display.toml#description-gives-way-to-queue)), and cancelling an item refunds it in full ([economy](economy.toml#paying-for-commissions)). It keeps building while the ship moves, fires or is fired on: it pauses only for what pauses any queue, and a battleship relays no supply, so never for that.
+- When the ship is sunk its queue stops where it is and builds nothing more. Each item still in it is refunded in full to the owner when the wreck leaves the map, after it has sunk ([whole-queue-cancelled](economy.toml#whole-queue-cancelled)), not at the moment it's sunk. A boat already sent carries on ([boat-returns](deliveries.toml#boat-returns)).
+'''
+
+[[topic.rule]]
+id = "battleship-cost-and-needs"
+tags = ["code", "data"]
+text = '''
+Nothing about a battleship's recruits differs from a building's in cost or time: the cost is scaled by the `RECRUIT_COST` multipliers the ship carries ([economy](economy.toml#paying-for-commissions)), and the time is the template's, whoever recruits it. In the shipped data only a handicap's multiplier reaches a ship; the technologies that change recruit costs apply only to the HQs they name.
+- The entries need no supply and no building of the side. The amphibious regiment needs only `tech_battleship` of the recruiter, which the ship carries ([amphibious-regiment-example](#amphibious-regiment-example)), and the Marines `marine_deployment`; the amphibious Corps truck needs nothing. So a battleship offers both unless the map's restrictions bar one ([type-allowance](#type-allowance)), and an order for one is held only by what holds any recruit: the side's funds when it's given and its limits when it reaches the front of the queue.
+'''
+
+[[topic.rule]]
 id = "kohan-ii-no-queue"
 tags = ["code", "data"]
 text = '''

@@ -458,7 +458,7 @@ text = '''The landing point is good only if it's on the map and it, or one of th
 [[topic.rule]]
 id = "boat-recruited-and-hq"
 tags = ["code"]
-text = '''"<template name> recruited" and the HQ place work as for a plane.'''
+text = '''"<template name> recruited" is posted as for a plane. A battleship isn't an HQ, so no HQ place is held for anything it recruits: its orders are never refused for a full HQ, the boat takes no place in any HQ's panel, and the regiment comes ashore attached to no HQ ([recruiting](recruiting.toml#recruit-hq)), out of supply until the player attaches it ([supply](supply.toml#attach-order)).'''
 
 [[topic.rule]]
 id = "boat-sails"
@@ -482,8 +482,13 @@ text = '''As soon as the regiment's leader is ashore the regiment is ordered to 
 
 [[topic.rule]]
 id = "boat-returns"
-tags = ["code"]
-text = '''When all are out and none is still walking to its place (looked at every 0.3 seconds), the boat sails back to its ship and is taken off the map there; if the ship is gone by then, the boat stays where it is, idle. A boat that gets home without having put anything out posts "Could not unload <template name> - funds returned" (`transport_error_unloading`) and refunds the cost.'''
+tags = ["code", "guess"]
+text = '''
+When all are out and none is still walking to its place (looked at every 0.3 seconds), the boat sails back to its ship; if the ship is gone by then, the boat stays where it is, idle. A boat that gets home without having put anything out posts "Could not unload <template name> - funds returned" (`transport_error_unloading`) and refunds the cost.
+- It heads for the ship itself, not the place it was launched from: if the ship moves, the boat follows it, as a unit moving onto a thing does ([movement](movement.toml#exact-arrival-moves)), and the ship is no obstacle to its route.
+- It is home, and taken off the map, as soon as its soft shape touches the ship's (within the distance it covers in one step), wherever round the ship that is; its route running out within 0.1 of the ship's position, which the touch nearly always comes before, counts too.
+- A sunk ship is still its home until its wreck leaves the map, so a boat that reaches the wreck is taken off as usual. If the wreck leaves the map while the boat is on its way, the boat stops where it is, idle, as when the ship was gone before it set off.
+'''
 
 [[topic.rule]]
 id = "water-transport-from-land"
@@ -643,3 +648,8 @@ asked = 2026-11-13
 q = '''Does the computer player order a battleship's amphibious Corps truck without a place, which would take the plain recruit path in [recruiting](recruiting.toml#a-single-unit)?'''
 by = "analysis"
 asked = 2026-11-13
+
+[[open]]
+q = '''How does the player select the boat of a battleship's delivery? A boat is selected from the HQ place it holds ([commands](commands.toml#water-transport-commands)), and a battleship's boat holds none, so whether it can be selected and ordered at all (by clicking it on the map, say) is untraced.'''
+by = "analysis"
+asked = 2026-12-12
