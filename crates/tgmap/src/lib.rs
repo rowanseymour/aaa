@@ -30,7 +30,7 @@ pub use buildings::Building;
 pub use cameras::Camera;
 pub use ground::{Ground, Tilt};
 pub use obstacle::Obstacle;
-pub use orders::{Carried, Orders};
+pub use orders::{Carried, Orders, put_unloading};
 pub use outline::Outline;
 pub use path_areas::{Chain, MOST_AREAS, PathArea, PathAreas};
 pub use pathing::{Domain, Pathing, Zone};
@@ -158,6 +158,9 @@ pub struct Map {
     /// For a saved game, the planes it had out: their flight, mind and
     /// what they carry. Each is among its things too, as a unit.
     pub aloft: Vec<Aloft>,
+    /// For a saved game, the boats it had on a trip. Each is among its
+    /// things too, as a unit.
+    pub afloat: Vec<Afloat>,
     /// For a saved game, its sorties under way.
     pub sorties: Vec<SortieRecord>,
     /// For a saved game, what each building or unit that houses planes
@@ -213,6 +216,34 @@ impl Aloft {
             aircraft: actor.aircraft()?.clone(),
             mind: actor.aircraft_mind()?.clone(),
             transport: actor.transport().cloned(),
+        })
+    }
+}
+
+/// A boat a saved game had on a trip ([saved-games#load-boat-carries-on]).
+///
+/// [saved-games#load-boat-carries-on]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+#[derive(Debug, Clone, PartialEq)]
+pub struct Afloat {
+    pub id: u32,
+    pub transport: tgck::map::Transport,
+    /// When it puts its next passenger out, if it's unloading.
+    pub unloading: Option<f32>,
+}
+
+impl Afloat {
+    /// What `thing` is bringing, if it's a transport given a delivery
+    /// that doesn't fly.
+    fn of(thing: &Thing) -> Option<Afloat> {
+        let actor = thing.actor()?;
+        if actor.aircraft().is_some() {
+            return None;
+        }
+        let transport = actor.transport().filter(|t| t.assigned)?.clone();
+        Some(Afloat {
+            id: thing.head.id,
+            transport,
+            unloading: actor.mind().and_then(orders::unloading),
         })
     }
 }
@@ -436,6 +467,10 @@ impl Map {
             .flat_map(|t| std::iter::once(t).chain(t.members()))
             .filter_map(Aloft::of)
             .collect();
+        let afloat: Vec<Afloat> = (things.iter())
+            .flat_map(|t| std::iter::once(t).chain(t.members()))
+            .filter_map(Afloat::of)
+            .collect();
         let sorties = map.sorties().map_err(err)?;
         let stocks: HashMap<u32, tgck::map::Denizen> = (things.iter())
             .flat_map(|t| std::iter::once(t).chain(t.members()))
@@ -491,6 +526,7 @@ impl Map {
         if saved {
             made.flying = flying;
             made.aloft = aloft;
+            made.afloat = afloat;
             made.sorties = sorties;
             made.stocks = stocks;
             made.explored = explored;
@@ -723,6 +759,7 @@ impl Map {
             explored_things: HashMap::new(),
             flying: Vec::new(),
             aloft: Vec::new(),
+            afloat: Vec::new(),
             sorties: Vec::new(),
             stocks: HashMap::new(),
             generals: HashMap::new(),

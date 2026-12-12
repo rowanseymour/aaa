@@ -83,16 +83,43 @@ pub struct Boat {
     /// Whether what it put out has been sent on.
     sent: bool,
     sealift: Sealift,
+    /// The template of what it brings.
+    template: Id,
     /// The name a trigger gave what it brings, empty for none.
     name: String,
 }
 
 crate::hash::digest!(Boat {
-    unit, owner, from, landing, leg, aboard, released, sent, name,
+    unit, owner, from, landing, leg, aboard, released, sent, template, name,
 } skip {
     // Fixed by the game's data.
     sealift,
 });
+
+/// What a save keeps of a boat's trip ([saved-games#save-boat]).
+///
+/// [saved-games#save-boat]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedTrip {
+    /// The template of what it brings.
+    pub cargo: Id,
+    /// Where it appeared, and goes back to.
+    pub from: [f32; 2],
+    pub landing: [f32; 2],
+    /// Whether it has begun putting out what it brings, which, once all
+    /// is out, is what has it taken off the map when it gets back.
+    pub started: bool,
+    /// How many it brings, and how many of those it has put out or no
+    /// longer will.
+    pub members: usize,
+    pub delivered: usize,
+    /// The thing id of the regiment it's putting out.
+    pub regiment: Option<u32>,
+    /// When it puts the next out, if it's unloading.
+    pub unloading: Option<f32>,
+    /// The name a trigger gave what it brings, empty for none.
+    pub name: String,
+}
 
 impl Boat {
     /// The template of what it's yet to begin putting out.
@@ -160,9 +187,145 @@ impl World {
             released: 0,
             sent: false,
             sealift,
+            template: template.clone(),
             name: name.to_string(),
         });
         true
+    }
+
+    /// The boat on a trip whose unit is at `u`, by index into
+    /// [`World::boats`].
+    pub fn boat_of(&self, u: usize) -> Option<usize> {
+        (self.boats.iter()).position(|b| b.unit == u && b.leg != Leg::Over)
+    }
+
+    /// What a save keeps of the trip of the boat at `b`
+    /// ([saved-games#save-boat]): sailing out, unloading, sailing back,
+    /// or stranded with what it brought still aboard.
+    ///
+    /// [saved-games#save-boat]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    pub fn saved_trip(&self, b: usize) -> SavedTrip {
+        let boat = &self.boats[b];
+        let members = match &boat.aboard {
+            Aboard::Cargo(cargo) => cargo.members(),
+            &Aboard::Organization(r) => self.organizations[r].units.len(),
+            Aboard::Lost => boat.released,
+        };
+        let r = self.units[boat.unit].organization;
+        let (started, delivered, unloading) = match (&boat.aboard, boat.leg) {
+            (Aboard::Cargo(_), Leg::Out) => (false, 0, None),
+            (Aboard::Cargo(_), Leg::Unloading(due)) => (false, 0, Some(due)),
+            // Stranded, all it brings being as good as out: going round
+            // its loop, it's unloading again whenever it stops.
+            (Aboard::Cargo(_), _) => {
+                let unloading = (!self.underway(r)).then_some(self.time);
+                (false, members, unloading)
+            }
+            (_, Leg::Unloading(due)) => (true, boat.released, Some(due)),
+            _ => (true, members, None),
+        };
+        SavedTrip {
+            cargo: boat.template.clone(),
+            from: boat.from,
+            landing: boat.landing,
+            started,
+            members,
+            delivered,
+            // A single thing is no regiment to put more into.
+            regiment: (boat.organization())
+                .filter(|&r| !self.lone(r))
+                .map(|r| self.organizations[r].id),
+            unloading,
+            name: boat.name.clone(),
+        }
+    }
+
+    /// Sets the boats a saved game had on a trip going on with it
+    /// ([saved-games#load-boat-carries-on]): each boat, a unit already
+    /// with its route, sails on, puts out what it has yet to, and sails
+    /// back, as in play. Which way it's going is told by whether it has
+    /// begun putting its cargo out ([saved-games#load-boat-way-back]);
+    /// those still aboard are made again from its cargo's template into
+    /// the regiment it's putting out ([saved-games#load-boat-passengers]).
+    /// A ship's boat, with no point it appeared at, is left where it is.
+    ///
+    /// [saved-games#load-boat-carries-on]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-boat-way-back]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-boat-passengers]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    pub(crate) fn resume_boats(&mut self, afloat: &[tgmap::Afloat]) {
+        for saved in afloat {
+            let transport = &saved.transport;
+            let Some(Some(from)) = transport.summon else {
+                log::warn!("boat {}: a ship's boat isn't resumed", saved.id);
+                continue;
+            };
+            let template = Id::from(transport.template.as_str());
+            let Some(sealift) = self.rules.sealifts.get(&template).cloned() else {
+                log::warn!("boat {}: no boat carries {template}", saved.id);
+                continue;
+            };
+            let Some(unit) = self.units.iter().position(|u| u.id == saved.id) else {
+                continue;
+            };
+            let owner = self.organizations[self.units[unit].organization].owner;
+            let cargo = || {
+                let mut organization = self.rules.raisable.get(&template)?.clone();
+                organization.owner = owner;
+                Some(Aboard::Cargo(Cargo::Organization(Box::new(organization))))
+            };
+            let all_out = transport.delivered >= transport.to_deliver;
+            let (aboard, released, leg) = if !transport.started {
+                let Some(aboard) = cargo() else {
+                    log::warn!("boat {}: {template} can't be raised", saved.id);
+                    continue;
+                };
+                let leg = match (all_out, saved.unloading) {
+                    (true, _) => Leg::Stranded,
+                    (false, Some(due)) => Leg::Unloading(due),
+                    (false, None) => Leg::Out,
+                };
+                (aboard, 0, leg)
+            } else {
+                let regiment = (transport.last_delivered.filter(|&id| id != 0))
+                    .and_then(|id| self.organizations.iter().position(|o| o.id == id));
+                // With its regiment gone, or a single thing out, there's
+                // no more to come.
+                let (aboard, released) = match regiment {
+                    Some(r) if !all_out => {
+                        (Aboard::Organization(r), self.refill_aboard(r, &template))
+                    }
+                    Some(r) => (Aboard::Organization(r), self.organizations[r].units.len()),
+                    None => (Aboard::Lost, transport.delivered as usize),
+                };
+                let leg = match saved.unloading {
+                    Some(due) => Leg::Unloading(due),
+                    None => Leg::Back,
+                };
+                (aboard, released, leg)
+            };
+            // In play it's sent on once its leader's ashore, so one saved
+            // before then has no order yet, and is sent on when it is.
+            let sent = match aboard {
+                Aboard::Organization(r) => {
+                    let leader = self.organizations[r].primary.unwrap_or(0);
+                    leader < released && self.underway(r)
+                }
+                _ => false,
+            };
+            self.boats.push(Boat {
+                unit,
+                owner,
+                from,
+                landing: transport.destination,
+                leg,
+                aboard,
+                released,
+                sent,
+                sealift,
+                template,
+                name: transport.delivered_name.clone().unwrap_or_default(),
+            });
+        }
     }
 
     /// Whether the organization at `r` is a boat on its trip, which goes
@@ -569,6 +732,143 @@ mod tests {
         run(&mut w, 10.0);
         assert!(w.units[boat].alive());
         assert_eq!(w.organizations.len(), 1);
+        assert_ne!(w.ledger(1).upkeep, before);
+    }
+
+    /// What a save keeps of the boat at `b`'s trip, as this project's
+    /// saves write it.
+    fn saved_boat(w: &World, b: usize) -> tgmap::Afloat {
+        let trip = w.saved_trip(b);
+        tgmap::Afloat {
+            id: w.units[w.boats[b].unit].id,
+            transport: tgck::map::Transport {
+                version: 6,
+                template: trip.cargo.to_string(),
+                layout: None,
+                destination: trip.landing,
+                started: trip.started,
+                assigned: true,
+                to_deliver: trip.members as u32,
+                delivered: trip.delivered as u32,
+                old: None,
+                last_delivered: Some(trip.regiment.unwrap_or(0)),
+                next_slot: 0,
+                cargo_cost: Vec::new(),
+                cargo_upkeep: Vec::new(),
+                summon: Some(Some(trip.from)),
+                delivered_name: Some(trip.name.clone()),
+                hq: Some(0),
+            },
+            unloading: trip.unloading,
+        }
+    }
+
+    /// Sails a company in on [`coast`] until `until` holds, then has the
+    /// boat's trip saved, put away and resumed from what was saved, as
+    /// loading does, those still aboard left out as in AA's saves.
+    fn resumed(until: impl Fn(&World) -> bool) -> World {
+        let mut w = coast();
+        assert!(sail(
+            &mut w,
+            "company",
+            [70.0, 40.0],
+            [30.0, 40.0],
+            "Marines"
+        ));
+        run_until(&mut w, 60.0, until);
+        let saved = saved_boat(&w, 0);
+        if let Some(r) = w.boats[0].organization() {
+            let released = w.boats[0].released;
+            w.organizations[r].units.truncate(released);
+        }
+        w.boats.clear();
+        w.resume_boats(&[saved]);
+        w
+    }
+
+    /// The companies on the map, by index into [`World::organizations`].
+    fn companies(w: &World) -> Vec<usize> {
+        (0..w.organizations.len())
+            .filter(|&r| w.organizations[r].template.as_str() == "company")
+            .collect()
+    }
+
+    #[test]
+    fn a_saved_boat_goes_on_with_its_trip_and_puts_all_it_brings_out_once() {
+        type Until = fn(&World) -> bool;
+        let stages: [(&str, Until); 5] = [
+            ("sailing out", |w| w.time >= 1.0),
+            ("one out", |w| w.boats[0].released == 1),
+            ("two out", |w| w.boats[0].released == 2),
+            ("all out", |w| w.boats[0].released == 3),
+            ("sailing back", |w| w.boats[0].leg == Leg::Back),
+        ];
+        for (stage, until) in stages {
+            let mut w = resumed(until);
+            assert_eq!(w.boats.len(), 1, "{stage}");
+            run_until(&mut w, 60.0, |w| w.boats[0].leg == Leg::Over);
+            let boat = w.boats[0].unit;
+            assert!(near(w.units[boat].position, [70.0, 40.0]), "{stage}");
+            let companies = companies(&w);
+            assert_eq!(companies.len(), 1, "{stage}");
+            let units = &w.organizations[companies[0]].units;
+            assert_eq!(units.len(), 3, "{stage}");
+            assert!(units.iter().all(|&u| !w.units[u].awaited), "{stage}");
+            let named = ("Marines".to_string(), w.organizations[companies[0]].id);
+            assert!(w.triggers.names.contains(&named), "{stage}");
+        }
+    }
+
+    #[test]
+    fn a_saved_boat_tells_its_way_out_from_its_way_back() {
+        let w = coast();
+        let mut sailing = w.clone();
+        assert!(sail(
+            &mut sailing,
+            "company",
+            [70.0, 40.0],
+            [30.0, 40.0],
+            ""
+        ));
+        run(&mut sailing, 1.0);
+        let out = sailing.saved_trip(0);
+        assert!(!out.started && out.delivered == 0 && out.unloading.is_none());
+        run_until(&mut sailing, 60.0, |w| w.boats[0].leg == Leg::Back);
+        let back = sailing.saved_trip(0);
+        assert!(back.started && back.delivered == 3 && back.unloading.is_none());
+        assert_eq!(
+            back.regiment,
+            Some(sailing.organizations[companies(&sailing)[0]].id)
+        );
+        // A single thing is no regiment.
+        let mut truck = w.clone();
+        assert!(sail(&mut truck, "truck", [70.0, 40.0], [30.0, 40.0], ""));
+        run_until(&mut truck, 60.0, |w| w.boats[0].leg == Leg::Back);
+        let back = truck.saved_trip(0);
+        assert!(back.started && back.delivered == 1 && back.regiment.is_none());
+    }
+
+    #[test]
+    fn a_saved_stranded_boat_stays_with_its_cargo() {
+        let mut w = coast();
+        w.scenery.push(tgmap::Obstacle {
+            position: [52.0, 41.0],
+            facing: [0.0, 1.0],
+            shape: Shape::Circle { radius: 8.0 },
+            soft: Shape::Circle { radius: 8.0 },
+        });
+        let before = w.ledger(1).upkeep;
+        assert!(sail(&mut w, "company", [70.0, 40.0], [30.0, 40.0], ""));
+        run_until(&mut w, 60.0, |w| w.boats[0].leg == Leg::Stranded);
+        let trip = w.saved_trip(0);
+        assert!(!trip.started && trip.delivered == trip.members);
+        let saved = saved_boat(&w, 0);
+        w.boats.clear();
+        w.resume_boats(&[saved]);
+        assert_eq!(w.boats[0].leg, Leg::Stranded);
+        run(&mut w, 10.0);
+        assert!(w.units[w.boats[0].unit].alive());
+        assert!(companies(&w).is_empty());
         assert_ne!(w.ledger(1).upkeep, before);
     }
 

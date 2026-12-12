@@ -477,6 +477,75 @@ A plane that was sent alone (a recon or attack of one) still has a sortie of its
 '''
 
 [[topic]]
+title = "Boats on a trip after loading"
+under = "What loading keeps and what it makes again"
+intro = '''What happens to a water transport saved partway through its trip: a trigger's boat ([deliveries](deliveries.toml#trigger-boat-appears)) or a ship's boat ([deliveries](deliveries.toml#boat-launch)), and the passengers it has put out. A boat is an ordinary unit with a mind, so [Orders and minds after loading](#orders-and-minds-after-loading) holds for it; what its transport fields mean is in [saved state](saved-state.toml#deliveries). What a save must write for one is under [save-boat](#save-boat).'''
+
+[[topic.rule]]
+id = "load-boat-carries-on"
+tags = ["code"]
+text = '''
+A boat carries on exactly where it was; nothing is started again and nothing is put out twice:
+- Sailing out (`uai_move`): it sails on along its saved route to the landing point and, arriving, starts unloading as in play.
+- Unloading (`uai_unload`): it puts the next passenger out once the game time passes the saved `unload_next`, then one every `deployment_delay` as before. The passengers already out are in the save as they were; the rest come from the layout as their turn comes ([load-boat-passengers](#load-boat-passengers)). When all are out it waits for them to reach their places ([load-boat-waits](#load-boat-waits)), then sails back.
+- Sailing back: a trigger's boat (`uai_move`, its route to the point it appeared at) is taken off the map on arriving there; a ship's boat (`uai_join`, its `move` block driving to its ship) is taken in by its ship.
+- Stranded (a trigger's boat whose regiment found no room): it goes on going round its endless loop ([deliveries](deliveries.toml#trigger-boat-stranded)), whichever part of it was saved.
+'''
+
+[[topic.rule]]
+id = "load-boat-way-back"
+tags = ["code"]
+text = '''
+Nothing marks which way a boat is going. What it does when it arrives anywhere, with no unloading running, depends only on its transport's `started`:
+- not set: it starts unloading where it is (`unload_next` set to the time then). That's arriving at the landing point; for a stranded boat (nothing left to put out) it's the loop.
+- set: it's taken off the map, unless it's a ship's boat going home (`uai_join`), which its ship takes in instead.
+
+So a boat on its way out has `started` clear and `num_delivered` 0; one on its way back has `started` set and `num_delivered` equal to `num_to_deliver`; a stranded one has `started` clear and `num_delivered` equal to `num_to_deliver`. A save that had `started` set on a boat sailing out would see it removed at the landing point with its cargo aboard; one with it clear on a boat sailing back would see it start unloading again there.
+'''
+
+[[topic.rule]]
+id = "load-boat-passengers"
+tags = ["code"]
+text = '''
+A boat's passengers are in the save only once they've been put out. Those still aboard are nothing but the layout and the counts in its transport (`next_slot`, `num_delivered`): each is made afresh from its slot's template when its turn comes, as in play, and put into the regiment `last_delivered` names. If that regiment isn't in the save (or is gone by then), unloading stops: the rest never come, and the boat sails back.
+- The regiment is in the save from the moment the first one is put out, with the members out so far. Until its leader is put out it stands where it appeared and has no order; the leader comes out in its slot's turn after loading, and the regiment is then ordered to the transport's `destination` as in play.
+- A passenger still walking from the boat to its place carries on walking and, once there, joins its regiment as in play ([deliveries](deliveries.toml#deployment-delay)).
+'''
+
+[[topic.rule]]
+id = "load-boat-waits"
+tags = ["code"]
+text = '''A boat that has put all its passengers out sails back only once none of them is still walking to its place, checked every 0.3 seconds. In play it counts them; the count isn't saved, only whether it's waiting (the actor state `unloading`, which loading keeps). So after loading the first passenger to reach its place ends the wait, even if others saved walking are still on their way; and a boat saved as waiting with no passenger walking waits for good.'''
+quirk = '''The count of passengers still walking is lost with the save, so a boat can leave a little early after loading.'''
+
+[[topic.rule]]
+id = "save-boat"
+tags = ["code"]
+text = '''
+What a save writes for a boat on a trip, as AA's own saves do. The boat is an ordinary unit of its side, with its mind and route saved as any unit's ([saved state](saved-state.toml#orders-and-minds)), and thing flag bit 2 (value 4) set, as every transport has. Its transport holds `template` and `layout` (its cargo), `assigned` set, `num_to_deliver` the layout's filled slots (1 for a single thing), the delivered name, and `hq` the HQ place for a ship's boat (0 for a trigger's). `destination` is the landing point for a trigger's boat and the aimed place for a ship's boat; `summon` is set to where a trigger's boat appeared, and a ship's boat has none, its mind's `target` naming its ship instead. Then, by where it is:
+
+| | List | Transport |
+|---|---|---|
+| Sailing out | `uai_move`: `move` running, to the landing point | `started` clear; `num_delivered`, `next_slot`, `last_delivered` 0; `cargo_cost` and `cargo_upkeep` the cargo's |
+| Arrived, none out yet | `uai_unload`: `unload` running, `unload_next` the time it arrived | as sailing out |
+| Unloading | `uai_unload`, `unload_next` when the next is due; the actor state `unloading` set while any passenger is still walking out | `started` set; `num_delivered` how many are out; `next_slot` one past the last slot put out; `last_delivered` the regiment; `cargo_cost` and `cargo_upkeep` empty |
+| Waiting for the last to reach their places | `uai_unload`, `unloading` set | as unloading, with `num_delivered` = `num_to_deliver` |
+| Sailing back | a trigger's boat `uai_move`, `move` running to `summon`; a ship's boat `uai_join`, its `join` block running with its ship and `move` running to it | as waiting, `unloading` clear |
+| Stranded | `uai_move` to `summon`, or `uai_unload` | `started` clear; `num_delivered` = `num_to_deliver`; `next_slot`, `last_delivered` 0; `cargo_cost` and `cargo_upkeep` the cargo's |
+
+A single thing (a Corps truck) is the same with no layout: `num_to_deliver` 1, and `last_delivered` and `next_slot` stay 0.
+'''
+
+[[topic.rule]]
+id = "save-boat-passenger"
+tags = ["code"]
+text = '''
+A passenger walking from the boat to its place lists `uai_deploy`: its `deploy` block running, with `deploy_location` its place, `deploy_target` the boat's id and `deploy_blocked` how many times it has been moved on; its `move` block running to the place. While it walks it, and its regiment, have thing flag bits 2 and 18 set: skipped by selection cycling and passing through other things; they're put back to the template's own when it gets there. The boat has the actor state `unloading` set while any passenger walks.
+
+A regiment that has appeared but whose leader isn't out yet is saved as it stands, its members so far in their slots and the rest empty, with no order.
+'''
+
+[[topic]]
 title = "What a save must keep consistent"
 
 [[topic.rule]]
@@ -665,3 +734,8 @@ asked = 2026-12-07
 q = '''Why the computer players give no orders at all after AA loads a save written by aaa (aaa#807's (2v2)Berlin, minds unscheduled), when after AA's own saves they give orders within seconds. Ruled out: their sides' outcome (0), the side records' heads, and the players being made and bound (both logged as usual). Seen in that load only: the start-up step every side goes through on loading didn't run for the first two sides, the player's and one computer player's.'''
 by = "analysis"
 asked = 2026-12-09
+
+[[open]]
+q = '''A ship's boat on its way home whose ship is gone by the time it arrives (or is missing from the save): does it stay idle where it is, as one whose ship is gone before it sets off does ([deliveries](deliveries.toml#boat-returns))? Its arrival with no home to go into wasn't followed.'''
+by = "analysis"
+asked = 2026-12-12

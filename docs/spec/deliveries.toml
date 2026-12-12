@@ -451,7 +451,7 @@ text = '''The boat sails to the landing point as an ordinary unit of its side (w
 [[topic.rule]]
 id = "deployment-delay"
 tags = ["code"]
-text = '''Unloading puts one thing out at once and one more every `deployment_delay` (0.5 seconds), in layout slot order. Each is made at the boat's `creation_offset` (0, 2.5: just ahead of the boat) and walks straight to its `deployment_offset` (0, 8), as for a building with a `DeploymentInfo` block. If the spot it arrives at is blocked it moves to a free spot nearby; the sixth time that happens it dies.'''
+text = '''Unloading puts one thing out at once and then the next once `deployment_delay` (0.5 seconds) has passed, in layout slot order. The boat looks every 0.3 seconds, so with 0.5 they come out about 0.6 seconds apart. Each is made at the boat's `creation_offset` (0, 2.5: just ahead of the boat) and walks straight to its `deployment_offset` (0, 8), as for a building with a `DeploymentInfo` block. If the spot it arrives at is blocked it moves to a free spot nearby; the sixth time that happens it dies.'''
 
 [[topic.rule]]
 id = "boat-regiment-appears"
@@ -466,7 +466,7 @@ text = '''As soon as the regiment's leader is ashore the regiment is ordered to 
 [[topic.rule]]
 id = "boat-returns"
 tags = ["code"]
-text = '''When all are out the boat sails back to its ship and is taken off the map there. A boat that gets home without having put anything out posts "Could not unload <template name> - funds returned" (`transport_error_unloading`) and refunds the cost.'''
+text = '''When all are out and none is still walking to its place (looked at every 0.3 seconds), the boat sails back to its ship and is taken off the map there; if the ship is gone by then, the boat stays where it is, idle. A boat that gets home without having put anything out posts "Could not unload <template name> - funds returned" (`transport_error_unloading`) and refunds the cost.'''
 
 [[topic.rule]]
 id = "water-transport-from-land"
@@ -536,7 +536,7 @@ quirk = '''The name is evidently meant for whatever is delivered.'''
 [[topic.rule]]
 id = "trigger-boat-returns"
 tags = ["code"]
-text = '''When all are out the boat sails back to where it appeared and is taken off the map there. A boat sunk on the way is lost as any transport is ([transport-lost-before-drop](#transport-lost-before-drop), [transport-lost-part-way](#transport-lost-part-way)): the cargo still aboard never comes, and nothing is posted but the ordinary "lost" line.'''
+text = '''When all are out and none is still walking to its place, the boat sails back to where it appeared and is taken off the map there. A boat sunk on the way is lost as any transport is ([transport-lost-before-drop](#transport-lost-before-drop), [transport-lost-part-way](#transport-lost-part-way)): the cargo still aboard never comes, and nothing is posted but the ordinary "lost" line.'''
 
 [[topic.rule]]
 id = "trigger-boat-stranded"

@@ -125,6 +125,7 @@ pub use rules::{Body, Rules};
 pub use schedule::{
     Action, CHAT_LONGEST, Channel, Diverged, Given, Pausing, Record, SPEEDS, Schedule, Votes,
 };
+pub use sealift::SavedTrip;
 use serde::{Deserialize, Serialize};
 pub use short_route::ShortRoutes;
 pub use strikes::{Incoming, Watch};

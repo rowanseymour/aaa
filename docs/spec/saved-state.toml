@@ -265,27 +265,32 @@ text = '''`template` and `layout` are what it delivers.'''
 [[topic.rule]]
 id = "delivery-progress"
 tags = ["code", "data"]
-text = '''`destination`, `started`, `assigned`, `num_to_deliver` and `num_delivered`: every transport starts with all of these at 0. Being given a delivery (a summoning ability, a trigger, a building sending one out) sets `assigned`, along with the place and the count, and nothing clears it; `started` is set once the first unit is put down. So the 47 transports in shipped maps, all 0, are transports never given a delivery. A transport with a delivery isn't taken back into a building as a denizen.'''
+text = '''
+`destination`, `started`, `assigned`, `num_to_deliver` and `num_delivered`: every transport starts with all of these at 0. Being given a delivery (a summoning ability, a trigger, a building sending one out) sets `assigned`, along with the place and the count, and nothing clears it. So the 47 transports in shipped maps, all 0, are transports never given a delivery. A transport with a delivery isn't taken back into a building as a denizen.
+- `destination` is where the cargo goes: the aimed place for a plane and for a ship's boat, but for a trigger's boat its landing point ([deliveries](deliveries.toml#trigger-boat-regiment)). A regiment is sent there as its leader is put out.
+- `num_to_deliver` is the layout's filled slots, or 1 for a single thing; `num_delivered` how many have been put out so far. When a delivery fails or is cut short (no room for the regiment, the regiment gone before all are out) `num_delivered` is set to `num_to_deliver`, so the transport has nothing left to put out.
+- `started` is set as the first thing is put out (with a layout, as the regiment is made). Whether it's set is what tells a transport on its way back from one on its way out ([load-boat-way-back](saved-games.toml#load-boat-way-back)).
+'''
 
 [[topic.rule]]
 id = "cargo-cost-upkeep"
 tags = ["code"]
-text = '''`unknown1` and `unknown2` aren't lists of ids but resource amounts, one value per resource kind (the count, then an f4 each): `unknown1` what the cargo cost, `unknown2` the cargo's upkeep. While it carries them the transport charges the kingdom the cargo's upkeep instead of its own ([economy](economy.toml)). The cost half is only state a save carries: it would make the transport's cost read as the cargo's, but nothing in AA reads a transport's cost. Scores, the computer player's sense of worth, refunds and kill values all go by templates or combat value, and the one figure worked out from a thing's cost, what attaching it to an HQ costs, is never asked of a transport. A summoned or map-edge delivery has no cost and the upkeep of the delivered template plus that of each layout slot's template; a unit bought at a building and flown in brings the cost and upkeep it was bought with. Both are emptied when it finishes unloading, or fails to. Same in both games.'''
+text = '''`cargo_cost` and `cargo_upkeep` aren't lists of ids but resource amounts, one value per resource kind (the count, then an f4 each): what the cargo cost, and the cargo's upkeep. While it carries them the transport charges the kingdom the cargo's upkeep instead of its own ([economy](economy.toml)). The cost half is only state a save carries: it would make the transport's cost read as the cargo's, but nothing in AA reads a transport's cost. The cost is what a transport refunds when it gets home having put nothing out ([deliveries](deliveries.toml#boat-returns)); nothing else in AA reads a transport's cost: scores, the computer player's sense of worth, other refunds and kill values all go by templates or combat value, and the one figure worked out from a thing's cost, what attaching it to an HQ costs, is never asked of a transport. A summoned, map-edge or trigger delivery has no cost and the upkeep of the delivered template plus that of each layout slot's template; a unit bought at a building and sent in brings the cost and upkeep it was bought with. Both are emptied as the first thing is put out (when `started` is set), or when it gets home with nothing put out. A transport whose regiment found no room keeps both until then, and a trigger's boat in that state keeps them for good ([deliveries](deliveries.toml#trigger-boat-stranded)). Same in both games.'''
 
 [[topic.rule]]
 id = "summon-point"
 tags = ["code"]
-text = '''`summon` (version 3 on, when `has_summon` is set): the point on the map's edge the transport came in from, (x, y). A summoned transport (and a map-edge delivery from a building or trigger) flies back to it once it's delivered and is taken off the map there; a transport without it stays.'''
+text = '''`summon` (version 3 on, when `has_summon` is set): the point the transport came in from, (x, y): on the map's edge for a summoned or map-edge delivery, and for a trigger's delivery where it appeared (over the first place for a plane, on the water for a boat). Once all are out it goes back to that point and is taken off the map there. A ship's boat has none, and goes home to its ship instead; a plane from an airfield has none and flies home.'''
 
 [[topic.rule]]
 id = "delivered-actor-name"
 tags = ["code", "data"]
-text = '''`unknown3` (version 5 on): the name the delivered actor is given, the one triggers refer to it by; empty for none. The trigger effect `actor_create_transported_named` sets it from its text argument; summoning and buying set it empty. Both games have that effect, so an AA map can hold a value here.'''
+text = '''`delivered_name` (version 5 on): the name the delivered actor is given, the one triggers refer to it by; empty for none. The trigger effect `actor_create_transported_named` sets it from its text argument; summoning and buying set it empty. Both games have that effect, so an AA map can hold a value here.'''
 
 [[topic.rule]]
 id = "last-delivered-next-slot"
 tags = ["code"]
-text = '''`last_delivered` (version 4 on): the thing id of the last one it delivered. `next_slot`: the next layout slot to deliver.'''
+text = '''`last_delivered` (version 4 on): with a layout, the thing id of the regiment it's delivering, set as the regiment is made; each later member is put into that regiment. 0 before then, and always 0 for a single thing. `next_slot`: the layout slot to look from for the next member, one past the last slot put out; empty slots are skipped.'''
 
 [[topic.rule]]
 id = "delivery-hq"
@@ -556,12 +561,12 @@ text = '''`bombard_unknown` (version 4 on): the display name of the actor it's s
 [[topic.rule]]
 id = "unload-next-passenger"
 tags = ["code"]
-text = '''`unload_unknown` (version 11 on), on a transport unloading: when the next passenger gets off. Each one waits the transport template's `deployment_delay` after the one before; 0 to start, so the first gets off at once.'''
+text = '''`unload_next` (version 11 on), on a transport unloading: the game time (the save's clock, [load-clock-carries-on](saved-games.toml#load-clock-carries-on)) after which the next passenger gets off. It's set to the time of arrival as unloading starts, so the first gets off at once, and after each one to the time then plus the transport template's `deployment_delay`.'''
 
 [[topic.rule]]
 id = "deploy-blocked-count"
 tags = ["code"]
-text = '''`deploy_unknown` (version 11 on), on a unit being put down: how many times the spot it arrived at was blocked. Each time it moves to a free spot nearby; the sixth time, it dies. Reset when it starts.'''
+text = '''`deploy_blocked` (version 11 on), on a unit being put down: how many times the spot it arrived at was blocked. Each time it moves to a free spot nearby; the sixth time, it dies. Reset when it starts. `deploy_location` is the spot it's walking to and `deploy_target` the thing it's leaving (a building, or the boat that's unloading it).'''
 
 [[topic]]
 title = "A group's mind"

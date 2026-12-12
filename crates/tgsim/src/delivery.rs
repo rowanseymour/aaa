@@ -116,7 +116,7 @@ impl Cargo {
     }
 
     /// How many things it lets go one by one.
-    fn members(&self) -> usize {
+    pub(crate) fn members(&self) -> usize {
         match self {
             Cargo::Organization(o) => o.members.len(),
             Cargo::Building(_) => 1,
@@ -777,15 +777,26 @@ impl World {
             return Some((Load::Building(b, None), 1));
         };
         let r = self.units[u].organization;
-        // Those still aboard are its places yet to fill, after those let go:
-        // waiting in it as a save of this project's keeps them, else made
-        // again from its template.
+        let released = self.refill_aboard(r, cargo);
+        // With its aircraft, so out of supply, as one let go in play is.
+        self.organizations[r].in_supply = false;
+        Some((Load::Organization(r), released))
+    }
+
+    /// Makes again the members of the organization at `r`, of template
+    /// `cargo`, that a transport saved partway through letting them go
+    /// still has aboard, and marks it arriving; how many it has let go.
+    /// Those still aboard are its places yet to fill, after those let go:
+    /// waiting in it as a save of this project's keeps them, else made
+    /// again from its template.
+    pub(crate) fn refill_aboard(&mut self, r: usize, cargo: &Id) -> usize {
         let units = &self.organizations[r].units;
         let released = (units.iter())
             .take_while(|&&u| !self.units[u].awaited)
             .count();
         let had = units.len();
-        let aboard = organization.map(|o| o.members).unwrap_or_default();
+        let organization = self.rules.raisable.get(cargo);
+        let aboard = organization.map(|o| o.members.clone()).unwrap_or_default();
         for mut member in aboard.into_iter().skip(had) {
             member.id = self.take_ids(1);
             let mut unit = self.new_unit(&member, r);
@@ -793,10 +804,8 @@ impl World {
             self.organizations[r].units.push(self.units.len());
             self.units.push(unit);
         }
-        // With its aircraft, so out of supply, as one let go in play is.
-        let organization = &mut self.organizations[r];
-        (organization.arriving, organization.in_supply) = (true, false);
-        Some((Load::Organization(r), released))
+        self.organizations[r].arriving = true;
+        released
     }
 
     /// Whether the organization at `r` is an aircraft a delivery flies,
