@@ -196,6 +196,45 @@ tags = ["code"]
 text = '''The same goes for a video reached by Next Mission from a debriefing: it plays, then the mission after it starts.'''
 
 [[topic]]
+title = "Menu background video"
+intro = '''The video that plays behind the campaign screen and other menu screens, and the campaign screen's small globe. Neither is a full-screen video in the sense of Videos above: the pointer stays, Esc does nothing to them, and no other sound is paused.'''
+
+[[topic.rule]]
+id = "menu-background-screens"
+tags = ["code", "data"]
+text = '''A menu screen with `show_menu_background = true` has the menu background video behind it: in AA the main menu, the campaign screen, the film list, profiles, login and the online lobby (the server browser; not the custom game lobby). It's one background shared by all of them (`MenuBackground` in `UI/Menus/menu_background.tgi`, its video only when `use_bink = true`, as stock): moving from one such screen to another leaves it playing on undisturbed, and it's taken away when a screen without it opens, such as a match.'''
+
+[[topic.rule]]
+id = "menu-background-videos"
+tags = ["code", "data"]
+text = '''The videos are `IntroCinematic`'s `VideoResource` list, in order: `/Video/MainMenu/` `USAIntroMovie.bik`, `JPNIntroMovie.bik`, `GERIntroMovie.bik`, `RUSIntroMovie.bik`, `GBRIntroMovie.bik`, a nation's parade each. The ones played are `Video.rwd`'s: 512 × 384, 10 seconds each (24 fps; Russia's 30), with a stereo sound track. `Data.rwd` holds one-frame, silent files of the same names, which `Video.rwd` overrides, being mounted after it.'''
+
+[[topic.rule]]
+id = "menu-background-choice"
+tags = ["code", "game"]
+text = '''Each time the background appears (the first menu after starting the game, coming back from a match, or from a screen without it), one of the videos is picked at random, each equally likely, and starts from its beginning. Nothing about the player decides it: not the profile, nor a nation chosen before. So it can change between visits to the menus, but never while the player moves between screens that keep it.'''
+
+[[topic.rule]]
+id = "menu-background-sequence"
+tags = ["code", "data"]
+text = '''When a video ends, the next in the list follows straight on, wrapping from the last to the first (USA, Japan, Germany, Russia, Britain, USA…), so the background runs through all five in turn, for as long as it's shown, from wherever the random pick started. `repeating_video = true` is what keeps it going; without it the background would stop after one video. An entry with no file named is skipped.'''
+
+[[topic.rule]]
+id = "menu-background-sound"
+tags = ["code", "data"]
+text = '''Each video's own sound plays along with the menu music, which carries on: neither pauses the other. Its volume follows Main × Music like any video's ([video-volume](#video-volume)).'''
+
+[[topic.rule]]
+id = "menu-background-framing"
+tags = ["code", "game", "data"]
+text = '''The video fills the whole screen, stretched to it as full-screen videos are ([video-shape](#video-shape)), and is drawn behind everything the screen has. It's seen only where the screen's own artwork lets it through. On the campaign screen that's the mission list's window alone (316, 72, 656 × 546 in the layout): its centre is dark grey (33, 33, 35) at about 57% opacity (alpha 145 of 255), so the video shows through darkened, with the mission names over it; all the rest of the screen is opaque. The window shows the part of the full-screen picture that lies behind it, not the whole video shrunk into it.'''
+
+[[topic.rule]]
+id = "campaign-globe"
+tags = ["code", "game", "data"]
+text = '''The campaign screen's small globe, `ChooseCampaignGlobeBink` in `choose_campaign.tgi`, is shown when the AVar `UIChooseCampaignUseBink` is true (as stock). It plays `/Video/MainMenu/AAGlobeSmall.bik` (40 × 40, 24 fps, about 17 seconds, no sound) at 496, 9, 33 × 33 in the layout, stretched to fit. Being its list's only video, it loops on itself with `repeating_video`, starting from its first frame each time the campaign screen opens. It sits in the logo at the top centre, as its globe.'''
+
+[[topic]]
 title = "Who plays which side"
 
 [[topic.rule]]
