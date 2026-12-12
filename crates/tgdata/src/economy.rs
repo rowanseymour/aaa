@@ -369,6 +369,12 @@ impl GameData {
         })
     }
 
+    /// The templates with a construction part, as every building and a
+    /// battleship have, whose things are never disbanded.
+    pub fn constructed(&self) -> HashSet<Id> {
+        self.templates_where(|t| t.construction_component.is_some())
+    }
+
     /// The properties that make what holds them indispensable, so it can't
     /// be sold, packed or disbanded, each with the properties a thing needs
     /// for it to bear on it.
