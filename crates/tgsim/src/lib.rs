@@ -1336,6 +1336,9 @@ pub struct Building {
     /// Whether it's a site still going up, which does nothing a finished
     /// building does until its health is full.
     pub constructing: bool,
+    /// The states the map stored it in that it's held ever since, which it
+    /// never entered ([effects](../../../docs/spec/effects.toml#stored-states-not-entered)).
+    pub stored: Vec<Id>,
     /// For an airfield, its aircraft.
     pub airbase: Airbase,
     /// Its fall, for one coming down by parachute.
@@ -2019,6 +2022,7 @@ impl World {
         self.keep_enchantments();
         self.lift_sieges();
         self.supply();
+        self.keep_stored_states();
         self.resupply();
         self.keep_badges();
         self.tend_heroes();
@@ -2248,7 +2252,7 @@ digest!(Building {
     id, template, number, owner, position, facing, health, health_factor, fired_ago, target, aimed,
     noticed, awake,
     inside, besieged, struck, turrets, shot, shot_at, applied, state, unpacking, packing, queue, progress, paused, rally,
-    captured, unpacked_from, zone, members, supply, properties, created, constructing,
+    captured, unpacked_from, zone, members, supply, properties, created, constructing, stored,
     airbase, descent, landed, pictured,
 } skip {
     // Its template's, or as the map has it.

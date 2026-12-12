@@ -352,6 +352,7 @@ pub(crate) fn building(id: u32, owner: u32, position: [f32; 2]) -> tgmap::Buildi
         organization: None,
         awake: false,
         stockpile: 0.0,
+        states: Vec::new(),
     }
 }
 

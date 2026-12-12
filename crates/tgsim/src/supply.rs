@@ -60,15 +60,17 @@ impl World {
     }
 
     /// Whether a building that passes supply on has none to pass: nothing
-    /// reaches it and its stockpile is spent. One that needs supply but
-    /// gives none goes without off its side's ground.
+    /// reaches it and its stockpile is spent, or it's an independent
+    /// side's. One that needs supply but gives none goes without off its
+    /// side's ground.
     pub fn out_of_supply(&self, b: usize) -> bool {
-        let s = &self.buildings[b].supply;
-        let judged = match self.supply_of(b) {
-            Some(p) => p.relay,
-            None => self.needs_supply(b),
+        let building = &self.buildings[b];
+        let s = &building.supply;
+        let (judged, sided) = match self.supply_of(b) {
+            Some(p) => (p.relay, !p.relay || self.contends(building.owner)),
+            None => (self.needs_supply(b), true),
         };
-        s.judged && !s.connected && s.stockpile <= 0.0 && judged
+        s.judged && judged && (!sided || (!s.connected && s.stockpile <= 0.0))
     }
 
     /// Whether the building at `b` needs supply but gives none of its own,
@@ -174,9 +176,11 @@ impl World {
         // Unpacking or packing, it gives nothing and holds nothing, and
         // is in supply by the ground it stands on, as an organization is.
         let busy = building.busy();
+        let sided = self.contends(building.owner);
+        // An independent side's relay is never in supply, wherever it is.
         let connected = match busy {
             true => self.covered(b),
-            false => !supply.relay || self.reached(b, &mut Vec::new()),
+            false => !supply.relay || (sided && self.reached(b, &mut Vec::new())),
         };
         let mut stockpile = match busy {
             true => 0.0,
@@ -189,7 +193,6 @@ impl World {
             }
             .max(0.0);
         }
-        let sided = self.contends(building.owner);
         let gives = sided
             && !busy
             && building.state == State::Standing
@@ -822,6 +825,37 @@ mod tests {
         assert!(w.buildings[0].supply.zone.is_some());
         run(&mut w, 2.0);
         assert!(w.out_of_supply(0) && w.buildings[0].supply.zone.is_none());
+    }
+
+    #[test]
+    fn a_relay_stored_out_of_supply_enters_it_only_once_back_in_and_out_again() {
+        let mut w = chain();
+        let out = Id::from(crate::states::OUT_OF_SUPPLY);
+        let corps = w.buildings[2].clone();
+        w.buildings.truncate(2);
+        w.buildings[0].stored = vec![out.clone()];
+        run(&mut w, 1.0);
+        assert!(w.building_states(0).contains(&out));
+        assert!(!w.entered_building_states(0).contains(&out));
+        // Reached, and cut off again once its stockpile's spent.
+        w.buildings.push(corps);
+        run(&mut w, 2.0);
+        assert!(w.buildings[0].stored.is_empty());
+        w.buildings[2].state = State::Disabled;
+        run(&mut w, 5.0);
+        assert!(w.entered_building_states(0).contains(&out));
+    }
+
+    #[test]
+    fn an_independent_sides_relay_is_never_in_supply_though_its_source_is() {
+        let mut w = chain();
+        w.sides.players[0].independent = true;
+        // Stocked, it still goes without.
+        w.buildings[1].supply.stockpile = 3.0;
+        w.tick();
+        assert!(w.out_of_supply(0) && w.out_of_supply(1) && !w.out_of_supply(2));
+        assert!(w.buildings.iter().all(|b| b.supply.zone.is_none()));
+        assert!(!w.buildings[1].supply.connected);
     }
 
     #[test]

@@ -64,6 +64,27 @@ impl World {
             .collect()
     }
 
+    /// The states the building at `b` is in that it entered in play,
+    /// rather than holding them since the map stored them.
+    pub fn entered_building_states(&self, b: usize) -> Vec<Id> {
+        let stored = &self.buildings[b].stored;
+        let mut states = self.building_states(b);
+        states.retain(|s| !stored.contains(s));
+        states
+    }
+
+    /// Lets each building's stored states go once it's out of them, so
+    /// that coming back into one is entering it.
+    pub(crate) fn keep_stored_states(&mut self) {
+        for b in 0..self.buildings.len() {
+            if self.buildings[b].stored.is_empty() {
+                continue;
+            }
+            let now = self.building_states(b);
+            self.buildings[b].stored.retain(|s| now.contains(s));
+        }
+    }
+
     /// Every state the unit at `u` is in. One dead is in none but dead and
     /// falling ([`World::stance_states`]), and one off the map without
     /// having died, gone by unpacking or yet to arrive, in none. One standing is in its activity, or

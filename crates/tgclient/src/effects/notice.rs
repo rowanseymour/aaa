@@ -182,6 +182,8 @@ pub(super) fn notice(
     if moved {
         happened(sim, ground, &time, &mut effects, &mut sounds, numbers.0, at);
     }
+    // Before the first step, all there is the map placed.
+    let placed = sim.steps == 0;
     for (e, view, seen) in &mut units {
         if !moved && seen.is_some() {
             continue;
@@ -218,6 +220,7 @@ pub(super) fn notice(
             unit.template.as_str(),
             now,
             at,
+            placed,
         );
     }
     for (e, view, seen) in &mut buildings {
@@ -226,7 +229,7 @@ pub(super) fn notice(
         }
         let b = &sim.buildings[view.building];
         let now = Now {
-            states: sim.building_states(view.building),
+            states: sim.entered_building_states(view.building),
             health: share(b.health, b.max_health()),
             shot: b.shot,
             weapon: b.shot.and_then(|(_, w)| b.fighter.weapons.get(w)),
@@ -246,6 +249,7 @@ pub(super) fn notice(
             b.template.as_str(),
             now,
             at,
+            placed,
         );
     }
     for (e, object) in &scenery {
@@ -335,8 +339,21 @@ pub(super) fn fighter(sim: &World, t: Target) -> Option<&tgdata::Fighter> {
     }
 }
 
-/// Witnesses what a view's thing did, seeing it first at the health it has,
-/// in no state and unfired.
+/// How a thing doing what it does `now` is first seen: in no state and
+/// unfired, and at the health it has, or at full health if the map
+/// `placed` it, so that a map's damage plays as if just dealt
+/// ([effects](../../../../docs/spec/effects.toml#stored-damage-effects)).
+pub(super) fn first_seen(now: &Now, placed: bool) -> Seen {
+    Seen {
+        shot: now.shot,
+        defended: now.defended.shot,
+        health: if placed { 1.0 } else { now.health },
+        ..Seen::default()
+    }
+}
+
+/// Witnesses what a view's thing did, seeing it first as [`first_seen`]
+/// has it.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn see(
     commands: &mut Commands,
@@ -347,17 +364,12 @@ pub(super) fn see(
     template: &str,
     now: Now,
     at: When,
+    placed: bool,
 ) {
     match seen {
         Some(mut seen) => effects.witness(me, template, &mut seen, now, at),
         None => {
-            // Health a map stores, or that it was raised with, is no change.
-            let mut seen = Seen {
-                shot: now.shot,
-                defended: now.defended.shot,
-                health: now.health,
-                ..Seen::default()
-            };
+            let mut seen = first_seen(&now, placed);
             effects.create(Source::Thing(me), template, at);
             effects.witness(me, template, &mut seen, now, at);
             commands.entity(e).insert(seen);

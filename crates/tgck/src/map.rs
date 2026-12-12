@@ -29,8 +29,8 @@ mod triggers;
 
 pub use actor::{
     Actor, Body, COMPONENTS, City, Component, Construction, Denizen, DenizenItem, Experience, Hq,
-    HqAttachment, Mover, MoverFall, Projectile, Properties, Property, State, Supply, Trailer,
-    TrailerLists, Updatable, Upgrade,
+    HqAttachment, Mover, MoverFall, Projectile, Properties, Property, STATES, State, Supply,
+    Trailer, TrailerLists, Updatable, Upgrade,
 };
 pub use ai::{AiBlock, AiBlockLink, AiBlockSide, AiData, AiMap, AiRegion, ShoreMesh, ShoreTile};
 pub use bookkeeping::{IdManager, Updatables, Update, UpdateQueue};
@@ -1557,6 +1557,7 @@ mod tests {
             panic!("{:?}", t[0].detail)
         };
         assert_eq!((actor.kingdom, actor.states), (2, 0x0800_0000));
+        assert_eq!(actor.state_ids().collect::<Vec<_>>(), ["structure_normal"]);
         assert_eq!(
             actor.component_names().collect::<Vec<_>>(),
             ["Mind", "Economy"]

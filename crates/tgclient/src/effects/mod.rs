@@ -722,6 +722,39 @@ mod tests {
     }
 
     #[test]
+    fn a_thing_the_map_placed_damaged_plays_what_its_damage_would_have() {
+        let depot = ObjectEffects {
+            health: vec![
+                health(HealthTrigger::Below, 0.8, "flame80"),
+                health(HealthTrigger::Below, 0.5, "flame50"),
+                health(HealthTrigger::Below, 0.4, "explosion"),
+            ],
+            ..ObjectEffects::default()
+        };
+        let mut effects = effects(HashMap::from([(Id::from("depot"), depot)]));
+        let now = || Now {
+            states: Vec::new(),
+            health: 0.5,
+            shot: None,
+            weapon: None,
+            target: None,
+            applied: &[],
+            finished: true,
+            held: Vec::new(),
+            defended: Shot::default(),
+        };
+        let mut played = |placed| {
+            let mut seen = notice::first_seen(&now(), placed);
+            effects.witness(Target::Building(0), "depot", &mut seen, now(), at(0.0));
+            let queued = std::mem::take(&mut effects.queued);
+            (queued.iter().map(|(_, p)| p.cue.vfx.to_string())).collect::<Vec<_>>()
+        };
+        assert_eq!(played(true), ["flame80", "flame50"]);
+        // Made in play at that health, it's no change.
+        assert!(played(false).is_empty());
+    }
+
+    #[test]
     fn a_sites_lasting_effects_end_with_it_and_work_on_it_puffs_dust() {
         let site = ObjectEffects {
             entered: vec![
