@@ -54,6 +54,9 @@ pub struct Widget {
     pub parts: Vec<ViewElement>,
     /// Its widgets, in the order written.
     pub children: Vec<Widget>,
+    /// The archive paths of a cinematic widget's videos, in the order
+    /// written.
+    pub videos: Vec<String>,
     /// Its fields, inherited ones included, for settings of its own kind
     /// such as a resource bar's `hidden_offset`.
     pub fields: Fields,
@@ -423,9 +426,14 @@ fn widget(block: &tgi::Block, templates: &tgi::Templates) -> Option<Widget> {
     let mut view = None;
     let mut parts = Vec::new();
     let mut children = Vec::new();
+    let mut videos = Vec::new();
     for b in block.blocks().filter(|b| !is_slot(b)) {
         let b = templates.resolve(b);
-        if let Some(w) = widget(&b, templates) {
+        if b.kind()
+            .is_some_and(|k| k.eq_ignore_ascii_case("VideoResource"))
+        {
+            videos.extend(value(&b, "video_resource"));
+        } else if let Some(w) = widget(&b, templates) {
             children.push(w);
         } else if let Some(v) = view_element(&b, templates) {
             match b.kind().is_some_and(|k| k.eq_ignore_ascii_case("View")) && view.is_none() {
@@ -441,6 +449,7 @@ fn widget(block: &tgi::Block, templates: &tgi::Templates) -> Option<Widget> {
         view,
         parts,
         children,
+        videos,
         fields: fields(block),
     })
 }
@@ -612,6 +621,17 @@ mod tests {
         assert_eq!(top.parts.len(), 1);
         assert_eq!(top.parts[0].bounds.left, Edge::Start(101.0));
         assert_eq!(top.parts[0].bounds.right, Edge::Past(64.0));
+    }
+
+    #[test]
+    fn a_cinematic_widget_lists_its_videos_in_order() {
+        let read = widgets(
+            "[Films Inherit=Widget]\n{\n\trepeating_video = true\n\
+             \t[VideoResource]\n\tvideo_resource = /Video/a.bik\n\
+             \t[VideoResource]\n\tvideo_resource = /Video/b.bik\n}\n",
+        );
+        assert_eq!(read[0].videos, ["/Video/a.bik", "/Video/b.bik"]);
+        assert!(read[0].parts.is_empty());
     }
 
     #[test]
