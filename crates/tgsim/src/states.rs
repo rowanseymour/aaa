@@ -1,5 +1,5 @@
-//! The states a building is in, by the data's ids, and which of a thing's
-//! states weighs most.
+//! The states a thing is in, by the data's ids, and which of them weighs
+//! most.
 
 use std::cmp::Reverse;
 
@@ -18,6 +18,12 @@ pub const OUT_OF_SUPPLY: &str = "out_of_supply";
 pub const RESTING: &str = "mind_resting";
 pub const DISABLED: &str = "disabled";
 pub const DEAD: &str = "dead";
+pub const EXHAUSTED: &str = "mind_exhausted";
+pub const UNPACKED: &str = "unpacked";
+pub const TARGETED: &str = "targeted";
+pub const MISSING_PRIMARY: &str = "missing_primary";
+pub const HQ_ATTACHED: &str = "hq_attached";
+pub const UNLOADING: &str = "unloading";
 
 impl World {
     /// The one structure state the building at `b` is in: packing or
@@ -54,6 +60,56 @@ impl World {
         ];
         let also = also.into_iter().filter_map(|(s, on)| on.then_some(s));
         (std::iter::once(self.structure_state(b)).chain(also))
+            .map(Id::from)
+            .collect()
+    }
+
+    /// Every state the unit at `u` is in. One dead is in none but dead and
+    /// falling ([`World::stance_states`]), and one off the map without
+    /// having died, gone by unpacking or yet to arrive, in none. One standing is in its activity, or
+    /// engaged in its place, and any of under siege, falling, and
+    /// unloading while it walks out of the building that made it.
+    pub fn unit_states(&self, u: usize) -> Vec<Id> {
+        let unit = &self.units[u];
+        if !unit.alive() && unit.died.is_none() {
+            return Vec::new();
+        }
+        let held = self.stance_states(u);
+        let engaged = self.unit_engaged(u);
+        let activity = (unit.alive() && !engaged).then(|| self.unit_activity(u));
+        let unloading = unit.alive() && unit.walking_out && unit.moving();
+        let unloading = unloading.then_some(UNLOADING);
+        (activity.into_iter().chain(held).chain(unloading))
+            .map(Id::from)
+            .collect()
+    }
+
+    /// Every state the organization at `r` is in. One destroyed is in none
+    /// but dead, though one unpacked into its building isn't destroyed
+    /// but unpacked. Any other is in the one activity it's carrying out,
+    /// and any of exhausted, out of supply, entrenched, unpacked,
+    /// targeted, missing its primary unit, and attached to an HQ.
+    pub fn organization_states(&self, r: usize) -> Vec<Id> {
+        let organization = &self.organizations[r];
+        let unpacked = organization.unpacked_into.is_some();
+        if self.destroyed(r) && !unpacked {
+            return vec![Id::from(DEAD)];
+        }
+        let primary = organization.primary.and_then(|p| organization.units.get(p));
+        let also = [
+            (EXHAUSTED, organization.mind == crate::Mind::Exhausted),
+            (OUT_OF_SUPPLY, self.lacks_supply(r)),
+            (tgdata::ENTRENCHED, self.entrenched(r)),
+            (UNPACKED, unpacked),
+            (TARGETED, organization.targeted),
+            (
+                MISSING_PRIMARY,
+                primary.is_some_and(|&u| !self.units[u].alive()),
+            ),
+            (HQ_ATTACHED, organization.hq.is_some()),
+        ];
+        let also = also.into_iter().filter_map(|(s, on)| on.then_some(s));
+        (std::iter::once(self.carrying_out(r)).chain(also))
             .map(Id::from)
             .collect()
     }
@@ -142,5 +198,124 @@ mod tests {
         assert_eq!(top(&w, b), UNDER_SIEGE);
         w.buildings[b].packing = Some((0.0, 1.0));
         assert_eq!(top(&w, b), STRUCTURE_PACKING);
+    }
+
+    /// A regiment of one man resting on open ground, which uses supply,
+    /// with the data's priorities for what it can be in.
+    fn regiment() -> World {
+        let mut w = crate::testing::world(crate::Pathing::uniform(40, crate::Domain::Land));
+        let logistics = crate::testing::logistics(None);
+        w.rules.logistics.insert(Id::from("squad"), logistics);
+        w.rules.state_priorities = [
+            ("mind_engaged", 12),
+            (EXHAUSTED, 12),
+            ("mind_moving", 8),
+            (OUT_OF_SUPPLY, 6),
+            (tgdata::ENTRENCHED, 6),
+            (RESTING, 4),
+            (TARGETED, 4),
+            (UNDER_SIEGE, 12),
+            (HQ_ATTACHED, 2),
+        ]
+        .into_iter()
+        .map(|(s, p)| (Id::from(s), p))
+        .collect();
+        w
+    }
+
+    fn reads(w: &World, states: Vec<Id>) -> String {
+        w.weightiest(&states).unwrap().to_string()
+    }
+
+    #[test]
+    fn a_regiment_is_in_its_activity_and_what_holds_alongside() {
+        let mut w = regiment();
+        let r = 0;
+        assert_eq!(w.organization_states(r), [Id::from(RESTING)]);
+        w.organizations[r].in_supply = false;
+        w.organizations[r].entrenched = Some(Vec::new());
+        w.organizations[r].targeted = true;
+        w.organizations[r].hq = Some(9);
+        assert_eq!(
+            w.organization_states(r),
+            [
+                RESTING,
+                OUT_OF_SUPPLY,
+                tgdata::ENTRENCHED,
+                TARGETED,
+                HQ_ATTACHED
+            ]
+            .map(Id::from)
+        );
+    }
+
+    #[test]
+    fn a_regiment_reads_out_of_supply_or_entrenched_over_resting_but_not_moving() {
+        let mut w = regiment();
+        let r = 0;
+        assert_eq!(reads(&w, w.organization_states(r)), RESTING);
+        w.organizations[r].targeted = true;
+        assert_eq!(
+            reads(&w, w.organization_states(r)),
+            RESTING,
+            "ties, and wins"
+        );
+        w.organizations[r].entrenched = Some(Vec::new());
+        assert_eq!(reads(&w, w.organization_states(r)), tgdata::ENTRENCHED);
+        w.organizations[r].in_supply = false;
+        assert_eq!(
+            reads(&w, w.organization_states(r)),
+            OUT_OF_SUPPLY,
+            "ties with entrenched, and is numbered first"
+        );
+        crate::testing::move_to(&mut w, 7, r, [30.0, 30.0]);
+        crate::testing::run(&mut w, 0.5);
+        assert_eq!(reads(&w, w.organization_states(r)), "mind_moving");
+        w.organizations[r].mind = crate::Mind::Exhausted;
+        assert_eq!(reads(&w, w.organization_states(r)), EXHAUSTED);
+    }
+
+    #[test]
+    fn a_regiment_destroyed_is_only_dead_unless_unpacked() {
+        let mut w = regiment();
+        let r = 0;
+        for &u in &w.organizations[r].units.clone() {
+            w.units[u].died = Some(0.0);
+        }
+        assert_eq!(w.organization_states(r), [Id::from(DEAD)]);
+        w.organizations[r].unpacked_into = Some(0);
+        assert_eq!(w.organization_states(r), [RESTING, UNPACKED].map(Id::from));
+    }
+
+    #[test]
+    fn a_unit_engaged_is_in_that_instead_of_its_activity() {
+        let mut w = regiment();
+        let u = 0;
+        assert_eq!(w.unit_states(u), [Id::from(RESTING)]);
+        w.units[u].besieged = Some(0.0);
+        assert_eq!(w.unit_states(u), [RESTING, UNDER_SIEGE].map(Id::from));
+        assert_eq!(reads(&w, w.unit_states(u)), UNDER_SIEGE);
+        w.units[u].target = Some(crate::Target::Unit(1));
+        assert_eq!(
+            w.unit_states(u),
+            ["mind_engaged", UNDER_SIEGE].map(Id::from)
+        );
+        assert_eq!(
+            reads(&w, w.unit_states(u)),
+            "mind_engaged",
+            "ties with under siege, and is numbered first"
+        );
+        w.units[u].died = Some(0.0);
+        assert_eq!(w.unit_states(u), [Id::from(DEAD)]);
+    }
+
+    #[test]
+    fn a_unit_gone_by_unpacking_is_in_nothing() {
+        let mut w = regiment();
+        let u = 0;
+        w.units[u].besieged = Some(0.0);
+        w.units[u].left = Some(crate::Left::Unpacked(0.0));
+        assert!(!w.units[u].alive());
+        assert!(w.unit_states(u).is_empty());
     }
 }

@@ -190,7 +190,7 @@ pub(super) fn notice(
         let fighter = unit.fighter.as_ref();
         let now = Now {
             states: sim
-                .unit_states(view.unit)
+                .stance_states(view.unit)
                 .into_iter()
                 .map(Id::from)
                 .collect(),
