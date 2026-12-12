@@ -323,10 +323,15 @@ impl Presser<'_, '_> {
                 }
             }
             Entry::Recruit(i) => {
+                let recruiter = super::recruiter(sim, &self.selection);
+                if let Some(tgsim::Target::Unit(u)) = recruiter {
+                    self.press_unit_recruit(slot, player, u, i);
+                    return;
+                }
                 let Some(b) = self.selection.building() else {
                     return;
                 };
-                let Some(recruit) = self.looks.menu(sim, Some(b)).get(i) else {
+                let Some(recruit) = self.looks.menu(sim, recruiter).get(i) else {
                     return;
                 };
                 if let Some(organization) = &recruit.organization {
@@ -337,7 +342,8 @@ impl Presser<'_, '_> {
                     }
                     if sim.cost(b, organization) > sim.stockpile(player) {
                         self.refusal.0 = Some((slot, tgsim::Refused::Unaffordable));
-                        self.refuse_recruit(b, i, tgsim::Refused::Unaffordable);
+                        let at = tgsim::Target::Building(b);
+                        self.refuse_recruit(at, i, tgsim::Refused::Unaffordable);
                         return;
                     }
                     let template = tgdata::Id::from(recruit.id.as_str());
@@ -366,7 +372,7 @@ impl Presser<'_, '_> {
                         // As the game does, it says nothing for what's not
                         // offered.
                         if e != tgsim::Refused::Lacking {
-                            self.refuse_recruit(b, i, e);
+                            self.refuse_recruit(tgsim::Target::Building(b), i, e);
                         }
                     }
                     *self.page = Page::Orders;
@@ -437,15 +443,48 @@ impl Presser<'_, '_> {
 
     /// Tells the player the selected building at `building` won't recruit
     /// the `i`th item of its menu, where the game says why.
-    fn refuse_recruit(&mut self, building: usize, i: usize, refused: tgsim::Refused) {
+    /// Has the `i`th entry of the menu of the lone unit at `u`, such as a
+    /// battleship's, aimed for delivery, once the menu has judged the
+    /// press as it does a building's
+    /// ([commands#deploy-to-location-entry-press]).
+    ///
+    /// [commands#deploy-to-location-entry-press]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/commands.toml
+    fn press_unit_recruit(&mut self, slot: usize, player: u32, u: usize, i: usize) {
+        let sim = &self.sim.0;
+        let at = tgsim::Target::Unit(u);
+        let Some(recruit) = self.looks.menu(sim, Some(at)).get(i) else {
+            return;
+        };
+        let Some(organization) = &recruit.organization else {
+            return;
+        };
+        if !self.ready(slot) {
+            return;
+        }
+        if sim.cost_at(at, organization) > sim.stockpile(player) {
+            self.refusal.0 = Some((slot, tgsim::Refused::Unaffordable));
+            self.refuse_recruit(at, i, tgsim::Refused::Unaffordable);
+            return;
+        }
+        let template = tgdata::Id::from(recruit.id.as_str());
+        if sim.rules().sealifts.contains_key(&template) {
+            *self.page = Page::Delivering(i);
+        }
+    }
+
+    fn refuse_recruit(&mut self, recruiter: tgsim::Target, i: usize, refused: tgsim::Refused) {
         let log = self.log.as_deref();
-        let Some(text) = recruit_refused(&self.sim.0, &self.looks, log, building, i, refused)
+        let Some(text) = recruit_refused(&self.sim.0, &self.looks, log, recruiter, i, refused)
         else {
             return;
         };
+        let about = match recruiter {
+            tgsim::Target::Building(b) => About::Building(b),
+            tgsim::Target::Unit(u) => About::Organization(self.sim.0.units[u].organization),
+        };
         self.failed.write(Failed {
             text,
-            about: Some(About::Building(building)),
+            about: Some(about),
             at: None,
         });
     }
@@ -519,7 +558,8 @@ pub fn act(mut intents: MessageReader<Intent>, mut presser: Presser) {
     }
     let wanted = |name: &str| asked.wants(name);
     let building = presser.selection.building();
-    let menu = presser.looks.menu(&presser.sim.0, building);
+    let recruiter = super::recruiter(&presser.sim.0, &presser.selection);
+    let menu = presser.looks.menu(&presser.sim.0, recruiter);
     let list = building.map_or(&[][..], |b| presser.sim.0.research_list(b));
     let builds = builds(&presser.sim.0, presser.selection.organizations());
     let team = &presser.looks.team;
@@ -538,25 +578,29 @@ pub fn act(mut intents: MessageReader<Intent>, mut presser: Presser) {
     }
 }
 
-/// What the game says of the `i`th recruit of `building`'s menu refused
+/// What the game says of the `i`th recruit of `recruiter`'s menu refused
 /// for `refused`, where it says anything; `log` names the HQ it would
 /// attach to.
 pub(super) fn recruit_refused(
     sim: &tgsim::World,
     looks: &Looks,
     log: Option<&crate::messages::MessageLog>,
-    building: usize,
+    recruiter: tgsim::Target,
     i: usize,
     refused: tgsim::Refused,
 ) -> Option<String> {
-    let recruit = looks.menu(sim, Some(building)).get(i)?;
+    let recruit = looks.menu(sim, Some(recruiter)).get(i)?;
     let cost = || {
         recruit
             .organization
             .as_ref()
-            .map_or(0.0, |r| sim.cost(building, r))
+            .map_or(0.0, |r| sim.cost_at(recruiter, r))
     };
     let hq = || {
+        // Only a building can be an HQ.
+        let tgsim::Target::Building(building) = recruiter else {
+            return String::new();
+        };
         let id = sim.hq_of(building);
         let hq = (sim.hqs().into_iter()).find(|h| Some(h.id) == id);
         match (log, hq) {

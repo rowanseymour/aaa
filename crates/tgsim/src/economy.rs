@@ -104,9 +104,8 @@ const SHORTAGE_STEP: f32 = 5.0;
 /// Something that would change a side's economy, to preview.
 #[derive(Clone, Copy)]
 pub enum Change<'a> {
-    /// Commissioning an organization as it's raised, at the building at
-    /// this index.
-    Commission(usize, &'a tgmap::Organization),
+    /// Commissioning an organization as it's raised, by this recruiter.
+    Commission(Target, &'a tgmap::Organization),
     Research(&'a tgdata::Research),
     /// A packed building, by index into [`World::organizations`], unpacking.
     Unpack(usize),
@@ -304,8 +303,13 @@ impl World {
         if b.gone() {
             return Ledger::default();
         }
+        self.held_ledger(b.queue.iter().filter(|c| c.held))
+    }
+
+    /// The share of the limits `held`, commissions that have taken theirs,
+    /// take up.
+    pub(crate) fn held_ledger<'a>(&self, held: impl Iterator<Item = &'a Commission>) -> Ledger {
         let mut upkeep = Amounts::default();
-        let held = b.queue.iter().filter(|c| c.held);
         for r in held.filter_map(Commission::organization) {
             let taken = self.commission_ledger(r).upkeep;
             for (consumed, _) in self.rules.economy.limits() {
@@ -381,6 +385,10 @@ impl World {
         for b in 0..self.boats.len() {
             *out.entry(self.boats[b].owner).or_default() += self.boat_ledger(b);
         }
+        for y in 0..self.yards.len() {
+            let owner = self.organizations[self.units[self.yards[y].unit].organization].owner;
+            *out.entry(owner).or_default() += self.yard_ledger(y);
+        }
         out
     }
 
@@ -442,7 +450,12 @@ impl World {
     /// `recruiter` takes: its own cost and its members', times what the
     /// recruiter's properties make of what it charges.
     pub fn cost(&self, recruiter: usize, organization: &tgmap::Organization) -> f32 {
-        self.listed_cost(organization) * self.recruit_multiplier(recruiter)
+        self.cost_at(Target::Building(recruiter), organization)
+    }
+
+    /// As [`World::cost`], for a recruiter that's a building or a unit.
+    pub fn cost_at(&self, recruiter: Target, organization: &tgmap::Organization) -> f32 {
+        self.listed_cost(organization) * self.multiplier_at(recruiter)
     }
 
     /// What `organization`'s templates list as its cost in money: each
@@ -480,10 +493,22 @@ impl World {
     /// What the building at `recruiter` charges for what it recruits is
     /// multiplied by: 1 and what its properties add.
     pub fn recruit_multiplier(&self, recruiter: usize) -> f32 {
-        let b = &self.buildings[recruiter];
-        let held = self.timed_on(Target::Building(recruiter));
-        let on = [Thing::Building(recruiter)];
-        let effects = self.economy_effects(b.owner, &b.template, &[], held, &on);
+        self.multiplier_at(Target::Building(recruiter))
+    }
+
+    /// As [`World::recruit_multiplier`], for a recruiter that's a building
+    /// or a unit.
+    pub fn multiplier_at(&self, recruiter: Target) -> f32 {
+        let (owner, template) = match recruiter {
+            Target::Building(b) => (self.buildings[b].owner, &self.buildings[b].template),
+            Target::Unit(u) => {
+                let unit = &self.units[u];
+                (self.organizations[unit.organization].owner, &unit.template)
+            }
+        };
+        let held = self.timed_on(recruiter);
+        let on = [Thing::from(recruiter)];
+        let effects = self.economy_effects(owner, template, &[], held, &on);
         let added: f32 = effects.iter().map(|e| e.recruit_cost).sum();
         self.multiplier(added)
     }
@@ -517,7 +542,7 @@ impl World {
     fn change(&self, ledger: &mut Ledger, stockpile: &mut f32, player: u32, change: Change) {
         match change {
             Change::Commission(recruiter, organization) => {
-                *stockpile -= self.cost(recruiter, organization);
+                *stockpile -= self.cost_at(recruiter, organization);
                 *ledger += self.commission_ledger(organization);
             }
             Change::Research(item) => *stockpile -= self.research_cost(item),
@@ -854,7 +879,8 @@ mod tests {
     #[test]
     fn previews_show_the_economy_after_an_order() {
         let mut w = economy();
-        let (stockpile, balance) = w.preview(1, Change::Commission(0, &truck()));
+        let (stockpile, balance) =
+            w.preview(1, Change::Commission(crate::Target::Building(0), &truck()));
         assert_eq!(stockpile, 250.0);
         assert_eq!(balance.net.get("money"), 37.0);
         assert_eq!(balance.limits[0].provided, 6.0);

@@ -219,20 +219,33 @@ impl World {
     /// Whether the building at `building` has `property` of its own: its
     /// template's, or one it's been given.
     fn carries(&self, building: usize, property: &Id) -> bool {
-        self.buildings.get(building).is_some_and(|b| {
-            let kind = self.rules.kinds.get(&b.template);
-            kind.is_some_and(|k| k.properties.contains(property))
-                || b.properties.iter().any(|h| h.property == *property)
-        })
+        self.carries_at(crate::Target::Building(building), property)
+    }
+
+    /// As [`World::carries`], for a building or a unit.
+    fn carries_at(&self, recruiter: crate::Target, property: &Id) -> bool {
+        let (template, given) = match recruiter {
+            crate::Target::Building(b) => match self.buildings.get(b) {
+                Some(b) => (&b.template, &b.properties),
+                None => return false,
+            },
+            crate::Target::Unit(u) => match self.units.get(u) {
+                Some(u) => (&u.template, &u.properties),
+                None => return false,
+            },
+        };
+        let kind = self.rules.kinds.get(template);
+        kind.is_some_and(|k| k.properties.contains(property))
+            || given.iter().any(|h| h.property == *property)
     }
 
     /// Whether `player` has a building of one of `ids` standing: done
     /// unpacking, and its own rather than an ally's. For a settlement's
     /// centre at `building`, only its own settlement's count, and those
     /// in none.
-    fn stands(&self, player: u32, building: usize, ids: &[Id]) -> bool {
+    fn stands(&self, player: u32, building: Option<usize>, ids: &[Id]) -> bool {
         let centres: HashSet<u32> = self.settlements.iter().map(|s| s.centre).collect();
-        let own = self.buildings.get(building).map(|b| b.id);
+        let own = building.and_then(|b| self.buildings.get(b)).map(|b| b.id);
         let settled = own.is_some_and(|id| centres.contains(&id));
         let counts = |b: &Building| !settled || Some(b.id) == own || !centres.contains(&b.id);
         (self.buildings.iter()).any(|b| {
@@ -243,7 +256,13 @@ impl World {
     /// Of `structures`, each building by every id that meets the need for
     /// it, the first id of each `player` lacks: none where `any` and one
     /// stands.
-    fn missing(&self, player: u32, building: usize, structures: &[Vec<Id>], any: bool) -> Vec<Id> {
+    fn missing(
+        &self,
+        player: u32,
+        building: Option<usize>,
+        structures: &[Vec<Id>],
+        any: bool,
+    ) -> Vec<Id> {
         let missing: Vec<Id> = (structures.iter())
             .filter(|ids| !self.stands(player, building, ids))
             .map(|ids| ids[0].clone())
@@ -264,6 +283,16 @@ impl World {
         building: usize,
         organization: &tgmap::Organization,
     ) -> Lacking {
+        self.lacks_at(player, crate::Target::Building(building), organization)
+    }
+
+    /// As [`World::lacks`], for a recruiter that's a building or a unit.
+    pub fn lacks_at(
+        &self,
+        player: u32,
+        recruiter: crate::Target,
+        organization: &tgmap::Organization,
+    ) -> Lacking {
         let mut out = Lacking::default();
         let members = organization.members.iter().map(|m| &m.template);
         let mut templates = std::iter::once(&organization.template).chain(members);
@@ -273,9 +302,13 @@ impl World {
             let Some(r) = self.rules.requires.get(&m.template) else {
                 continue;
             };
+            let building = match recruiter {
+                crate::Target::Building(b) => Some(b),
+                crate::Target::Unit(_) => None,
+            };
             let structures = self.missing(player, building, &r.structures, false);
             let properties: Vec<&Id> = (r.properties.iter())
-                .filter(|p| !self.carries(building, p) && !self.holds(player, p))
+                .filter(|p| !self.carries_at(recruiter, p) && !self.holds(player, p))
                 .collect();
             if structures.is_empty() && properties.is_empty() {
                 continue;
@@ -364,7 +397,12 @@ impl World {
         if !properties {
             return Researchable::Hidden;
         }
-        match self.missing(player, building, &item.structures, item.structures_any) {
+        match self.missing(
+            player,
+            Some(building),
+            &item.structures,
+            item.structures_any,
+        ) {
             missing if missing.is_empty() => Researchable::Ready,
             missing => Researchable::Lacking(missing),
         }

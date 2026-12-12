@@ -39,12 +39,9 @@ impl World {
             self.kill(u);
             return;
         };
-        let route = self.plan(u, spot, true, true);
+        // Still walking out, so straight there, untested.
         let unit = &mut self.units[u];
-        match route {
-            Some(route) => unit.take_route(route, spot, true),
-            None => unit.take(vec![spot], true),
-        }
+        unit.take(vec![spot], true);
         unit.walking_out = true;
     }
 
@@ -153,6 +150,39 @@ mod tests {
         w.units[0].halt();
         w.walked_out(0);
         assert!(!w.units[0].alive());
+    }
+
+    /// Walking out to `to` past a strip of water a land unit can't cross.
+    fn over_water(to: [f32; 2]) -> crate::World {
+        let mut w = walking_out(to);
+        for y in 13..17 {
+            for x in 0..w.pathing.side as i32 {
+                w.pathing.set(tgmap::Tile::new(x, y), Domain::Naval);
+            }
+        }
+        w
+    }
+
+    #[test]
+    fn a_recruit_walks_out_straight_over_ground_closed_to_it() {
+        // `recruiting#walk-out`
+        let mut w = over_water([10.0, 20.0]);
+        run(&mut w, 10.0);
+        let unit = &w.units[0];
+        assert!(unit.alive() && !unit.walking_out);
+        assert!(crate::distance(unit.position, [10.0, 20.0]) < 0.5);
+    }
+
+    #[test]
+    fn a_recruit_that_stops_over_water_goes_on_to_the_nearest_land() {
+        // `recruiting#walk-out-room`
+        let mut w = over_water([10.0, 15.0]);
+        run(&mut w, 15.0);
+        let unit = &w.units[0];
+        assert!(unit.alive() && !unit.walking_out, "{:?}", unit.position);
+        let body = Obstacle::new(unit.position, unit.facing, BODY);
+        assert!(w.pathing.ground_for(&body, unit.domain));
+        assert!(crate::distance(unit.position, [10.0, 15.0]) <= 8.0);
     }
 
     #[test]

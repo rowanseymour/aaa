@@ -237,7 +237,12 @@ pub fn aim(
         size: loaded.map.ground.size(),
     };
     let aimed = match *page {
-        Page::Delivering(i) => giving.deliver(selection.building(), i, at),
+        Page::Delivering(i) => match super::recruiter(giving.sim, &selection) {
+            Some(tgsim::Target::Unit(u)) => {
+                giving.deliver_from(selection.organizations(), u, i, at)
+            }
+            _ => giving.deliver(selection.building(), i, at),
+        },
         Page::Flaring(i, target) => {
             let focus = clicked(&giving, &pointer, &scenery, fog.as_deref(), *focus, at);
             if let Some(command) = menus.team.get(i) {
@@ -532,11 +537,66 @@ impl Giving<'_, '_> {
         );
     }
 
+    /// Has each of `selected` that recruits as a lone unit, such as a
+    /// battleship, deliver the `i`th of the menu of the one at `u` to the
+    /// ground at `at`, each aiming at its own place round it as a move
+    /// does ([commands#deploy-to-location-several-selected]). Only the map
+    /// aims one, and a place none can land goes on being aimed.
+    ///
+    /// [commands#deploy-to-location-several-selected]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/commands.toml
+    fn deliver_from(&mut self, selected: &[usize], u: usize, i: usize, at: Pointing) -> Aimed {
+        let recruiter = Some(tgsim::Target::Unit(u));
+        let organization = self
+            .menus
+            .delivered(self.sim, recruiter, Page::Delivering(i));
+        let (Some(organization), Some(point)) = (organization, at.ground()) else {
+            return Aimed::KeepAiming;
+        };
+        if !self
+            .sim
+            .room_to_land(self.player, &organization.template, point)
+        {
+            return Aimed::KeepAiming;
+        }
+        let template = organization.template.clone();
+        let places = crate::commanding::spread(self.sim, selected, point, self.size);
+        let mut refused = None;
+        for (&r, to) in selected.iter().zip(places) {
+            if self.sim.recruiting_unit(r).is_none() {
+                continue;
+            }
+            let deliver = tgsim::Command::DeliverFrom {
+                organization: r,
+                template: template.clone(),
+                to,
+            };
+            if let Err(e) = self.orders.give(self.sim, self.player, deliver) {
+                debug!("can't deliver {template}: {e:?}");
+                refused.get_or_insert(e);
+            }
+        }
+        // The money may have gone since it was aimed; the rest go unsaid.
+        if refused == Some(tgsim::Refused::Unaffordable) {
+            let (sim, menus, log) = (self.sim, self.menus, self.log);
+            let at = tgsim::Target::Unit(u);
+            if let Some(text) =
+                super::press::recruit_refused(sim, menus, log, at, i, refused.unwrap())
+            {
+                let about = About::Organization(sim.units[u].organization);
+                self.fail(text, Some(about), None);
+            }
+        }
+        Aimed::Done
+    }
+
     /// Delivers the `i`th of the building `chosen`'s menu to the ground at
     /// `at`. Only the map aims one, and a place it can't land goes on being
     /// aimed.
     fn deliver(&mut self, chosen: Option<usize>, i: usize, at: Pointing) -> Aimed {
-        let organization = self.menus.delivered(self.sim, chosen, Page::Delivering(i));
+        let recruiter = chosen.map(tgsim::Target::Building);
+        let organization = self
+            .menus
+            .delivered(self.sim, recruiter, Page::Delivering(i));
         let (Some(b), Some(organization), Some(point)) = (chosen, organization, at.ground()) else {
             return Aimed::KeepAiming;
         };
@@ -555,7 +615,8 @@ impl Giving<'_, '_> {
                     debug!("can't deliver {}: {e:?}", organization.template);
                 }
                 let (sim, menus, log) = (self.sim, self.menus, self.log);
-                if let Some(text) = super::press::recruit_refused(sim, menus, log, b, i, e) {
+                let at = tgsim::Target::Building(b);
+                if let Some(text) = super::press::recruit_refused(sim, menus, log, at, i, e) {
                     self.fail(text, Some(About::Building(b)), None);
                 }
             }

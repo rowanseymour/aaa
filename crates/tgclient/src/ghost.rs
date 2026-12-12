@@ -169,7 +169,8 @@ pub fn land(
     pointer: Pointer,
     mut transforms: Query<&mut Transform>,
 ) {
-    let organization = looks.delivered(&sim.0, selection.building(), *page);
+    let recruiter = crate::actions::recruiter(&sim.0, &selection);
+    let organization = looks.delivered(&sim.0, recruiter, *page);
     // The minimap doesn't aim one: it stays where it was.
     let point = (pointer.at(&loaded.map.ground).and_then(Pointing::ground))
         .or_else(|| landing.0.as_ref().map(|(_, _, at, _)| *at));

@@ -448,6 +448,34 @@ pub(crate) fn told(
             };
             Told::Line("GENERIC_ERROR", text, at(About::Building(building)))
         }
+        Notice::UnitPaused {
+            player,
+            organization,
+            template,
+            why: Pause::Limit(_),
+        } if ours(player) => {
+            let said = look.said(
+                "recruit_error_unit_limit|s",
+                "Insufficient unit limit to recruit %s",
+            );
+            let text = fill(&said, &[&look.name(&template)]);
+            Told::Line("GENERIC_ERROR", text, at(About::Organization(organization)))
+        }
+        Notice::InvalidLanding { player } if ours(player) => {
+            let said = look.said(
+                "recruit_invalid_landing_location",
+                "Invalid deploy location",
+            );
+            Told::Line("GENERIC_ERROR", said, None)
+        }
+        Notice::NotUnloaded { player, template } if ours(player) => {
+            let said = look.said(
+                "transport_error_unloading|s",
+                "Could not unload %s - funds returned",
+            );
+            let text = fill(&said, &[&look.name(template.as_str())]);
+            Told::Line("GENERIC_ERROR", text, None)
+        }
         Notice::NotCreated { player, template } if ours(player) => {
             let said = look.said("recruit_error_creating|s", "Could not create %s");
             let text = fill(&said, &[&look.name(template.as_str())]);
@@ -585,6 +613,21 @@ pub(crate) fn told(
             let place = Place {
                 about: None,
                 at: delivery.position,
+            };
+            Told::Event(
+                "company_recruited",
+                name.into_iter().map(Fill::from).collect(),
+                Some(place),
+            )
+        }
+        // Named by its template, as a plane's is, located at the boat.
+        Notice::Launched { player, boat } if ours(player) => {
+            let boat = &sim.boats[boat];
+            let landed = boat.organization().map(|r| &sim.organizations[r].template);
+            let name = boat.cargo().or(landed).map(|t| look.name(t.as_str()));
+            let place = Place {
+                about: None,
+                at: sim.units[boat.unit].position,
             };
             Told::Event(
                 "company_recruited",

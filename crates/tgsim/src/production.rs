@@ -124,8 +124,24 @@ impl World {
     /// there: the building's at its position, away from it on the rings.
     fn lone_spots(&self, b: usize, shape: Option<tgdata::Shape>) -> Vec<([f32; 2], [f32; 2])> {
         let building = &self.buildings[b];
-        let (at, facing) = (building.position, building.facing);
         let reach = building.radius() + shape.map_or(0.0, bounding_radius);
+        self.recruit_spots(building.position, building.facing, reach)
+    }
+
+    /// The 33 spots looked at for room for a single unit a recruiter at
+    /// `at` facing `facing` makes, the rings `reach` out
+    /// ([recruiting#clear-spot-rings]): `at`, then four rings of eight
+    /// round it and round a step from it along `facing` and that turned
+    /// 120° and 240° clockwise. Each comes with the way the unit would
+    /// face there: `facing` at `at`, away from it on the rings.
+    ///
+    /// [recruiting#clear-spot-rings]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/recruiting.toml
+    pub(crate) fn recruit_spots(
+        &self,
+        at: [f32; 2],
+        facing: [f32; 2],
+        reach: f32,
+    ) -> Vec<([f32; 2], [f32; 2])> {
         let step = self.rules.recruit_search_step;
         let along = bearing(facing);
         let off = |turn: f32| at_angle(at, along - turn.to_radians(), step);
@@ -240,6 +256,7 @@ impl World {
             unit.take(vec![tgmap::from_local(to, facing, offset)], true);
             unit.end_facing = facing;
             unit.walking_out = true;
+            unit.stepped_from = Some((unit.position, unit.facing));
         }
     }
 }

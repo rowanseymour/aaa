@@ -107,6 +107,15 @@ impl World {
                 ref template,
                 to,
             } => self.may_deliver(player, building, template, to).map(drop),
+            Command::DeliverFrom {
+                organization,
+                ref template,
+                to,
+            } => (self.may_deliver_from(player, organization, template, to)).map(drop),
+            Command::CancelFrom {
+                organization,
+                commission,
+            } => (self.may_cancel_from(player, organization, commission)).map(drop),
             Command::Research {
                 building,
                 ref technology,
@@ -310,6 +319,15 @@ impl World {
                 template,
                 to,
             } => self.commission(player, building, &template, Some(to))?,
+            Command::DeliverFrom {
+                organization,
+                template,
+                to,
+            } => self.deliver_from(player, organization, &template, to)?,
+            Command::CancelFrom {
+                organization,
+                commission,
+            } => self.cancel_from(player, organization, commission)?,
             Command::Research {
                 building,
                 technology,
@@ -447,7 +465,9 @@ impl World {
                 ..
             } => on_map(to),
             Command::Rally { at, .. } => at.as_ref().is_none_or(on_map),
-            Command::Deliver { to, .. } | Command::Operate { at: to, .. } => finite(to),
+            Command::Deliver { to, .. }
+            | Command::DeliverFrom { to, .. }
+            | Command::Operate { at: to, .. } => finite(to),
             Command::Unpack { at, facing, .. } | Command::Build { at, facing, .. } => {
                 finite(at) && finite(facing)
             }

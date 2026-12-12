@@ -221,6 +221,7 @@ impl World {
             buildings: Vec::new(),
             deliveries: Vec::new(),
             boats: Vec::new(),
+            yards: Vec::new(),
             sorties: Vec::new(),
             next_wave: 0,
             scenery: Vec::new(),
