@@ -36,7 +36,7 @@ pub type DecalMaterial = ExtendedMaterial<StandardMaterial, Lifted>;
 #[bind_group_data(Lift)]
 pub struct Lifted {
     /// The depth offset, in the graphics card's units.
-    lift: i32,
+    pub(crate) lift: i32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]

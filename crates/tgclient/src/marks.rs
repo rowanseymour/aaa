@@ -6,7 +6,8 @@ use bevy::prelude::*;
 use tgdata::{Footing, Shape};
 use tgrender::MapObject;
 use tgrender::camera::RtsCamera;
-use tgrender::models::Footprint;
+use tgrender::decals::DecalMaterial;
+use tgrender::models::{Footprint, GroundSize};
 use tgrender::overlay::{self, BUILDING_HEALTH_BAR, HEALTH_BAR, Mark, OverlayImages, SQUARE_INSET};
 use tgrender::space::world;
 use tgsim::{Moved, Relation, World};
@@ -19,9 +20,11 @@ use crate::{Focus, Loaded, Local, Screen, Selection, Sim, ui};
 /// [`TINTS`].
 #[derive(Resource)]
 pub(crate) struct Marks {
+    /// How units' marks are sized to them.
+    ovals: tgdata::OvalMarks,
     square: Handle<Mesh>,
-    rings: [Handle<StandardMaterial>; 3],
-    squares: [Handle<StandardMaterial>; 3],
+    rings: [Handle<DecalMaterial>; 3],
+    squares: [Handle<DecalMaterial>; 3],
 }
 
 /// The box drawn while dragging to select organizations.
@@ -161,15 +164,16 @@ pub(crate) fn setup_overlays(
     mut commands: Commands,
     loaded: Res<Loaded>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut materials: ResMut<Assets<DecalMaterial>>,
     mut images: ResMut<Assets<Image>>,
     formats: Res<CompressedImageFormatSupport>,
 ) {
     let images = OverlayImages::load(&loaded.game, &mut images, formats.0);
     let mut tinted = |image: &Option<Handle<Image>>| {
-        TINTS.map(|c| materials.add(overlay::mark_material(image.clone(), c)))
+        TINTS.map(|c| materials.add(overlay::ground_mark_material(image.clone(), c)))
     };
     commands.insert_resource(Marks {
+        ovals: loaded.game.oval_marks(),
         square: meshes.add(overlay::flat_square()),
         rings: tinted(&images.ring),
         squares: tinted(&images.square),
@@ -210,7 +214,7 @@ pub(crate) fn tint(sim: &World, local: Option<u32>, owner: u32) -> usize {
 
 type ShownMark = (
     &'static mut Transform,
-    &'static mut MeshMaterial3d<StandardMaterial>,
+    &'static mut MeshMaterial3d<DecalMaterial>,
     &'static mut Visibility,
 );
 
@@ -230,16 +234,17 @@ pub(crate) fn show_focus(
     marks: Res<Marks>,
     (fixed, real): (Res<Time<Fixed>>, Res<Time<Real>>),
     (flashes, fog): (Res<Flashes>, Res<crate::fog::Fog>),
-    units: Query<(&UnitView, Option<&Footprint>)>,
+    units: Query<(&UnitView, Option<&GroundSize>)>,
     buildings: Query<(&BuildingView, &MapObject, Option<&Footprint>)>,
     mut shown: Query<ShownMark, (With<Mark>, Without<DrapedMark>)>,
-    mut draped: Query<(Entity, &DrapedMark, &mut MeshMaterial3d<StandardMaterial>)>,
+    mut draped: Query<(Entity, &DrapedMark, &mut MeshMaterial3d<DecalMaterial>)>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     // The ring fills its image but for a thin margin.
     const RING_FILL: f32 = 238.0 / 256.0;
-    // Infantry are about this wide.
-    const SMALLEST: Vec2 = Vec2::splat(0.4);
+    // The size the units' mark textures are given across
+    // (`VFXProjectedTextureOval`'s `texture_size`).
+    const OVAL_TEXTURE: f32 = 2.0;
     let ground = &loaded.map.ground;
     let t = fixed.overstep_fraction();
     let now = real.elapsed_secs();
@@ -285,7 +290,7 @@ pub(crate) fn show_focus(
             _ => {}
         }
     }
-    for (view, footprint) in &units {
+    for (view, ground_size) in &units {
         let u = view.unit;
         let unit = &sim.0.units[u];
         if !ringed.contains(&u) || !unit.alive() {
@@ -298,9 +303,10 @@ pub(crate) fn show_focus(
         let owner = sim.0.organizations[unit.organization].owner;
         let material = &marks.rings[tint(&sim.0, local.0, owner)];
         let at = unit.drawn_at(t);
-        // An oval through the footprint's corners.
-        let size = footprint.map_or(SMALLEST, |f| f.0) * std::f32::consts::SQRT_2 / RING_FILL;
-        let transform = overlay::mark_transform(ground, view.footing, at, unit.facing, size);
+        let reach = ground_size.map_or([0.0; 2], |g| g.0.to_array());
+        let size = Vec2::from(marks.ovals.size(reach, OVAL_TEXTURE));
+        // On the land's height even under a ship, where the water covers it.
+        let transform = overlay::mark_transform(ground, Footing::Ground, at, unit.facing, size);
         wanted.push((transform, material.clone()));
     }
     for b in boxed {

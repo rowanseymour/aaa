@@ -100,7 +100,7 @@ text = '''A thing with no owner (or none the viewer knows of) is drawn in white,
 [[topic.rule]]
 id = "colour-follows-owner"
 tags = ["code"]
-text = '''The colour is taken again from the owner every time the thing's drawing is updated, so a thing that changes hands in sight (captured, or handed over by a trigger) takes its new side's colour at once.'''
+text = '''The colour is taken again from the owner every time the thing's drawing is updated, so a thing that changes hands in sight (captured, or handed over by a trigger such as `actor_transfer_control_to_kingdom`) takes its new side's colour at once. Its effects don't change: a ship's flag is its own nation's whoever owns it ([effects](effects.toml#when-constructed)).'''
 
 [[topic]]
 title = "Handicaps"

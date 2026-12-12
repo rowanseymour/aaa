@@ -422,30 +422,36 @@ impl Effects {
         }
         if let Some(o) = objects {
             let (entered, left) = changes(&seen.states, &now.states);
+            let on_it = |c: &VfxCue| c.attached && matches!(c.at.as_str(), "SELF" | "TARGET_THING");
+            let vfx = Arc::clone(&self.vfx);
+            let lasting = |c: &VfxCue| {
+                c.duration.is_none() && on_it(c) && vfx.get(&c.vfx).is_some_and(|v| v.permanent)
+            };
+            let ending = |c: &VfxCue| VfxCue {
+                stop: true,
+                delay: 0.0,
+                ..c.clone()
+            };
             for state in entered {
                 let cues = by_state(&o.entered, state.as_str());
                 self.queue(at, &cues, Source::Thing(me), None);
                 if *state == DEAD {
+                    // What lasts on it from being complete ends as it's
+                    // destroyed ([effects](../../../../docs/spec/effects.toml#game-stopped-effects)).
+                    let ended: Vec<VfxCue> = (o.constructed.iter())
+                        .filter(|c| !c.stop && c.stop_on_destructed && lasting(c))
+                        .map(ending)
+                        .collect();
+                    self.queue(at, &ended, Source::Thing(me), None);
                     self.queue(at, &o.destroyed, Source::Thing(me), None);
                 }
             }
             for state in left {
                 // What lasts on the thing that entering it started ends
                 // with it.
-                let on_it =
-                    |c: &VfxCue| c.attached && matches!(c.at.as_str(), "SELF" | "TARGET_THING");
-                let lasting = |c: &VfxCue| {
-                    c.duration.is_none()
-                        && on_it(c)
-                        && self.vfx.get(&c.vfx).is_some_and(|v| v.permanent)
-                };
-                let ended: Vec<VfxCue> = (by_state(&o.entered, state.as_str()).into_iter())
+                let ended: Vec<VfxCue> = (by_state(&o.entered, state.as_str()).iter())
                     .filter(|c| !c.stop && lasting(c))
-                    .map(|c| VfxCue {
-                        stop: true,
-                        delay: 0.0,
-                        ..c
-                    })
+                    .map(ending)
                     .collect();
                 self.queue(at, &ended, Source::Thing(me), None);
                 let cues = by_state(&o.left, state.as_str());
@@ -1385,6 +1391,48 @@ mod tests {
             .map(|(_, p)| p.cue.vfx.as_str())
             .collect();
         assert_eq!(queued, ["dust", "lights", "collapse"]);
+    }
+
+    #[test]
+    fn a_unit_plays_its_complete_effects_at_once_and_ends_them_as_it_dies() {
+        let kept = VfxCue {
+            stop_on_destructed: false,
+            ..cue("lamp")
+        };
+        let ship = ObjectEffects {
+            constructed: vec![cue("flag"), kept],
+            destroyed: vec![cue("sinking")],
+            ..ObjectEffects::default()
+        };
+        let mut effects = effects(HashMap::from([(Id::from("ship"), ship)]));
+        effects.vfx = Arc::new(HashMap::from([
+            (Id::from("flag"), vfx(true, None)),
+            (Id::from("lamp"), vfx(true, None)),
+        ]));
+        let mut seen = Seen {
+            health: 1.0,
+            ..Seen::default()
+        };
+        for states in [vec![], vec![Id::from(DEAD)]] {
+            let now = Now {
+                states,
+                health: 1.0,
+                shot: None,
+                weapon: None,
+                target: None,
+                applied: &[],
+                finished: true,
+                held: Vec::new(),
+                defended: Shot::default(),
+            };
+            effects.witness(Target::Unit(0), "ship", &mut seen, now, at(0.0));
+        }
+        let queued: Vec<(&str, bool)> = (effects.queued.iter())
+            .map(|(_, p)| (p.cue.vfx.as_str(), p.cue.stop))
+            .collect();
+        let played = [("flag", false), ("lamp", false)];
+        let ended = [("flag", true), ("sinking", false)];
+        assert_eq!(queued, [played, ended].concat());
     }
 
     #[test]

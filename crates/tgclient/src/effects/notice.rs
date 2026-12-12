@@ -22,7 +22,7 @@ pub(super) struct Seen {
     /// A share of its maximum.
     pub(super) health: f32,
     pub(super) states: Vec<Id>,
-    /// As a building, it's been seen finished.
+    /// It's been seen complete in the world.
     pub(super) finished: bool,
     /// The properties it was seen holding that show effects.
     pub(super) held: Vec<Id>,
@@ -56,7 +56,8 @@ pub(super) struct Now<'a> {
     pub(super) target: Option<Aim>,
     /// What that shot was applied to as it went off.
     pub(super) applied: &'a [Target],
-    /// It's a building that's done going up and is still there.
+    /// It's in the world complete: a unit, or a building done going up
+    /// that's still there ([effects](../../../../docs/spec/effects.toml#when-constructed)).
     pub(super) finished: bool,
     pub(super) held: Vec<Id>,
     /// As a unit, its defender weapons' last shot, kept apart from its own.
@@ -199,7 +200,7 @@ pub(super) fn notice(
             weapon: unit.shot.and_then(|(_, w)| fighter?.weapons.get(w)),
             target: unit.shot_at,
             applied: &unit.applied,
-            finished: false,
+            finished: true,
             held: held(sim, view.unit),
             defended: (unit.defender.as_ref()).map_or_else(Shot::default, |d| Shot {
                 shot: d.shot,

@@ -40,7 +40,20 @@ The events and when they happen:
   - Infantry have none.
 - `WhenEnter` / `WhenLeave` with `actor_state`: when the thing enters or leaves that state (`construction`, `structure_packing`, `falling`, `dead` and so on). Some effects a `WhenEnter` starts end by themselves when the state is left (How long, below).
 - Mover `WhenStartMoving` / `WhenStopMoving`: exhaust puffs and the dust trail.
-- `View` `WhenCreated` (lights, flags), `WhenConstructed` (when a building is finished: window lights) and `WhenDestroyed` (building collapse).
+- `View` `WhenCreated` (lights, flags), `WhenConstructed` (window lights, a ship's flag: [below](#when-constructed)) and `WhenDestroyed` (building collapse).
+'''
+
+[[topic.rule]]
+id = "when-constructed"
+tags = ["code", "data"]
+text = '''
+`View` `WhenConstructed` plays for a unit or a building whenever it is in the world complete, not only when a building is finished:
+- as it is made, however it is made (placed by a trigger or the console, recruited, delivered, summoned, a placeholder's replacement), unless it is made as a construction site;
+- for a site, when its construction is finished ([construction](construction.toml#the-site));
+- when a packing or unpacking building, or an upgrade, hands over to its new form, for the new form;
+- as a map loads, new or saved, for every unit and building in it that isn't a site still being built ([Ground decals](#decals-not-saved) has the timing).
+
+Scenery and other things that aren't units or buildings never play it. So a ship flies its flag from the moment it is on the map: the USA battleship's `WhenConstructed` puts `usa_waving_flag` on its `flag_dummy` point (`FlagDummy` in its model, `Game/bones_AA.tgi`), and every nation's battleship and carrier does the same with its own nation's flag. The flag is the one the template names whoever owns the ship: no flag model has a part that takes a side colour ([lighting](lighting.toml#repcolor-parts)).
 '''
 
 [[topic.rule]]
@@ -281,7 +294,7 @@ tags = ["code", "game"]
 text = '''
 Some permanent effects are stopped for the thing by the game, with no `FXC_StopVFX` in the data:
 - one a `WhenEnter` starts stops when the thing leaves that state;
-- one a `WhenConstructed` starts stops when the building is destroyed, unless the command says `stop_on_destructed = false`. Either way only an effect whose VFX is `permanent`, started by a `FXC_CreateVFX` that gives no `duration` (0, the default) and is `attached` (the default; at `SELF` or `TARGET_THING`, since others are detached anyway) is stopped. A detached one, one with a duration, or a temporary one runs its own course. The same holds for effects in a command's chained lists. Stopping ends the effect at once, wherever its animation or emission has got to.
+- one a `WhenConstructed` starts stops when the thing is destroyed, unless the command says `stop_on_destructed = false`. Either way only an effect whose VFX is `permanent`, started by a `FXC_CreateVFX` that gives no `duration` (0, the default) and is `attached` (the default; at `SELF` or `TARGET_THING`, since others are detached anyway) is stopped. A detached one, one with a duration, or a temporary one runs its own course. The same holds for effects in a command's chained lists. Stopping ends the effect at once, wherever its animation or emission has got to.
 - So in stock data a site's scaffold and its sinking end when construction does, and the packing dust when packing does ([construction](construction.toml#the-site)).
 '''
 
@@ -327,6 +340,24 @@ tags = ["code", "data"]
 text = '''With `attached_scale = 0` (every stock scorch, wreck and ground patch) the size is `texture_size` whatever it is attached to: it doesn't grow with the thing or with the thing's stored scale.'''
 
 [[topic.rule]]
+id = "decal-oval"
+tags = ["code", "data"]
+text = '''
+A decal with `oval_shape = true` (`VFXProjectedTextureOval`: the selection and focus marks, `Effects/game_vfx.tgi`) attached to a thing is sized to the thing's footprint instead, a rectangle long along the thing's facing and narrow across it. With
+- `a` across and `b` along: twice the thing's current look's `ground_size` (its first number across, its second along), or, where a number is 0 (the stock value), twice the model's reach along x (across) or along y (along) from its origin, over the vertices within 0.1 of its lowest point, as in [object display](object-display.toml#fitted-camera-distance);
+- either of the two below `VFXProjectedTextureSizeMin` (`AVars.tgi`, 0.1) taken as the other;
+
+the rectangle is `1.5 × a` across and `b + a² / (2b)` along when `a < b`, and `a + b² / (2a)` across and `1.5 × b` along otherwise (so a round footprint gets a square 1.5 times its width). The texture fills the rectangle, stretched to it. If both are below the minimum, it's the square `texture_size × VFXProjectedTextureSizeDefault` (2 × 1) on a side. The thing's scale doesn't enter. It's sized each time it comes into view, not as its thing changes.
+
+So the USA battleship, which sets no `ground_size` and whose hull bottom reaches 1.32 across and 7.79 along, gets marks 3.96 wide and 15.80 long, lying along the ship.
+'''
+
+[[topic.rule]]
+id = "decal-under-water"
+tags = ["code"]
+text = '''A decal lies on the land's height wherever it is, so under water it lies on the bed, not the surface: it is drawn with the ground, before the water, and the water is drawn over it. That holds for a ship's selection and focus marks, which sit on the sea bed under the ship, showing through the water only as far as its opacity at that depth lets them ([lighting](lighting.toml#water-vertex-colour)) and, as the camera looks down at an angle, shifted down the screen from the ship by the water's depth there.'''
+
+[[topic.rule]]
 id = "decal-turn"
 tags = ["code"]
 text = '''Turn: with `random_orientation = false` (the default) the square is turned to the facing of the thing it belongs to, and keeps turning with it if it's attached. With `random_orientation = true` it gets a random turn about the vertical when it's made and keeps it. `rotate_degrees_per_sec` spins it steadily.'''
@@ -359,7 +390,7 @@ text = '''A fade-in is skipped when the effect starts at game time exactly 0: th
 [[topic.rule]]
 id = "decals-not-saved"
 tags = ["code", "guess"]
-text = '''Decals aren't kept in a saved game. As a map loads, new or saved, the game plays `WhenCreated` again for the things in it and `WhenConstructed` for every building that is finished (not one still being built), each starting at the game time the map holds. A new match starts at time 0, so the dirt under the buildings a map starts with is fully shown from the first frame, with no fade. A saved game resumes at the time it was saved, so after loading the dirt under every finished building fades in again over its 10 seconds.'''
+text = '''Decals aren't kept in a saved game. As a map loads, new or saved, the game plays `WhenCreated` again for the things in it and `WhenConstructed` as [When-constructed](#when-constructed) says, each starting at the game time the map holds. A new match starts at time 0, so the dirt under the buildings a map starts with is fully shown from the first frame, with no fade. A saved game resumes at the time it was saved, so after loading the dirt under every finished building fades in again over its 10 seconds.'''
 
 [[topic.rule]]
 id = "decal-type-order"

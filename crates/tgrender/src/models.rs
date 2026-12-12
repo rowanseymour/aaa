@@ -234,6 +234,13 @@ pub(crate) enum Meshes {
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Footprint(pub Vec2);
 
+/// Twice how far an object's look reaches over the ground across its
+/// facing and along it, as its view sets it or else as its model's foot
+/// reaches, whatever its scale: what its selection and focus marks are
+/// sized from ([effects](../../../docs/spec/effects.toml#decal-oval)).
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct GroundSize(pub Vec2);
+
 /// On a model's root, the colour its parts that take their owner's are
 /// drawn in; [`recolour`] repaints them as it changes.
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
@@ -1143,6 +1150,9 @@ impl Models {
         if let Some(size) = model.selection {
             root.insert(Footprint(size * view.scale * thing.placement.scale));
         }
+        let foot = (self.measures(path).and_then(|m| m.extent))
+            .map_or([0.0; 2], |e| [e.foot_across, e.foot_along]);
+        root.insert(GroundSize(ground_size(view.ground_size, foot)));
         // Clips of its own spread over a minute by the golden ratio, so any
         // run of ids lands well apart.
         let offset = (thing.head.id as f32 * 0.618_034).fract() * 60.0;
@@ -1582,6 +1592,14 @@ impl Lookup {
     }
 }
 
+/// [`GroundSize`]'s size: twice the view's `ground_size` on each axis it
+/// sets, or else twice the model's foot reach `foot` there.
+fn ground_size(set: Option<[f32; 2]>, foot: [f32; 2]) -> Vec2 {
+    let [across, along] = set.unwrap_or_default();
+    let either = |set: f32, reach: f32| 2.0 * if set == 0.0 { reach } else { set };
+    Vec2::new(either(across, foot[0]), either(along, foot[1]))
+}
+
 /// The size of the hidden box a model marks its selectable extent with:
 /// width across its -y facing and length along it.
 fn selection_box(nif: &Nif, frames: &Frames) -> Option<Vec2> {
@@ -2017,6 +2035,19 @@ mod tests {
         assert!(at.abs_diff_eq(world(2.0, 9.0, 1.0), 1e-5), "{at}");
         // Unanimated, nothing moves it.
         assert!(super::motion(&nif, &[0], true).is_none());
+    }
+
+    #[test]
+    fn a_ground_size_is_the_views_or_twice_the_foots_reach() {
+        assert_eq!(ground_size(None, [1.32, 7.79]), Vec2::new(2.64, 15.58));
+        assert_eq!(
+            ground_size(Some([4.0, 0.0]), [1.0, 2.0]),
+            Vec2::new(8.0, 4.0)
+        );
+        assert_eq!(
+            ground_size(Some([4.0, 6.5]), [1.0, 2.0]),
+            Vec2::new(8.0, 13.0)
+        );
     }
 
     #[test]
