@@ -492,10 +492,10 @@ impl Saving<'_> {
         organization.members = records;
         organization.positions = positions;
         organization.leader = leader;
-        organization.morale = match o.morale_max > 0.0 {
-            true => (o.morale / o.morale_max).clamp(0.0, 1.0),
-            false => 1.0,
-        };
+        // One with no morale to lose, such as a herd, keeps the record's.
+        if o.morale_max > 0.0 {
+            organization.morale = (o.morale / o.morale_max).clamp(0.0, 1.0);
+        }
         organization.formation = o.formation as i32;
         if organization.desired_formation.is_some() {
             organization.desired_formation = Some(o.formation as i32);
@@ -514,13 +514,9 @@ impl Saving<'_> {
             Some(stored) => *stored = organization,
             None => add_component(held, Component::Organization(organization)),
         }
-        if held.experience().is_none() {
-            let experience = Experience {
-                experience: o.experience,
-            };
-            add_component(held, Component::Experience(experience));
-        }
-        minds_together(&mut thing, &self.game.template_components());
+        let templates = self.game.template_components();
+        give_experience(held, templates.get(&o.template).copied(), o.experience);
+        minds_together(&mut thing, &templates);
         if let Some(mind) = thing.actor_mut().and_then(Actor::mind_mut) {
             world.orders(r).put(mind);
             put_midway(
@@ -573,7 +569,9 @@ impl Saving<'_> {
             .map(|(p, &u)| {
                 let unit = &world.units[u];
                 let base = stored(unit.id).or_else(|| self.member_record(unit.id));
-                self.unit(u, base).ok_or(p)
+                let mut member = self.unit(u, base).ok_or(p)?;
+                keep_no_kingdom(&mut member, base);
+                Ok(member)
             })
             .collect()
     }
@@ -1366,6 +1364,28 @@ fn place(thing: &mut Thing, at: [f32; 3], facing: [f32; 2], owner: u32) {
     }
 }
 
+/// Gives an organization's `actor` an experience component holding
+/// `experience` where its template's components, `template`, include one
+/// and its record has none. A herd's has none.
+fn give_experience(actor: &mut Actor, template: Option<u32>, experience: f32) {
+    let gains = template.is_some_and(|t| t & bit_of("Experience") != 0);
+    if gains && actor.experience().is_none() {
+        add_component(actor, Component::Experience(Experience { experience }));
+    }
+}
+
+/// Leaves a `member` whose `record` has no kingdom of its own, as a herd's
+/// members have, with none: it goes with its organization's.
+fn keep_no_kingdom(member: &mut Thing, record: Option<&Thing>) {
+    if record
+        .and_then(Thing::actor)
+        .is_some_and(|a| a.kingdom == 0)
+        && let Some(actor) = member.actor_mut()
+    {
+        actor.kingdom = 0;
+    }
+}
+
 /// Sets `thing`'s health, as a share of its most, giving it a body if it
 /// has none.
 fn set_health(thing: &mut Thing, share: f32) {
@@ -1801,6 +1821,31 @@ mod tests {
         give_mind(&mut mixed, &templates());
         minds_together(&mut mixed, &templates());
         assert_eq!(minds(&mixed), [false, false, false]);
+    }
+
+    #[test]
+    fn a_herd_gets_no_experience_and_its_members_no_kingdom() {
+        let mut herd = regiment(&["camel"]);
+        let actor = herd.actor_mut().unwrap();
+        give_experience(actor, Some(bits(&["Organization", "Detection"])), 0.0);
+        assert!(actor.experience().is_none());
+        assert_eq!(actor.components & bit_of("Experience"), 0);
+        give_experience(actor, Some(bits(&["Organization", "Experience"])), 3.0);
+        assert_eq!(actor.experience(), Some(3.0));
+
+        // A member written over its record takes the herd's owner, then
+        // goes back to the record's lack of one.
+        let record = herd.members()[0].clone();
+        let mut member = record.clone();
+        place(&mut member, [0.0; 3], [0.0, 1.0], 10613);
+        keep_no_kingdom(&mut member, Some(&record));
+        assert_eq!(member.actor().unwrap().kingdom, 0);
+        let mut owned = record.clone();
+        owned.actor_mut().unwrap().kingdom = 4;
+        let mut member = owned.clone();
+        place(&mut member, [0.0; 3], [0.0, 1.0], 5);
+        keep_no_kingdom(&mut member, Some(&owned));
+        assert_eq!(member.actor().unwrap().kingdom, 5);
     }
 
     #[test]
