@@ -98,6 +98,11 @@ tags = ["code", "data"]
 text = '''The regiment walks to the place as on a move to that spot (there's no thing there yet to move to). At each of its looks at the order it checks the place's tile, and it starts building ([arrival-checks](#arrival-checks)) as soon as that tile lies inside its control zone ([objects](objects.toml#zones)), wherever it is on its route. It never has to reach the place: with the stock `control_range` of 18 every AA regiment has (modifiers can change it), it starts once the place is within about 18 of the regiment's own position, which trails its leader, by the zone's walk over tiles, which buildings don't block. So builders sent past buildings start as soon as they're near enough, whichever side they come from, and close in from there as the work has it ([closing-in](#closing-in)).'''
 
 [[topic.rule]]
+id = "walk-given-up"
+tags = ["code"]
+text = '''If the walk fails before the place comes inside the control zone (no route to be had, or the move given up after its tries, as any regiment's move is: [movement](movement.toml#regiment-move-failure), [regiment-arrival](movement.toml#regiment-arrival)), the build order ends there. No site is made, nothing is paid and no message is posted. The regiment rests where it stopped, its members going to their places round it, and its next queued order, if any, starts.'''
+
+[[topic.rule]]
 id = "engagement-on-way"
 tags = ["code"]
 text = '''An engagement on the way interrupts the order like any other, and it resumes afterwards ([combat](combat.toml)).'''
@@ -284,8 +289,3 @@ text = '''Cancel (`construction_cancel`: "Cancel", "Cancels the current action."
 id = "site-destroyed"
 tags = ["code", "data"]
 text = '''A site destroyed before it's finished pays its owner the template's sale value, as any destroyed building whose template has `can_sell` true does ([buildings](buildings.toml#disbanding-and-selling)); bunkers inherit `can_sell = true`.'''
-
-[[open]]
-q = '''What becomes of a build order whose walk is given up before the place comes inside the regiment's control zone (builders closed off from it)?'''
-by = "analysis"
-asked = 2026-12-12
