@@ -292,19 +292,55 @@ title = "Debriefing"
 [[topic.rule]]
 id = "debriefing-entry"
 tags = ["code", "data"]
-text = '''Leaving a playable mission (End Mission, or Abort Mission before the end; see [outcome](outcome.toml#when-the-match-is-over)) goes to the debriefing (`UI/Menus/debriefing.tgi`): the mission's name, its `debriefing_success` text if the player's side won or `debriefing_failure` if not (lost, or left still playing), the side's primary and secondary objectives ([objectives](objectives.toml#mission-debrief)), and victory or defeat music ([music](music.toml)).'''
+text = '''Leaving a playable mission (End Mission, or Abort Mission before the end; see [outcome](outcome.toml#when-the-match-is-over)) goes to the debriefing (`UI/Menus/debriefing.tgi`): the campaign's name, its `debriefing_success` text if the player's side won or `debriefing_failure` if not (lost, or left still playing), the side's primary and secondary objectives ([objectives](objectives.toml#mission-debrief)), and victory or defeat music ([music](music.toml)).'''
+
+[[topic.rule]]
+id = "debriefing-campaigns-only"
+tags = ["code"]
+text = '''Only a scripted campaign's missions have a debriefing. Every other match, skirmish, multiplayer or a World War II battle, goes to the score screen instead, which has no way to the debriefing ([multiplayer](multiplayer.toml#after-match-scoring)).'''
+
+[[topic.rule]]
+id = "debriefing-title"
+tags = ["code", "game", "data"]
+text = '''The label at the top left (`MissionNameLabel`) shows the campaign's `name`, the one its button on the campaign screen shows ("Axis Campaign", "Tutorial"), not the mission's. It replaces the layout's own text ("Mission Name").'''
+
+[[topic.rule]]
+id = "debriefing-backdrop"
+tags = ["code", "data"]
+text = '''The four backdrop pictures (`TopLeftMissionStatusDecal` and the rest) show the screen's `decal_*_won` set (`BackgroundSuccessTile*`) after a win and its `decal_*_lost` set (`BackgroundFailedTile*`) otherwise, a loss or an abort alike, each corner's picture in its own decal. The textures the decals name in the layout (`BackgroundFailed*.png`, which AA doesn't ship) are always replaced, so never looked for.'''
+
+[[topic.rule]]
+id = "debriefing-status-text"
+tags = ["code", "data"]
+text = '''The mission status box (`MissionStatusLabel`) holds the success or failure text in place of the layout's "Mission Status", whatever the text is: an empty one leaves the box blank. Every playable mission AA ships has both texts; only its videos' entries are empty, and they never reach the debriefing.'''
+
+[[topic.rule]]
+id = "debriefing-scrolling"
+tags = ["code", "data"]
+text = '''
+The status box and the two objective boxes each scroll their contents in a viewport (`SharedViewportBriefingScrollWidget`):
+- What's in it is stacked from the top of its `ItemPanel`, one item under the next with no gap. In the status box that's the one label, as tall as its text wrapped to the label's width; in an objective box, one row per objective ([objectives](objectives.toml#debrief-status-box)), each as tall as its text wrapped to its `NameLabel`'s width, and never less than the row's own 20.
+- The scroll bar shows only while the items together are taller than the viewport's visible area, and is hidden otherwise. Showing it changes nothing else: the `ItemPanel` stops 30 short of the right edge either way, so the text wraps the same.
+'''
 
 [[topic.rule]]
 id = "debriefing-buttons"
-tags = ["code", "data", "guess"]
+tags = ["code", "data"]
 text = '''
-Its buttons:
-- Next Mission, shown only when this mission is complete and isn't the campaign's last: plays the next one (a video plays first if the next is one). So it shows after a win, and after a loss on a mission already won before;
+Its buttons, each at its own place in the layout whatever else is shown:
+- Next Mission, shown only when this mission is complete and isn't the campaign's last, and otherwise hidden, never greyed: plays the next one (a video plays first if the next is one). So it shows after a win, and after a loss on a mission already won before;
 - Replay Mission: plays this mission again;
 - Score: the score screen;
-- Save Film: saves the recording of the match;
-- Exit: back to the menus, the campaign screen.
+- Save Film: saves the recording of the match, shown only when there's one to keep ([multiplayer](multiplayer.toml#save-film));
+- Exit: leaves for the menus.
+
+Replay Mission, Score and Exit are always shown and enabled. A hidden button leaves its place empty: the others don't move up.
 '''
+
+[[topic.rule]]
+id = "debriefing-draw-order"
+tags = ["code", "data"]
+text = '''The labels and panels are drawn in the layout's order, later over earlier ([interface](interface.toml#draw-order)), then the buttons, which overlap nothing; the four backdrop pictures are behind them all, though they come last in the file.'''
 
 [[topic.rule]]
 id = "is-final-mission"

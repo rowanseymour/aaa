@@ -1730,8 +1730,8 @@ text = '''Recording starts when the world is ready for play. Films rotate throug
 
 [[topic.rule]]
 id = "save-film"
-tags = ["data"]
-text = '''The debriefing and scoring screens offer "Save Film" to keep the current one under a name.'''
+tags = ["code", "data"]
+text = '''The debriefing and scoring screens offer "Save Film" to keep the current one under a name. The button shows only while the match has a film and its file is on disk, and is hidden, not greyed, otherwise.'''
 
 [[topic.rule]]
 id = "film-contents"

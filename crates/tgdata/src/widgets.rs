@@ -337,6 +337,9 @@ pub struct InterfaceFlags {
 /// interface's layouts use, in the order they load.
 const GAME_LISTS: [&str; 2] = ["UI/shared.lst", "UI/game.lst"];
 
+/// The lists of the templates the menus' layouts are written with.
+const MENU_LISTS: [&str; 2] = ["UI/shared.lst", "UI/menus.lst"];
+
 /// The folder of the in-match interface's layouts.
 const GAME_FOLDER: &str = "ui/game/";
 
@@ -357,11 +360,16 @@ impl GameData {
 
     /// The files the in-match interface's lists name, in their order.
     fn game_lists(&self) -> Vec<String> {
+        self.listed(&GAME_LISTS)
+    }
+
+    /// The files `lists` name, in their order.
+    fn listed(&self, lists: &[&str]) -> Vec<String> {
         let mut names = Vec::new();
         // A list's lines are paths from its own folder, or from the
         // archive's root where they start with `/`.
         let beside = |list: &str, line: &str| vec![crate::beside(list, line)];
-        for list in GAME_LISTS {
+        for list in lists {
             crate::walk_list(list, &mut |n| self.text(n), &beside, &mut |p| names.push(p));
         }
         names
@@ -415,6 +423,23 @@ impl GameData {
         (parsed.root.blocks())
             .find(|b| b.kind().is_some_and(|k| k.eq_ignore_ascii_case(name)))
             .and_then(|b| widget(&templates.resolve(b), &templates))
+    }
+
+    /// The widgets defined at the top level of the menu layout `file`, in
+    /// the order written, with the menus' templates.
+    pub fn menu_widgets(&self, file: &str) -> Vec<Widget> {
+        let mut names = self.listed(&MENU_LISTS);
+        names.push(file.to_string());
+        let files = self.parse_named(names.iter().map(String::as_str));
+        let templates = tgi::Templates::new(files.iter().map(|(_, p)| &p.root));
+        let Some((_, parsed)) = (files.iter().rev()).find(|(n, _)| n.eq_ignore_ascii_case(file))
+        else {
+            return Vec::new();
+        };
+        (parsed.root.blocks())
+            .filter(|b| !b.kind().is_some_and(|k| k.eq_ignore_ascii_case("Template")))
+            .filter_map(|b| widget(&templates.resolve(b), &templates))
+            .collect()
     }
 }
 

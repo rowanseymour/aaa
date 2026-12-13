@@ -166,10 +166,10 @@ plays-out = "same"
 rules = ["interface#aspect-ratio", "interface#layout-stretch", "interface#other-window-sizes", "interface#small-bold-line-height"]
 option = "Interface"
 text = '''
-The original's own in-match interface can be chosen instead, drawn from its layouts and its nations' skins. It and the view under it are kept at the layouts' 4:3 shape, as large as fits the window and centred between black bars, where the original stretches them to fill the screen.
+The original's own in-match interface can be chosen instead, drawn from its layouts and its nations' skins, and with it a campaign mission's debriefing, drawn from its own layout; the other menus stay ours. Each is kept at the layouts' 4:3 shape, as large as fits the window and centred between black bars, where the original stretches it to fill the screen.
 Text in a Windows face the data names but doesn't hold, such as Arial, is drawn in a stand-in of the same metrics from this project's data, so its glyphs differ a little in shape and hinting.
 '''
-see = ["crates/tgclient/src/hud/original/mod.rs", "data/common/Fonts/system.tgi"]
+see = ["crates/tgclient/src/hud/original/mod.rs", "crates/tgclient/src/leaving/original.rs", "data/common/Fonts/system.tgi"]
 
 [[group]]
 title = "View"
@@ -333,6 +333,15 @@ plays-out = "same"
 rules = ["campaigns#is-final-mission"]
 text = '''Winning a campaign's last mission goes to its debriefing, where the original cuts to the credits.'''
 see = ["crates/tgclient/src/campaigns.rs"]
+
+[[group.divergence]]
+id = "debriefing-score-and-film"
+title = "Score and Save Film on the debriefing"
+kind = "omission"
+plays-out = "same"
+rules = ["campaigns#debriefing-buttons", "multiplayer#save-film"]
+text = '''The original interface's debriefing shows Score greyed out and leaves Save Film off, as there's no score screen to open and no way to keep the match's film from there; the original opens its score screen and offers to save the film.'''
+see = ["crates/tgclient/src/leaving/original.rs#shown"]
 
 [[group.divergence]]
 id = "campaign-progress"

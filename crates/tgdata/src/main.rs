@@ -19,7 +19,8 @@ usage:
   tgdata factions <game dir>          each nation's factions, their computer players and their special operations as tooltips show them
   tgdata random-maps <game dir>       the random map setups, with their sizes, terrain brushes and sides
   tgdata profile  <game dir> <id>     a computer player profile and its moods, as the game reads them
-  tgdata widgets  <game dir> [name]   the in-match interface's widgets, or one by name, as trees with their bounds on the screen";
+  tgdata widgets  <game dir> [name]   the in-match interface's widgets, or one by name, as trees with their bounds on the screen
+  tgdata menu     <game dir> <file>   a menu layout's widgets, e.g. UI/Menus/debriefing.tgi, the same way";
 
 /// Prints the library's warnings, such as data blocks that don't read.
 struct Stderr;
@@ -68,8 +69,9 @@ fn main() -> ExitCode {
         ["random-maps", dir] => random_maps(dir),
         ["profile", dir, id] => profile(dir, id),
         ["resources", dir] => resources(dir),
-        ["widgets", dir] => widgets(dir, None),
-        ["widgets", dir, name] => widgets(dir, Some(name)),
+        ["widgets", dir] => widgets(dir, None, None),
+        ["widgets", dir, name] => widgets(dir, Some(name), None),
+        ["menu", dir, file] => widgets(dir, None, Some(file)),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -123,7 +125,7 @@ fn resources(dir: &str) -> Res {
     Ok(())
 }
 
-fn widgets(dir: &str, name: Option<&str>) -> Res {
+fn widgets(dir: &str, name: Option<&str>, menu: Option<&str>) -> Res {
     use tgdata::widgets::{Rect, ViewElement, Widget};
     fn rect(r: Rect) -> String {
         format!("({}, {})-({}, {})", r.left, r.top, r.right, r.bottom)
@@ -145,6 +147,18 @@ fn widgets(dir: &str, name: Option<&str>) -> Res {
         }
         if let Some(t) = &v.text {
             line += &format!(" {t:?}");
+        }
+        if let Some(f) = &v.font {
+            line += &format!(" font {f}");
+        }
+        if v.colour != [1.0; 3] {
+            line += &format!(" colour {:?}", v.colour);
+        }
+        if let Some(t) = &v.tiles {
+            line += &format!(
+                " tiles {} {} {} {} {} {}",
+                t.corners, t.left, t.right, t.top, t.bottom, t.center
+            );
         }
         outln!("{line}");
         for c in &v.children {
@@ -169,7 +183,10 @@ fn widgets(dir: &str, name: Option<&str>) -> Res {
         Ok(())
     }
     let game = GameData::open(dir.as_ref())?;
-    let widgets = game.game_widgets();
+    let widgets = match menu {
+        Some(file) => game.menu_widgets(file).into(),
+        None => game.game_widgets(),
+    };
     let picked = widgets.iter().filter(|w| name.is_none_or(|n| w.name == n));
     for w in picked {
         widget(w, Rect::SCREEN, 0)?;
