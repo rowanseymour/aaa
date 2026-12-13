@@ -145,13 +145,14 @@ pub(crate) fn leave_match(
         return;
     };
     let multiplayer = orders.as_ref().is_some_and(|o| o.multiplayer());
-    // Leaving one that isn't over, as an observer, leaves it to the rest.
-    if sim.0.over
-        && let Some(orders) = orders.as_deref_mut()
+    let side = local.0;
+    // Leaving one that isn't over, as an observer or with people still
+    // against it, leaves it to the rest.
+    if let Some(orders) = orders.as_deref_mut()
+        && (sim.0.over || side.is_some_and(|s| aborts(&sim.0, s, orders)))
     {
         crate::returning::close(&mut commands, orders, false);
     }
-    let side = local.0;
     let won = side.is_some_and(|s| sim.0.outcome(s) == Outcome::Won);
     let held = side.and_then(|s| sim.0.objectives.get(&s));
     let looks = loaded.game.objective_looks();
@@ -170,6 +171,17 @@ pub(crate) fn leave_match(
         multiplayer,
     });
     next.set(Screen::Debriefing);
+}
+
+/// Whether leaving the match, not yet over, aborts it for everyone
+/// ([outcome#end-mission]): it's hosted here, and only computer players
+/// are left against `side`, played here.
+///
+/// [outcome#end-mission]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/outcome.toml
+pub(crate) fn aborts(world: &tgsim::World, side: u32, orders: &Orders) -> bool {
+    let playing = world.held(side) && world.outcome(side) == Outcome::Playing;
+    let hosting = orders.hosts() && !orders.backup();
+    !world.over && hosting && playing && world.only_computers_against(side)
 }
 
 /// What the debriefing of a campaign mission says, marking it complete
