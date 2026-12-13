@@ -83,6 +83,7 @@ These run only with --dev, in a match no other machine shares.
 | `missionwon kingdom` | has a kingdom, by name or id, win the match |  | ✓ |
 | `missionlost kingdom` | has a kingdom, by name or id, lose the match |  | ✓ |
 | `objects [kingdom \| template ...]` | lists the buildings, organizations and flares on the map, each with its template, id, kingdom and place; given kingdoms, by name or id, or templates, only those, a word that names a kingdom taken as one |  | ✓ |
+| `triggers [id]` | lists the map's triggers, each with its id, its name, whether it's active or repeats and when it last ran; given an id, that one with its events, conditions and effects |  | ✓ |
 | `stranded` | lists the units standing where they'd have no room if the match were saved and loaded: off the map or on ground they can't cross |  | ✓ |
 | `destroyselected` | destroys the selected organizations | ✓ | ✓ |
 | `advance seconds` | plays that much of the game at once, paused or not |  | ✓ |

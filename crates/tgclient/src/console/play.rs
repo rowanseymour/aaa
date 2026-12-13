@@ -152,6 +152,45 @@ pub(super) fn settlements(sim: &tgsim::World) -> String {
     }
 }
 
+/// The map's triggers, a line each saying where it stands; or given one's
+/// id, that line and then its events, conditions and effects.
+pub(crate) fn triggers(sim: &tgsim::World, args: &[&str]) -> Result<String, String> {
+    let triggers = &sim.triggers;
+    let line = |t: usize| {
+        let (trigger, switch) = (&triggers.list()[t], &triggers.switches[t]);
+        let mut flags = vec![if switch.active { "active" } else { "inactive" }.to_string()];
+        if trigger.repeats {
+            flags.push("repeats".into());
+        }
+        if let Some(at) = switch.last_ran {
+            flags.push(match switch.runs {
+                1 => format!("ran once at {at:.1}"),
+                n => format!("ran {n} times, last at {at:.1}"),
+            });
+        }
+        format!("{} {}: {}", trigger.id, trigger.name, flags.join(", "))
+    };
+    match args {
+        [] if triggers.list().is_empty() => Ok("the map has no triggers".into()),
+        [] => Ok((0..triggers.list().len())
+            .map(line)
+            .collect::<Vec<_>>()
+            .join("\n")),
+        [id] => {
+            let id: u32 = id.parse().map_err(|_| format!("no trigger {id}"))?;
+            let t = (triggers.list().iter())
+                .position(|t| t.id == id)
+                .ok_or_else(|| format!("no trigger {id}"))?;
+            let body = triggers.list()[t].lines().map(|l| format!("  {l}"));
+            Ok(std::iter::once(line(t))
+                .chain(body)
+                .collect::<Vec<_>>()
+                .join("\n"))
+        }
+        _ => Err("triggers [id]".into()),
+    }
+}
+
 /// The buildings and organizations still on the map, of the kingdoms and
 /// templates `args` name, if any: a word is a kingdom where it names one,
 /// else a template.
@@ -1001,6 +1040,56 @@ pub(super) fn destroy_selected(world: &mut World, args: &[&str]) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn triggers_lists_where_each_stands_and_shows_one_in_full() {
+        use tgmap::triggers::{Element, Trigger};
+        let mut sim = crate::orders::testing::fresh();
+        assert_eq!(triggers(&sim, &[]).unwrap(), "the map has no triggers");
+        let trigger = |id, name: &str, effects| Trigger {
+            id,
+            all_conditions: true,
+            active: true,
+            repeats: false,
+            activation_time: 0.0,
+            name: name.into(),
+            comment: String::new(),
+            next_element: 0,
+            events: Vec::new(),
+            conditions: Vec::new(),
+            effects,
+        };
+        let init = Element {
+            version: 4,
+            name: "map_init".into(),
+            id: 0,
+            parameters: Vec::new(),
+        };
+        let map = tgmap::Triggers {
+            version: 5,
+            next_id: 9,
+            triggers: vec![
+                trigger(7, "Start", vec![init]),
+                trigger(8, "Later", Vec::new()),
+            ],
+            variables: Vec::new(),
+            legacy: None,
+            unused_strings: Some(Vec::new()),
+        };
+        sim.triggers = tgsim::Triggers::new(Some(&map));
+        sim.triggers.switches[0].active = false;
+        sim.triggers.switches[0].runs = 1;
+        sim.triggers.switches[0].last_ran = Some(0.0625);
+        assert_eq!(
+            triggers(&sim, &[]).unwrap(),
+            "7 Start: inactive, ran once at 0.1\n8 Later: active"
+        );
+        assert_eq!(
+            triggers(&sim, &["7"]).unwrap(),
+            "7 Start: inactive, ran once at 0.1\n  effect map_init()"
+        );
+        assert_eq!(triggers(&sim, &["6"]).unwrap_err(), "no trigger 6");
+    }
 
     #[test]
     fn objects_lists_what_a_kingdom_or_template_names() {
