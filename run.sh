@@ -11,6 +11,7 @@ usage() {
     echo "  editor      view maps (tgeditor)" >&2
     echo "  --data=dir  path to your legally owned copy of the game" >&2
     echo "              (default: \$K2_INSTALL for k2, else \$AA_INSTALL)" >&2
+    echo "  --tracy     aa or k2 built for the Tracy profiler (v0.15) to record" >&2
     exit 2
 }
 
@@ -26,10 +27,12 @@ data=${!install}
 shift
 
 args=()
+features=()
 while (($#)); do
     case $1 in
     --data=*) data=${1#--data=} ;;
     --data) data=$2; shift ;;
+    --tracy) features=(--features tracy) ;;
     *) args+=("$1") ;;
     esac
     shift
@@ -43,5 +46,5 @@ data=${data/#\~/$HOME}
 data=$(cd "$data" && pwd)
 
 cd "$root"
-cargo build --release -p "$app"
+cargo build --release -p "$app" "${features[@]}"
 exec "target/release/$app" "$data" "${args[@]}"

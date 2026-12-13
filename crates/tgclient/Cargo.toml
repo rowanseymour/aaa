@@ -8,6 +8,11 @@ repository.workspace = true
 description = "Plays the matches of games on TimeGate's engine, such as Axis & Allies (2004) and Kohan II, for each game's own program to run"
 publish = false
 
+[features]
+# Lets the Tracy profiler record a run: every system, and the parts of
+# the sim's ticks.
+tracy = ["bevy/trace_tracy", "tgsim/trace"]
+
 [dependencies]
 bink = { path = "../bink" }
 tgdata = { path = "../tgdata" }

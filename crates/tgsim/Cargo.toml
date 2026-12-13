@@ -8,12 +8,17 @@ repository.workspace = true
 description = "A game's rules: matches played on a map, independent of how they are shown"
 publish = false
 
+[features]
+# Spans for each part of a tick, for a profiler to show.
+trace = ["dep:tracing"]
+
 [dependencies]
 tgdata = { path = "../tgdata" }
 tgmap = { path = "../tgmap" }
 libm = "0.2.16"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
+tracing = { version = "0.1", optional = true }
 
 [dev-dependencies]
 toml = "1"

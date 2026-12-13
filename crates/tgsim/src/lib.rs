@@ -2012,6 +2012,8 @@ impl World {
 
     /// Plays one step, moving game time on by [`World::step`].
     pub fn tick(&mut self) {
+        #[cfg(feature = "trace")]
+        let _span = tracing::info_span!("tick").entered();
         let began = std::time::Instant::now();
         timed!(self.forget_deaths());
         timed!(self.forget_dealt());
