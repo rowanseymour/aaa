@@ -549,8 +549,18 @@ impl Animated {
     /// Paints its part at its time, and gives the part's transform then if
     /// it moves.
     pub(crate) fn pose(&self, materials: &mut PartMaterials) -> Option<Transform> {
+        self.paint(materials);
+        self.moved()
+    }
+
+    /// The part's transform at its time, if it moves.
+    fn moved(&self) -> Option<Transform> {
+        (!self.animation.motion.is_empty()).then(|| self.animation.transform(self.time, self.phase))
+    }
+
+    /// Gives the part's material its fade and texture placement at its time.
+    fn paint(&self, materials: &mut PartMaterials) {
         let (t, phase) = (self.time, self.phase);
-        let moved = (!self.animation.motion.is_empty()).then(|| self.animation.transform(t, phase));
         let alpha = self
             .animation
             .fade
@@ -563,7 +573,6 @@ impl Animated {
             .as_ref()
             .map(|m| uv_transform(&m.at(t, phase)));
         materials.set_base(&self.material, alpha, uv);
-        moved
     }
 }
 
@@ -571,13 +580,24 @@ pub fn animate(
     time: Res<Time>,
     real: Res<Time<Real>>,
     mut parts: Query<(&mut Animated, &mut Transform)>,
-    mut stores: MaterialStores,
 ) {
-    let mut materials = stores.parts();
     for (mut a, mut transform) in &mut parts {
         a.time += a.pace.dt(&time, &real);
-        if let Some(moved) = a.pose(&mut materials) {
+        if let Some(moved) = a.moved() {
             *transform = moved;
+        }
+    }
+}
+
+/// Paints the animated parts some view sees this frame. A changed material
+/// is prepared for drawing again, and coasts lined with waves would have
+/// hundreds changed every frame; one painted only once it's seen, from its
+/// own time, is just as it would have been.
+pub fn paint(parts: Query<(&Animated, Option<&ViewVisibility>)>, mut stores: MaterialStores) {
+    let mut materials = stores.parts();
+    for (a, seen) in &parts {
+        if a.paints() && seen.is_none_or(|s| s.get()) {
+            a.paint(&mut materials);
         }
     }
 }
@@ -1843,6 +1863,55 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn only_parts_in_view_are_painted_and_from_their_own_time() {
+        let mut world = World::new();
+        world.init_resource::<Assets<StandardMaterial>>();
+        world.init_resource::<Assets<GlowMaterial>>();
+        world.init_resource::<Assets<TeamMaterial>>();
+        let mut lit = Assets::<LitMaterial>::default();
+        let mut material = || {
+            let base = StandardMaterial::from_color(Color::WHITE);
+            lit.add(LitMaterial {
+                base,
+                extension: crate::lit::Lit::default(),
+            })
+        };
+        let (seen, unseen) = (material(), material());
+        world.insert_resource(lit);
+        let fade = Controller {
+            kind: ControllerKind::Alpha,
+            stop: 2.0,
+            ..looping(TextureChange::Turn)
+        };
+        let animation = Arc::new(Animation {
+            motion: Vec::new(),
+            fade: Some((fade, linear(&[(0.0, 0.0), (2.0, 1.0)]))),
+            texture: None,
+        });
+        for (h, view) in [
+            (&seen, ViewVisibility::VISIBLE),
+            (&unseen, ViewVisibility::HIDDEN),
+        ] {
+            let part = Animated::new(animation.clone(), 0.5, PartMaterial::Lit(h.clone()));
+            world.spawn((part, view));
+        }
+        world.run_system_once(paint).expect("runs");
+        let alpha = |world: &World, h: &Handle<LitMaterial>| {
+            let lit = world.resource::<Assets<LitMaterial>>();
+            lit.get(h).expect("material").base.base_color.alpha()
+        };
+        assert!((alpha(&world, &seen) - 0.25).abs() < 1e-6);
+        assert_eq!(alpha(&world, &unseen), 1.0);
+        // Come into view, it shows as it would have all along.
+        let mut views = world.query::<&mut ViewVisibility>();
+        for mut view in views.iter_mut(&mut world) {
+            *view = ViewVisibility::VISIBLE;
+        }
+        world.run_system_once(paint).expect("runs");
+        assert!((alpha(&world, &unseen) - 0.25).abs() < 1e-6);
     }
 
     fn looping(kind: TextureChange) -> Controller {
