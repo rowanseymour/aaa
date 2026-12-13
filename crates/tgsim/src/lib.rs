@@ -52,6 +52,7 @@ mod production;
 mod properties;
 mod props;
 mod queue;
+mod rampaging;
 mod remains;
 mod research;
 mod resume;
@@ -122,6 +123,7 @@ pub use outcome::Fate;
 pub use properties::Held;
 pub use props::Prop;
 pub use queue::{Aimed, Marked};
+pub use rampaging::Rampaging;
 pub use remains::Remains;
 pub use research::{Granted, Lacking, Researchable, Source};
 pub use rules::{Body, Rules};
@@ -497,6 +499,9 @@ pub struct Organization {
     /// Orders queued behind what it's doing, first first: see
     /// [`Command::Queued`].
     pub queue: Vec<Command>,
+    /// Whether, rampaging, it's resting while it calls back its members
+    /// that are away, which outlasts a break in its rampage.
+    pub gathering: bool,
     /// Whether it's still being dropped: some of it yet to be let go, or
     /// to land.
     pub arriving: bool,
@@ -675,6 +680,8 @@ pub struct Task {
     pub guard: Option<Guard>,
     /// What it's exploring around, until it's given another order.
     pub explore: Option<Explore>,
+    /// Its rampage, while it's on one.
+    pub rampage: Option<Rampaging>,
     /// The building it's on its way to put up, until it's started it.
     pub build: Option<Build>,
     /// What it's raising or repairing, until that's done or it's given
@@ -2038,6 +2045,7 @@ impl World {
         timed!(self.keep_bombarding());
         timed!(self.keep_exploring());
         timed!(self.take_queued());
+        timed!(self.keep_rampaging());
         timed!(self.keep_idling());
         timed!(self.keep_stances());
         timed!(self.keep_entrenchment());
@@ -2161,7 +2169,7 @@ digest!(Organization {
     operational_range, control_range, order, engaged, joined_tiers, unpacked_into, packed_health, leader, hq, in_supply, replacing, bombarded, properties,
     arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, targeted, given_speed, handed, looks, leader_there, moving_in, pacer, checked_as, stage, stage_area, resend_places, turn_to, entrenched, morale, morale_max,
     mind, engaged_before, experience, level, engaging_before, efficiency, struck, broken_places,
-    left_behind, zone_inside, queue,
+    left_behind, zone_inside, queue, gathering,
 } skip {
     // Its template's.
     formations, unpacks, primary, slots, locked_bombard,
@@ -2177,6 +2185,7 @@ digest!(Task {
     on_flare,
     guard,
     explore,
+    rampage,
     build,
     mending,
     resume,

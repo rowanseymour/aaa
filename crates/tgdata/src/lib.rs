@@ -38,6 +38,7 @@ mod objectives;
 mod organizations;
 mod outcome;
 mod properties;
+mod rampaging;
 mod random_maps;
 mod reads;
 mod recruiting;
@@ -104,6 +105,7 @@ pub use nations::{BannerDecal, Banners, Faction, FactionOperation, Handicap, Nat
 pub use objectives::{ObjectiveLook, ObjectiveLooks};
 pub use organizations::{Formation, Layout, OrganizationComponent, Ranges};
 pub use properties::PropertyLook;
+pub use rampaging::Rampage;
 pub use random_maps::{
     Around, Attach, BalanceRules, BlobShape, BrushKind, HeightNoise, LobbyRandomMap, MicroBlobs,
     ObjectGroup, PaintedTerrain, Placing, PlacingBiome, RandomMapHeroes, RandomMapKingdom,
@@ -1909,12 +1911,12 @@ mod tests {
     }
 
     /// Game data with no archives, for what doesn't read any.
-    fn empty() -> GameData {
+    pub(crate) fn empty() -> GameData {
         GameData::without_depots(Path::new(""))
     }
 
     /// A folder of `files`, by path, for a test called `name`.
-    fn folder(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    pub(crate) fn folder(name: &str, files: &[(&str, &str)]) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("tgdata-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         for (path, text) in files {

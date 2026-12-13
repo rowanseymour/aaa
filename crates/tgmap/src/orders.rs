@@ -45,6 +45,18 @@ pub enum Carried {
         at: [f32; 2],
         facing: [f32; 2],
     },
+    /// Wandering on its own, as a regiment that rampages does with
+    /// nothing else to do ([saved-state#rampage-saved-states]): walking a
+    /// leg to `leg` at `speed`, else resting, and whether it's calling
+    /// back its members that are away. It's no order, so the mind holds
+    /// none.
+    ///
+    /// [saved-state#rampage-saved-states]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+    Rampage {
+        leg: Option<[f32; 2]>,
+        speed: f32,
+        gathering: bool,
+    },
 }
 
 /// What an organization or lone unit was doing, and what it had queued
@@ -142,9 +154,9 @@ impl Orders {
         let Some(base) = mind.base_mut() else {
             return;
         };
-        base.commands = queued.into_iter().map(Carried::command).collect();
+        base.commands = queued.into_iter().filter_map(Carried::command).collect();
         if base.command.is_some() {
-            base.command = Some(current.map(Carried::command));
+            base.command = Some(current.and_then(Carried::command));
         }
         if let (Some(states), Some(state)) = (&mut base.states, state) {
             *states = vec![state.to_string()];
@@ -223,8 +235,9 @@ impl Carried {
         })
     }
 
-    /// The order as a mind's record of it.
-    fn command(&self) -> Command {
+    /// The order as a mind's record of it; none for a rampage, which
+    /// isn't one.
+    fn command(&self) -> Option<Command> {
         let (name, target, at, facing) = match *self {
             Carried::Move { to, facing } => ("move", None, Some(to), facing),
             Carried::MoveOnto(t) => ("move", Some(t), None, None),
@@ -239,6 +252,7 @@ impl Carried {
             Carried::Repair(t) => ("repair", Some(t), None, None),
             Carried::Build { at, facing, .. } => ("construct", None, Some(at), Some(facing)),
             Carried::Unpack { at, facing } => ("unpack", None, Some(at), Some(facing)),
+            Carried::Rampage { .. } => return None,
         };
         let mut command = Command::new(name);
         if let Some(t) = target {
@@ -256,7 +270,7 @@ impl Carried {
         if let Carried::Build { template, .. } = self {
             command.template = template.to_string();
         }
-        command
+        Some(command)
     }
 
     /// Sets the values of the state that carries it out in `rest`, as
@@ -344,6 +358,24 @@ impl Carried {
                     *f = facing;
                 }
                 "cai_unpack"
+            }
+            Carried::Rampage {
+                leg,
+                speed,
+                gathering,
+            } => {
+                rest.rampage_activity = ACTIVE;
+                rest.rampage_gathering = u8::from(gathering);
+                rest.move_speed = speed;
+                match leg {
+                    Some(to) => {
+                        rest.move_activity = ACTIVE;
+                        rest.move_target = 0;
+                        rest.move_destination = to;
+                    }
+                    None => rest.sleep_activity = ACTIVE,
+                }
+                "cai_rampage"
             }
         }
     }
@@ -542,6 +574,11 @@ fn from_state(
             at: rest.unpack_location.unwrap_or_default(),
             facing: rest.unpack_facing.and_then(facing).unwrap_or([0.0, 1.0]),
         },
+        "cai_rampage" => Carried::Rampage {
+            leg: (rest.move_activity == ACTIVE).then_some(rest.move_destination),
+            speed: rest.move_speed,
+            gathering: rest.rampage_gathering != 0,
+        },
         _ => return None,
     })
 }
@@ -650,6 +687,38 @@ mod tests {
             Some(vec!["cai_sleep".to_string()])
         );
         assert_eq!(Orders::of_mind(&mind), None);
+    }
+
+    #[test]
+    fn a_rampage_holds_no_order_and_shows_walking_or_resting_by_its_blocks() {
+        let rampage = |leg| Carried::Rampage {
+            leg,
+            speed: 2.5,
+            gathering: leg.is_none(),
+        };
+        for leg in [Some([7.0, 8.0]), None] {
+            let orders = Orders {
+                current: Some(rampage(leg)),
+                queued: Vec::new(),
+            };
+            let mut mind = Mind::Organization(OrganizationMind::default());
+            orders.put(&mut mind);
+            assert_eq!(Orders::of_mind(&mind), Some(orders), "{leg:?}");
+            let Mind::Organization(m) = &mind else {
+                unreachable!()
+            };
+            let base = m.base.as_ref().unwrap();
+            assert_eq!(base.states, Some(vec!["cai_rampage".to_string()]));
+            assert!(base.command.as_ref().is_none_or(Option::is_none));
+            let rest = m.rest.as_ref().unwrap();
+            let walking = (rest.move_activity, rest.sleep_activity);
+            match leg {
+                Some(_) => assert_eq!(walking, (ACTIVE, 0)),
+                None => assert_eq!(walking, (0, ACTIVE)),
+            }
+            assert_eq!((rest.rampage_activity, rest.move_speed), (ACTIVE, 2.5));
+            assert_eq!(rest.rampage_gathering, u8::from(leg.is_none()));
+        }
     }
 
     #[test]
