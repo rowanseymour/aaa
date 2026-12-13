@@ -39,7 +39,7 @@ const SHOWN: usize = 16;
 /// How deep scripts may run scripts, so one that runs itself stops.
 const MAX_DEPTH: usize = 8;
 /// Frames a click or a key is given to change the screen, and what it
-/// changes to to be laid out.
+/// changes to to be laid out, or a selection to be told to the match.
 const SETTLE_FRAMES: u32 = 3;
 /// Seconds a screenshot is waited for, a window that isn't being drawn
 /// never giving one.
@@ -485,6 +485,24 @@ mod tests {
         let keys = keys.drain();
         let states: Vec<ButtonState> = keys.map(|k| k.state).collect();
         assert_eq!(states, [ButtonState::Pressed, ButtonState::Released]);
+    }
+
+    #[test]
+    fn a_selection_is_told_to_the_match_before_the_next_command() {
+        let mut world = console();
+        world.insert_resource(State::new(Screen::Match));
+        world.insert_resource(crate::Sim(crate::orders::testing::fresh()));
+        world.init_resource::<crate::Selection>();
+        world.insert_resource(crate::Local(Some(1)));
+        world.init_resource::<crate::banners::Scenery>();
+        enter(&mut world, "select 1; echo after");
+        run(&mut world);
+        assert!(said(&world).is_empty());
+        for _ in 0..SETTLE_FRAMES {
+            run(&mut world);
+        }
+        run(&mut world);
+        assert_eq!(said(&world), ["after"]);
     }
 
     #[test]

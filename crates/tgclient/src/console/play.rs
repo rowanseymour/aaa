@@ -498,6 +498,17 @@ pub(crate) fn after(world: &mut World, id: &str, enemy: &str, aim: Aim) -> Reply
 }
 
 pub(crate) fn select(world: &mut World, args: &[&str]) -> Reply {
+    let said = selecting(world, args)?;
+    if !args.is_empty() {
+        // The match is told of a selection only by a later frame, which a
+        // script's next line would otherwise run ahead of.
+        world.resource_mut::<Console>().settling = super::SETTLE_FRAMES;
+    }
+    Ok(said)
+}
+
+/// What [`select`] says, having selected what `args` name.
+fn selecting(world: &mut World, args: &[&str]) -> Reply {
     let sim = &world.resource::<Sim>().0;
     if args.is_empty() {
         let ids: Vec<String> = match *world.resource::<Selection>() {

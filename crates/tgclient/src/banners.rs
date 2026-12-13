@@ -95,7 +95,7 @@ const FLASH: f32 = 0.5;
 
 /// The templates of organizations that fly no banner and that players can't
 /// focus or select, such as animal herds.
-#[derive(Resource)]
+#[derive(Resource, Default)]
 pub struct Scenery(HashSet<Id>);
 
 impl Scenery {
