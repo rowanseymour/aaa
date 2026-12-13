@@ -420,7 +420,14 @@ pub(crate) fn open(world: &mut World, opening: Opening) {
     let field = commands
         .spawn((
             ChildOf(dialog),
-            field(Field::new(name, LONGEST), percent(100)),
+            field(
+                Field {
+                    // The Save dialog's name starts selected, to type over.
+                    selected: matches!(purpose, Purpose::Save(_)),
+                    ..Field::new(name, LONGEST)
+                },
+                percent(100),
+            ),
             called("saves.name"),
         ))
         .observe(
