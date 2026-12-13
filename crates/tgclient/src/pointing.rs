@@ -41,6 +41,17 @@ impl GroundCursor<'_, '_> {
         }
     }
 
+    /// Where the cursor is in the window, in logical pixels: the window's
+    /// own, or where the console's point on the map is drawn.
+    pub(crate) fn on_screen(&self, ground: &Ground) -> Option<Vec2> {
+        let Some([x, y]) = self.placed.as_ref().and_then(|p| p.0) else {
+            return self.windows.single().ok()?.cursor_position();
+        };
+        let (camera, transform, _) = self.cameras.single().ok()?;
+        let at = tgrender::space::world(x, y, ground.float_at([x, y]));
+        camera.world_to_viewport(transform, at).ok()
+    }
+
     /// The line of sight through the cursor, while it's over the view;
     /// none while the console has put it on the map.
     pub(crate) fn ray(&self) -> Option<Ray3d> {
@@ -59,6 +70,27 @@ impl GroundCursor<'_, '_> {
         }
         camera.viewport_to_world(transform, cursor).ok()
     }
+}
+
+/// Whether the console's cursor is on the map out of the view, so a
+/// script clicking there is told rather than nothing happening. Read from
+/// the camera's own transform, which the console's camera verbs set at
+/// once, ahead of the frame's propagation.
+pub(crate) fn placed_out_of_view(world: &mut bevy::ecs::world::World) -> bool {
+    let Some([x, y]) = world.get_resource::<Placed>().and_then(|p| p.0) else {
+        return false;
+    };
+    let Some(z) = (world.get_resource::<Loaded>()).map(|l| l.map.ground.float_at([x, y])) else {
+        return false;
+    };
+    let mut cameras = world.query_filtered::<(&Camera, &Transform), With<RtsCamera>>();
+    let Ok((camera, transform)) = cameras.single(world) else {
+        return false;
+    };
+    let at = tgrender::space::world(x, y, z);
+    let drawn = camera.world_to_viewport(&GlobalTransform::from(*transform), at);
+    let view = camera.logical_viewport_rect();
+    !drawn.ok().zip(view).is_some_and(|(at, v)| v.contains(at))
 }
 
 /// What the cursor points at on the map, on the ground or through the

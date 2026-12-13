@@ -138,6 +138,9 @@ pub(crate) fn mouse(world: &mut World, args: &[&str]) -> Reply {
             _ => return Err(usage("mouse")),
         });
     }
+    if crate::pointing::placed_out_of_view(world) {
+        return Err("the cursor is out of view; lookat it first".into());
+    }
     crate::drive::hold(world, &keys);
     crate::drive::mouse(world, button, bevy::input::ButtonState::Pressed);
     let mut console = world.resource_mut::<Console>();
