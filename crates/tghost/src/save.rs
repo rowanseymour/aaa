@@ -570,7 +570,7 @@ impl Saving<'_> {
                 let unit = &world.units[u];
                 let base = stored(unit.id).or_else(|| self.member_record(unit.id));
                 let mut member = self.unit(u, base).ok_or(p)?;
-                keep_no_kingdom(&mut member, base);
+                keep_no_kingdom(&mut member, own(base, &unit.template));
                 Ok(member)
             })
             .collect()
@@ -1366,7 +1366,7 @@ fn place(thing: &mut Thing, at: [f32; 3], facing: [f32; 2], owner: u32) {
 
 /// Gives an organization's `actor` an experience component holding
 /// `experience` where its template's components, `template`, include one
-/// and its record has none. A herd's has none.
+/// and its record has none: a herd's template gives none.
 fn give_experience(actor: &mut Actor, template: Option<u32>, experience: f32) {
     let gains = template.is_some_and(|t| t & bit_of("Experience") != 0);
     if gains && actor.experience().is_none() {
