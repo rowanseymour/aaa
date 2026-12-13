@@ -77,6 +77,7 @@ mod value;
 mod views;
 mod walk_out;
 mod workers;
+mod yards;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::f32::consts::TAU;
@@ -139,6 +140,7 @@ pub use triggers::{
 };
 pub use value::CombatMeans;
 pub use views::{Pace, Slide, View, ViewMove};
+pub use yards::Yard;
 
 /// Game seconds a [`World::tick`] moves time on at normal speed, and real
 /// seconds between ticks.
@@ -280,6 +282,8 @@ pub struct World {
     pub deliveries: Vec<Delivery>,
     /// The boats bringing organizations ashore, and those that have gone.
     pub boats: Vec<sealift::Boat>,
+    /// The queues of lone units that recruit, such as battleships.
+    pub yards: Vec<Yard>,
     /// The aircraft airfields have sent out, and those that are back or
     /// gone.
     pub sorties: Vec<Sortie>,
@@ -1069,7 +1073,8 @@ pub struct Unit {
     /// place, until it gets there or is sent elsewhere.
     pub walking_out: bool,
     /// Where it stood and how it faced as its last step of driving began,
-    /// what it overlapped then being no obstacle to its walk out.
+    /// or, walking out, as it was made: what it overlapped then is no
+    /// obstacle to where it stops.
     pub(crate) stepped_from: Option<([f32; 2], [f32; 2])>,
     /// Whether it's set off along its route, taking its first step, and
     /// not stood still since: what it plays then is its move animation.
@@ -1411,7 +1416,7 @@ pub enum Work {
 }
 
 impl Commission {
-    fn of(work: Work, seconds: f32) -> Self {
+    pub(crate) fn of(work: Work, seconds: f32) -> Self {
         Commission {
             held: matches!(work, Work::Research(_)),
             work,
@@ -1627,6 +1632,23 @@ pub enum Command {
         building: usize,
         template: Id,
         to: [f32; 2],
+    },
+    /// As [`Command::Deliver`], for the organization at this index into
+    /// [`World::organizations`], a lone unit that recruits such as a
+    /// battleship, whose boat brings it ashore by `to`. Refused for one
+    /// it can't raise, which needn't be on its own list, and for one no
+    /// boat carries.
+    DeliverFrom {
+        organization: usize,
+        template: Id,
+        to: [f32; 2],
+    },
+    /// As [`Command::CancelCommission`], for the queue of the
+    /// organization at this index into [`World::organizations`], a lone
+    /// unit that recruits.
+    CancelFrom {
+        organization: usize,
+        commission: u32,
     },
     /// Asks a building to research `technology`, one of those it lists,
     /// once it's done with what it was asked for before. Refused for one
@@ -2030,6 +2052,7 @@ impl World {
         self.keep_badges();
         self.tend_heroes();
         self.produce();
+        self.produce_from_units();
         self.set_off_played_deaths();
         self.deliver();
         self.sail();
@@ -2104,7 +2127,7 @@ impl Sides {
 }
 
 digest!(World {
-    organizations, units, buildings, props, deliveries, boats, sorties, next_wave, cleared, technologies, lost, objectives, fates, over,
+    organizations, units, buildings, props, deliveries, boats, yards, sorties, next_wave, cleared, technologies, lost, objectives, fates, over,
     groups, next_group, last_groups, holdings, settlements, treasuries, commanders, pools, triggers, operated, reveals, incoming, watches, summoned, flares, fog, steps, time, speed, loaded, flying, told, landings, numbers, next_id,
     next_commission, rng, sides, badges,
 } skip {

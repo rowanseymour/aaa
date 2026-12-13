@@ -37,6 +37,15 @@ pub enum Notice {
         template: String,
         why: Pause,
     },
+    /// A lone unit of its that recruits, by index into
+    /// [`World::organizations`], has stopped work on the organization of
+    /// `template` at the front of its queue.
+    UnitPaused {
+        player: u32,
+        organization: usize,
+        template: String,
+        why: Pause,
+    },
     /// A packed building of its, by index into [`World::organizations`],
     /// couldn't unpack where it was sent.
     CannotUnpack { player: u32, organization: usize },
@@ -77,6 +86,15 @@ pub enum Notice {
         building: usize,
         delivery: usize,
     },
+    /// A ship of its has launched the boat at this index into
+    /// [`World::boats`] to bring ashore what it recruited.
+    Launched { player: u32, boat: usize },
+    /// A boat its ship was to launch had no shore of the aimed place's
+    /// on its way there, so wasn't made.
+    InvalidLanding { player: u32 },
+    /// A boat of its got home with the whole of its cargo, of
+    /// `template`, still aboard, which was paid back.
+    NotUnloaded { player: u32, template: Id },
     /// A building of its, by index into [`World::buildings`], has finished
     /// researching `technology`.
     Researched {

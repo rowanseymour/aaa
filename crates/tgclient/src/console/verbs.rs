@@ -371,7 +371,7 @@ pub(crate) const VERBS: &[Verb] = &[
     verb(
         "commission",
         "template [x y | hero]",
-        "asks the selected building to commission a template it lists, or with x y, one that's flown in, to deliver it there; a settlement's company can be led by a hero from the pool",
+        "asks the selected building to commission a template it lists, or with x y, one that's flown or shipped in, to deliver it there, as the selected units that recruit, such as battleships, do; a settlement's company can be led by a hero from the pool",
         |world, args, _| commission(world, args),
     )
     .in_match(),

@@ -1,15 +1,17 @@
 //! Deliveries by water: a boat that sails to the shore by where its cargo
 //! goes, puts it out one at a time, and sails back to where it came from
-//! ([deliveries#trigger-deliveries]).
+//! ([deliveries#trigger-deliveries]) or to the ship that launched it
+//! ([deliveries#boat-launch]).
 //!
 //! [deliveries#trigger-deliveries]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/deliveries.toml
+//! [deliveries#boat-launch]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/deliveries.toml
 
 use tgdata::{Id, Sealift};
 use tgmap::{Domain, Tile};
 
-use crate::delivery::Cargo;
+use crate::delivery::{Cargo, spot};
 use crate::summons::rings;
-use crate::{Left, Notice, World, deploy_point, heading};
+use crate::{Left, Notice, World, bounding_radius, deploy_point, distance, heading};
 
 /// How many rings round where a boat's sent from it may appear in, a
 /// world unit apart.
@@ -18,6 +20,14 @@ const APPEAR_RINGS: u32 = 8;
 /// How many rings round the point it's put out to a regiment's banner
 /// may stand in instead, a world unit apart.
 const BANNER_RINGS: u32 = 4;
+
+/// How near its ship a boat whose route has run out has to be to count
+/// as home.
+const ARRIVED: f32 = 0.1;
+
+/// How far its ship may move from where a boat going home is headed
+/// before it's sent after it again.
+const FOLLOW: f32 = 1.0;
 
 /// What a boat has aboard.
 #[derive(Clone)]
@@ -54,6 +64,8 @@ pub enum Leg {
     /// Back where it came from with what it brought still aboard, which
     /// it never puts out, staying on the map.
     Stranded,
+    /// Its ship gone, staying where it is.
+    Adrift,
     /// Off the map, or sunk.
     Over,
 }
@@ -63,6 +75,7 @@ crate::hash::digest_enum!(Leg {
     Unloading(at),
     Back,
     Stranded,
+    Adrift,
     Over
 });
 
@@ -72,10 +85,18 @@ pub struct Boat {
     /// The boat, by index into [`World::units`].
     pub unit: usize,
     pub owner: u32,
-    /// Where it came from, and goes back to.
+    /// Where it came from, and, unless it has a ship, goes back to.
     pub from: [f32; 2],
+    /// The ship that launched it and that it goes back to, by index into
+    /// [`World::units`].
+    pub ship: Option<usize>,
     /// The water by the shore it puts its cargo out on.
     pub landing: [f32; 2],
+    /// Where what it puts out is sent once its leader's ashore.
+    pub sent_to: [f32; 2],
+    /// What its cargo cost, given back if it gets home with it all
+    /// still aboard.
+    paid: f32,
     pub leg: Leg,
     aboard: Aboard,
     /// How many members it's put out.
@@ -90,7 +111,7 @@ pub struct Boat {
 }
 
 crate::hash::digest!(Boat {
-    unit, owner, from, landing, leg, aboard, released, sent, template, name,
+    unit, owner, from, ship, landing, sent_to, paid, leg, aboard, released, sent, template, name,
 } skip {
     // Fixed by the game's data.
     sealift,
@@ -103,8 +124,11 @@ crate::hash::digest!(Boat {
 pub struct SavedTrip {
     /// The template of what it brings.
     pub cargo: Id,
-    /// Where it appeared, and goes back to.
-    pub from: [f32; 2],
+    /// Where it appeared, and goes back to; none for a ship's boat, which
+    /// goes back to its ship.
+    pub from: Option<[f32; 2]>,
+    /// The landing point for a trigger's boat, the aimed place for a
+    /// ship's.
     pub landing: [f32; 2],
     /// Whether it has begun putting out what it brings, which, once all
     /// is out, is what has it taken off the map when it gets back.
@@ -181,7 +205,12 @@ impl World {
             unit,
             owner: player,
             from: at,
+            ship: None,
             landing,
+            // The boat's landing point, not where it was sent, as the
+            // game has it.
+            sent_to: landing,
+            paid: 0.0,
             leg: Leg::Out,
             aboard: Aboard::Cargo(Cargo::Organization(Box::new(organization))),
             released: 0,
@@ -191,6 +220,124 @@ impl World {
             name: name.to_string(),
         });
         true
+    }
+
+    /// Launches a boat from the ship at `ship`, by index into
+    /// [`World::units`], to bring `organization`, which it recruited for
+    /// `paid`, ashore by `to` ([deliveries#boat-launch]). With nothing to
+    /// carry it, no room for the boat by the ship or no shore of `to`'s
+    /// on the way there, the side's told and given back what it paid.
+    ///
+    /// [deliveries#boat-launch]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/deliveries.toml
+    pub(crate) fn launch_boat(
+        &mut self,
+        ship: usize,
+        mut organization: tgmap::Organization,
+        to: [f32; 2],
+        paid: f32,
+    ) {
+        let player = self.organizations[self.units[ship].organization].owner;
+        organization.owner = player;
+        let template = organization.template.clone();
+        let Some(sealift) = self.rules.sealifts.get(&template).cloned() else {
+            self.refund(player, paid);
+            return;
+        };
+        let transport = sealift.transport.clone();
+        let (shape, domain) = self.made_body(&transport);
+        let unit = &self.units[ship];
+        let reach = unit.shape.map_or(0.0, bounding_radius) + shape.map_or(0.0, bounding_radius);
+        let spots = self.recruit_spots(unit.position, unit.facing, reach);
+        let blocking = self.blocking();
+        let room = |&(p, f): &([f32; 2], [f32; 2])| {
+            (self.pathing).room_for(&spot(p, f, shape), domain, &blocking)
+        };
+        let made = spots.into_iter().find(room);
+        let raised = made.and_then(|(at, facing)| {
+            let landing = self.landing_point(at, to);
+            let Some(landing) = landing else {
+                return Some(Err(()));
+            };
+            let r = self.raise(&transport, player, at, facing)?;
+            Some(Ok((r, at, landing)))
+        });
+        let (r, at, landing) = match raised {
+            Some(Ok(raised)) => raised,
+            Some(Err(())) => {
+                self.notices.push(Notice::InvalidLanding { player });
+                self.refund(player, paid);
+                return;
+            }
+            None => {
+                let template = transport;
+                self.notices.push(Notice::NotCreated { player, template });
+                self.refund(player, paid);
+                return;
+            }
+        };
+        let unit = self.organizations[r].units[0];
+        self.order_move(r, landing, None);
+        let boat = self.boats.len();
+        self.boats.push(Boat {
+            unit,
+            owner: player,
+            from: at,
+            ship: Some(ship),
+            landing,
+            sent_to: to,
+            paid,
+            leg: Leg::Out,
+            aboard: Aboard::Cargo(Cargo::Organization(Box::new(organization))),
+            released: 0,
+            sent: false,
+            sealift,
+            template: template.clone(),
+            name: String::new(),
+        });
+        // Heard as it sets off, not as it lands.
+        self.happen(crate::triggers::Happening::Recruited { player, template });
+        self.notices.push(Notice::Launched { player, boat });
+    }
+
+    /// Takes the boat at `b` home to its ship: after it as the ship
+    /// moves, and off the map once it touches it; or, with its ship gone,
+    /// leaves it where it is ([deliveries#boat-returns]). One that gets
+    /// home with all it brought still aboard gives back what it cost.
+    ///
+    /// [deliveries#boat-returns]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/deliveries.toml
+    fn sail_home(&mut self, b: usize) {
+        let boat = &self.boats[b];
+        let Some(ship) = boat.ship else {
+            return;
+        };
+        let r = self.units[boat.unit].organization;
+        // A sunk ship is home until its wreck is taken off the map.
+        if !self.unit_on_map(ship) {
+            self.boats[b].leg = Leg::Adrift;
+            self.order_stop(r);
+            return;
+        }
+        let (u, home) = (&self.units[boat.unit], self.units[ship].position);
+        let stride = distance(u.previous, u.position);
+        let touch = self.units[ship].shape.map_or(0.0, bounding_radius)
+            + u.shape.map_or(0.0, bounding_radius)
+            + stride;
+        let apart = distance(u.position, home);
+        let stopped = !self.underway(r);
+        if apart <= touch || (stopped && apart <= ARRIVED) {
+            let boat = &mut self.boats[b];
+            boat.leg = Leg::Over;
+            self.units[boat.unit].left = Some(Left::Disbanded(self.time));
+            if let Some(template) = self.boats[b].cargo().cloned() {
+                let (player, paid) = (self.boats[b].owner, self.boats[b].paid);
+                self.notices.push(Notice::NotUnloaded { player, template });
+                self.refund(player, paid);
+            }
+            return;
+        }
+        if stopped || distance(self.destination(r), home) > FOLLOW {
+            self.order_move(r, home, None);
+        }
     }
 
     /// The boat on a trip whose unit is at `u`, by index into
@@ -226,8 +373,11 @@ impl World {
         };
         SavedTrip {
             cargo: boat.template.clone(),
-            from: boat.from,
-            landing: boat.landing,
+            from: boat.ship.is_none().then_some(boat.from),
+            landing: match boat.ship {
+                Some(_) => boat.sent_to,
+                None => boat.landing,
+            },
             started,
             members,
             delivered,
@@ -316,7 +466,10 @@ impl World {
                 unit,
                 owner,
                 from,
+                ship: None,
                 landing: transport.destination,
+                sent_to: transport.destination,
+                paid: 0.0,
                 leg,
                 aboard,
                 released,
@@ -368,10 +521,14 @@ impl World {
                 self.sunk(b);
                 continue;
             }
-            if boat.leg == Leg::Stranded {
+            if matches!(boat.leg, Leg::Stranded | Leg::Adrift) {
                 continue;
             }
             let r = self.units[boat.unit].organization;
+            if boat.leg == Leg::Back && boat.ship.is_some() {
+                self.sail_home(b);
+                continue;
+            }
             match boat.leg {
                 Leg::Out if !self.underway(r) => {
                     self.boats[b].leg = Leg::Unloading(self.time);
@@ -414,7 +571,10 @@ impl World {
             if !more {
                 boat.leg = Leg::Back;
                 let (r, from) = (self.units[boat.unit].organization, boat.from);
-                self.order_move(r, from, None);
+                match boat.ship {
+                    Some(_) => self.sail_home(b),
+                    None => self.order_move(r, from, None),
+                }
                 return;
             }
             boat.leg = Leg::Unloading(due + boat.sealift.delay);
@@ -456,6 +616,7 @@ impl World {
         // Walking out to its place, it has to get right there.
         unit.take(vec![place], true);
         unit.walking_out = true;
+        unit.stepped_from = Some((made, facing));
         true
     }
 
@@ -509,14 +670,12 @@ impl World {
         let (Some(r), false) = (boat.organization(), boat.sent) else {
             return;
         };
-        let landing = boat.landing;
+        let to = boat.sent_to;
         let organization = &self.organizations[r];
         let ashore = |u: usize| !self.units[u].awaited && !self.units[u].walking_out;
         if organization.leader_unit().is_some_and(ashore) {
             self.boats[b].sent = true;
-            // The boat's landing point, not where it was sent, as the
-            // game has it.
-            self.order_move(r, landing, None);
+            self.order_move(r, to, None);
         }
     }
 
@@ -755,7 +914,7 @@ mod tests {
                 next_slot: 0,
                 cargo_cost: Vec::new(),
                 cargo_upkeep: Vec::new(),
-                summon: Some(Some(trip.from)),
+                summon: Some(trip.from),
                 delivered_name: Some(trip.name.clone()),
                 hq: Some(0),
             },
@@ -878,5 +1037,228 @@ mod tests {
         assert!(sail(&mut w, "truck", [70.0, 40.0], [30.0, 40.0], "HQ"));
         run_until(&mut w, 30.0, |w| w.boats[0].organization().is_some());
         assert!(w.triggers.names.is_empty());
+    }
+
+    /// [`coast`] with player 1's ship at 74,40 facing north, which
+    /// recruits the company for 100 in 2 seconds, and 500 to spend.
+    fn harbour() -> (World, usize) {
+        let mut w = coast();
+        let mut ship = member(0, [74.0, 40.0], 2.0);
+        ship.template = "ship".into();
+        ship.shape = Some(Shape::Circle { radius: 2.0 });
+        let ship = organization(60, "ship", 1, ship);
+        w.rules.raisable.insert("ship".into(), ship);
+        let body = crate::Body {
+            shape: Shape::Circle { radius: 2.0 },
+            water: true,
+        };
+        w.rules.bodies.insert("ship".into(), body);
+        w.rules
+            .recruit_lists
+            .insert("ship".into(), vec!["company".into()]);
+        w.rules.recruit_times.insert("company".into(), 2.0);
+        w.rules.economies.insert(
+            "company".into(),
+            tgdata::Economy {
+                cost: amounts(&[("money", 100.0)]),
+                upkeep: amounts(&[("ammo", 10.0)]),
+                ..Default::default()
+            },
+        );
+        w.rules.economy = tgdata::EconomyRules {
+            resources: aa_resources(),
+            stockpile_max: 99999.0,
+            ..Default::default()
+        };
+        w.set_stockpile(1, 500.0);
+        let r = w
+            .raise(&"ship".into(), 1, [74.0, 40.0], [0.0, -1.0])
+            .unwrap();
+        (w, r)
+    }
+
+    fn deliver_from(organization: usize, to: [f32; 2]) -> crate::Command {
+        crate::Command::DeliverFrom {
+            organization,
+            template: "company".into(),
+            to,
+        }
+    }
+
+    #[test]
+    fn a_ships_recruit_is_queued_then_its_boat_lands_it_and_goes_home_to_the_ship() {
+        // `recruiting#battleship-queue`, `deliveries#boat-launch`,
+        // `deliveries#ashore-move-to-target`, `deliveries#boat-returns`
+        let (mut w, ship) = harbour();
+        let s = w.organizations[ship].units[0];
+        assert_eq!(w.recruiting_unit(ship), Some(s));
+        w.apply(1, deliver_from(ship, [30.0, 40.0])).unwrap();
+        assert_eq!(w.stockpile(1), 400.0);
+        assert_eq!(w.yard(s).unwrap().queue.len(), 1);
+        assert!(w.boats.is_empty());
+        run_until(&mut w, 3.0, |w| !w.boats.is_empty());
+        assert!(w.yard(s).unwrap().queue.is_empty());
+        let launched = crate::Notice::Launched { player: 1, boat: 0 };
+        assert!(w.notices.contains(&launched));
+        let boat = w.boats[0].unit;
+        // By the ship, clear of it.
+        let apart = crate::distance(w.units[boat].position, w.units[s].position);
+        assert!((2.9..3.6).contains(&apart), "{apart}");
+        assert_eq!(w.boats[0].ship, Some(s));
+        // Its cargo's upkeep is the boat's till it's put out.
+        assert!(w.ledger(1).upkeep.get("ammo") > 0.0);
+        run_until(&mut w, 60.0, |w| w.boats[0].organization().is_some());
+        let r = w.boats[0].organization().unwrap();
+        // Attached to no HQ, and sent on to the aimed place.
+        assert_eq!(w.organizations[r].hq, None);
+        run_until(&mut w, 60.0, |w| w.boats[0].leg == Leg::Over);
+        assert!(w.units[boat].left.is_some());
+        let home = crate::distance(w.units[boat].position, w.units[s].position);
+        assert!(home < 4.0, "{home}");
+        run_until(&mut w, 60.0, |w| near(w.destination(r), [30.0, 40.0]));
+        // The boat's going leaves the regiment it put out.
+        crate::testing::run(&mut w, 10.0);
+        let units = &w.organizations[r].units;
+        assert!(!units.is_empty() && units.iter().all(|&u| w.units[u].left.is_none()));
+        let failed = |n: &crate::Notice| matches!(n, crate::Notice::NotUnloaded { .. });
+        assert!(!w.notices.iter().any(failed));
+    }
+
+    #[test]
+    fn a_ships_boat_home_with_all_it_brought_gives_back_its_cost() {
+        // `deliveries#boat-returns`
+        let (mut w, ship) = harbour();
+        // A rock over the shore where the regiment would stand.
+        w.scenery.push(tgmap::Obstacle {
+            position: [50.0, 41.0],
+            facing: [0.0, 1.0],
+            shape: Shape::Circle { radius: 10.0 },
+            soft: Shape::Circle { radius: 10.0 },
+        });
+        w.apply(1, deliver_from(ship, [30.0, 40.0])).unwrap();
+        run_until(&mut w, 120.0, |w| {
+            w.boats.first().is_some_and(|b| b.leg == Leg::Over)
+        });
+        let back = crate::Notice::NotUnloaded {
+            player: 1,
+            template: "company".into(),
+        };
+        assert!(w.notices.contains(&back));
+        assert!(w.units[w.boats[0].unit].left.is_some());
+        assert!(w.stockpile(1) > 490.0, "{}", w.stockpile(1));
+    }
+
+    #[test]
+    fn a_ships_boat_follows_its_ship_home() {
+        // `deliveries#boat-returns`
+        let (mut w, ship) = harbour();
+        let s = w.organizations[ship].units[0];
+        w.apply(1, deliver_from(ship, [30.0, 40.0])).unwrap();
+        run_until(&mut w, 60.0, |w| {
+            w.boats.first().is_some_and(|b| b.leg == Leg::Back)
+        });
+        crate::testing::move_to(&mut w, 1, ship, [74.0, 10.0]);
+        run_until(&mut w, 60.0, |w| w.boats[0].leg == Leg::Over);
+        let boat = w.boats[0].unit;
+        let home = crate::distance(w.units[boat].position, w.units[s].position);
+        assert!(home < 4.0, "{home}");
+        // Caught up with it well north of where it was launched.
+        assert!(
+            w.units[boat].position[1] < 35.0,
+            "{:?}",
+            w.units[boat].position
+        );
+    }
+
+    #[test]
+    fn a_ships_boat_whose_ship_is_gone_stays_where_it_is() {
+        // `deliveries#boat-returns`
+        let (mut w, ship) = harbour();
+        let s = w.organizations[ship].units[0];
+        w.apply(1, deliver_from(ship, [30.0, 40.0])).unwrap();
+        run_until(&mut w, 60.0, |w| {
+            w.boats.first().is_some_and(|b| b.leg == Leg::Back)
+        });
+        w.kill(s);
+        run_until(&mut w, 120.0, |w| w.boats[0].leg == Leg::Adrift);
+        assert!(w.units[w.boats[0].unit].alive());
+    }
+
+    #[test]
+    fn a_ships_boat_with_no_shore_of_the_aimed_places_on_its_way_is_never_made() {
+        // `deliveries#boat-landing-point-check`
+        let (mut w, ship) = harbour();
+        // An island across the whole sea, cutting the ship off.
+        for y in 0..w.pathing.side as i32 {
+            for x in 33..35 {
+                w.pathing.set(Tile::new(x, y), Domain::Land);
+            }
+        }
+        w.apply(1, deliver_from(ship, [30.0, 40.0])).unwrap();
+        run(&mut w, 3.0);
+        assert!(w.boats.is_empty());
+        assert!(
+            w.notices
+                .contains(&crate::Notice::InvalidLanding { player: 1 })
+        );
+        assert_eq!(w.stockpile(1), 500.0);
+    }
+
+    #[test]
+    fn a_sunk_ships_queue_stops_and_is_given_back_once_its_wreck_is_gone() {
+        // `recruiting#battleship-queue`
+        let (mut w, ship) = harbour();
+        let s = w.organizations[ship].units[0];
+        w.apply(1, deliver_from(ship, [30.0, 40.0])).unwrap();
+        w.apply(1, deliver_from(ship, [30.0, 40.0])).unwrap();
+        run(&mut w, 1.0);
+        w.kill(s);
+        assert_eq!(w.stockpile(1), 300.0);
+        run_until(&mut w, 600.0, |w| !w.unit_on_map(s));
+        run(&mut w, 0.5);
+        assert!(w.boats.is_empty());
+        assert_eq!(w.stockpile(1), 500.0);
+    }
+
+    #[test]
+    fn a_ship_cancels_what_it_queued_for_all_it_cost() {
+        // `recruiting#battleship-queue`
+        let (mut w, ship) = harbour();
+        let s = w.organizations[ship].units[0];
+        w.apply(1, deliver_from(ship, [30.0, 40.0])).unwrap();
+        let commission = w.yard(s).unwrap().queue[0].id;
+        let cancel = crate::Command::CancelFrom {
+            organization: ship,
+            commission,
+        };
+        w.apply(1, cancel).unwrap();
+        assert_eq!(w.stockpile(1), 500.0);
+        run(&mut w, 3.0);
+        assert!(w.boats.is_empty());
+    }
+
+    #[test]
+    fn what_a_ship_cant_recruit_or_pay_for_or_land_is_refused() {
+        let (mut w, ship) = harbour();
+        assert_eq!(
+            w.apply(1, deliver_from(ship, [75.0, 20.0])),
+            Err(crate::Refused::NoRoom)
+        );
+        assert_eq!(
+            w.apply(2, deliver_from(ship, [30.0, 40.0])),
+            Err(crate::Refused::NotYours)
+        );
+        w.set_stockpile(1, 50.0);
+        assert_eq!(
+            w.apply(1, deliver_from(ship, [30.0, 40.0])),
+            Err(crate::Refused::Unaffordable)
+        );
+        // One that recruits nothing has no queue to put it in.
+        w.rules.recruit_lists.remove(&Id::from("ship"));
+        w.set_stockpile(1, 500.0);
+        assert_eq!(
+            w.apply(1, deliver_from(ship, [30.0, 40.0])),
+            Err(crate::Refused::Unable)
+        );
     }
 }

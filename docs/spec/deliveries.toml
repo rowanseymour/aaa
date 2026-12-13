@@ -241,6 +241,11 @@ id = "plane-sight"
 tags = ["code", "data"]
 text = '''The plane sees for its side all the way, as any unit does ([fog](fog.toml#detection-component)): its template gives it no detection of its own, so it has a lone unit's 18 sight and 10 remote range from `AAUnit`. Flying doesn't change that. Ground it passes over is explored, and enemy buildings it sees are remembered afterwards ([fog](fog.toml#remembered-things)), on the map and the minimap alike. Its turn home counts as well: a Supply Drop's plane sees the ground up to about 54 to the side its half turn swings towards.'''
 
+[[topic.rule]]
+id = "plane-picked-in-the-air"
+tags = ["code"]
+text = '''A delivery's plane can be picked on the map while it flies, as a boat can ([selecting-a-boat](#selecting-a-boat)), and ranks with boats in the lowest kind. A click is tested against the plane where it's drawn, up at its height, not at the ground under it: the pointer has to be over the plane itself. A box is tested the same way, against the plane as drawn: it takes the plane in when the plane's picture reaches into the box on screen, wholly or in part. The plane must be one the player can see now, as for any pick ([selection](selection.toml#click-visible-or-remembered)).'''
+
 [[topic]]
 title = "Losing it"
 under = "The air transport"
@@ -458,7 +463,7 @@ text = '''The landing point is good only if it's on the map and it, or one of th
 [[topic.rule]]
 id = "boat-recruited-and-hq"
 tags = ["code"]
-text = '''"<template name> recruited" and the HQ place work as for a plane.'''
+text = '''"<template name> recruited" is posted as for a plane. A battleship isn't an HQ, so no HQ place is held for anything it recruits: its orders are never refused for a full HQ, the boat takes no place in any HQ's panel, and the regiment comes ashore attached to no HQ ([recruiting](recruiting.toml#recruit-hq)), out of supply until the player attaches it ([supply](supply.toml#attach-order)).'''
 
 [[topic.rule]]
 id = "boat-sails"
@@ -468,7 +473,15 @@ text = '''The boat sails to the landing point as an ordinary unit of its side (w
 [[topic.rule]]
 id = "deployment-delay"
 tags = ["code"]
-text = '''Unloading puts one thing out at once and then the next once `deployment_delay` (0.5 seconds) has passed, in layout slot order. The boat looks every 0.3 seconds, so with 0.5 they come out about 0.6 seconds apart. Each is made at the boat's `creation_offset` (0, 2.5: just ahead of the boat) and walks straight to its `deployment_offset` (0, 8), as for a building with a `DeploymentInfo` block. If the spot it arrives at is blocked it moves to a free spot nearby; the sixth time that happens it dies.'''
+text = '''Unloading puts one thing out at once and then the next once `deployment_delay` (0.5 seconds) has passed, in layout slot order. The boat looks every 0.3 seconds, so with 0.5 they come out about 0.6 seconds apart. Each is made at the boat's `creation_offset` (0, 2.5: just ahead of the boat) and walks straight to its `deployment_offset` (0, 8), as for a building with a `DeploymentInfo` block: over water or anything else, and moved on to land near where it stops if it has no room there ([recruiting](recruiting.toml#walk-out)).'''
+
+[[topic.rule]]
+id = "boat-unload-facing"
+tags = ["code"]
+text = '''
+A boat unloads facing the way it was heading as it arrived. Its order carries no facing and it's in no regiment, so nothing turns it, towards T or anywhere else, on arriving or while it unloads. Both offsets are measured from the boat, ahead along that heading, so a boat that comes in along the coast puts its men out along the coast, ahead of its bow, where they can be over water; they walk out from there all the same ([deployment-delay](#deployment-delay)). The way each one faces as he's made is from his creation point towards his deployment point.
+- A trigger's boat is the same: its order carries no facing either.
+'''
 
 [[topic.rule]]
 id = "boat-regiment-appears"
@@ -482,13 +495,28 @@ text = '''As soon as the regiment's leader is ashore the regiment is ordered to 
 
 [[topic.rule]]
 id = "boat-returns"
-tags = ["code"]
-text = '''When all are out and none is still walking to its place (looked at every 0.3 seconds), the boat sails back to its ship and is taken off the map there; if the ship is gone by then, the boat stays where it is, idle. A boat that gets home without having put anything out posts "Could not unload <template name> - funds returned" (`transport_error_unloading`) and refunds the cost.'''
+tags = ["code", "guess"]
+text = '''
+When all are out and none is still walking to its place (looked at every 0.3 seconds), the boat sails back to its ship; if the ship is gone by then, the boat stays where it is, idle. A boat that gets home without having put anything out posts "Could not unload <template name> - funds returned" (`transport_error_unloading`) and refunds the cost.
+- It heads for the ship itself, not the place it was launched from: if the ship moves, the boat follows it, as a unit moving onto a thing does ([movement](movement.toml#exact-arrival-moves)), and the ship is no obstacle to its route.
+- It is home, and taken off the map, as soon as its soft shape touches the ship's (within the distance it covers in one step), wherever round the ship that is; its route running out within 0.1 of the ship's position, which the touch nearly always comes before, counts too.
+- A sunk ship is still its home until its wreck leaves the map, so a boat that reaches the wreck is taken off as usual. If the wreck leaves the map while the boat is on its way, the boat stops where it is, idle, as when the ship was gone before it set off.
+'''
 
 [[topic.rule]]
 id = "water-transport-from-land"
 tags = ["code", "data"]
 text = '''A water transport ordered from a recruiter that isn't on water comes in from the map's edge like a plane, at ground level. No shipped recruiter on land offers one that isn't hidden.'''
+
+[[topic.rule]]
+id = "selecting-a-boat"
+tags = ["code"]
+text = '''
+Every boat, a building's, a battleship's or a trigger's, can be picked on the map like anything else the player can see: clicking it, or taking it in a box ([selection](selection.toml#what-a-click-picks)). So a battleship's boat, which holds no HQ place, is selected by clicking it.
+- Every boat is made so that it ranks in the lowest kind, with things that move outside a regiment ([selection](selection.toml#kinds)): clicked alone it's selected, several boats can be selected together, and a box that also takes in a regiment takes the regiment and not the boat. The keys that step through the player's things skip it.
+- Selected, it has a boat's commands and takes the orders below ([commands](commands.toml#water-transport-commands)).
+- A Move given to it with a dragged facing is carried out without the facing, as for any lone unit ([commands](commands.toml#order-facing)), so it still unloads facing the way it arrived ([boat-unload-facing](#boat-unload-facing)).
+'''
 
 [[topic.rule]]
 id = "ordering-a-boat"
@@ -583,7 +611,7 @@ quirk = '''A ship's empty boat goes home to its ship and is removed there; a tri
 [[topic.rule]]
 id = "trigger-boat-counts"
 tags = ["code"]
-text = '''Until it has unloaded the boat carries the cargo's upkeep for its side ([economy](economy.toml)); it's a loose unit, so it doesn't by itself keep the side alive ([outcome](outcome.toml#what-keeps-side-alive)). Whether it can be selected and ordered is open, as for any transport (below).'''
+text = '''Until it has unloaded the boat carries the cargo's upkeep for its side ([economy](economy.toml)); it's a loose unit, so it doesn't by itself keep the side alive ([outcome](outcome.toml#what-keeps-side-alive)). It can be selected and ordered as any boat can ([selecting-a-boat](#selecting-a-boat)).'''
 
 [[topic.rule]]
 id = "trigger-boat-maps"
@@ -611,11 +639,6 @@ asked = 2026-11-13
 
 [[open]]
 q = '''Does Escape also end aiming? Only the right click and choosing another command were found.'''
-by = "implementer"
-asked = 2026-11-13
-
-[[open]]
-q = '''Can the transport be selected by clicking it on the map and given orders? Known: it's an ordinary unit of its side, the HQ panel's slot selects it, and it's skipped by the selection-cycling keys. Not traced: map clicks. What orders a selected boat has, and what they do: [ordering-a-boat](#ordering-a-boat). Who can hit it is in [combat](combat.toml#things-in-the-air).'''
 by = "implementer"
 asked = 2026-11-13
 

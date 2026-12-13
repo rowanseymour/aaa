@@ -519,6 +519,9 @@ pub(crate) fn commission(world: &mut World, args: &[&str]) -> Reply {
     };
     let player = playing(world)?;
     let hero = (hero.map(|h| held_hero(&world.resource::<Sim>().0, player, h))).transpose()?;
+    if world.resource::<Selection>().building().is_none() {
+        return deliver_from(world, player, template, to);
+    }
     let b = selected_building(world)?;
     let raising = &world.resource::<Raising>().0;
     let hq = &world.resource::<Sim>().0.buildings[b].template;
@@ -551,6 +554,37 @@ pub(crate) fn commission(world: &mut World, args: &[&str]) -> Reply {
         ));
     }
     give(world, player, command)?;
+    Ok(String::new())
+}
+
+/// Has each selected lone unit that recruits, such as a battleship,
+/// deliver `template` to `to`.
+fn deliver_from(world: &mut World, player: u32, template: &str, to: Option<[f32; 2]>) -> Reply {
+    let sim = &world.resource::<Sim>().0;
+    let selected = world.resource::<Selection>().organizations().to_vec();
+    let recruiters: Vec<usize> = (selected.into_iter())
+        .filter(|&r| sim.recruiting_unit(r).is_some())
+        .collect();
+    let Some(&last) = recruiters.last() else {
+        return Err("no building or unit that recruits is selected".into());
+    };
+    let Some(to) = to else {
+        return Err("a unit only delivers what it recruits, to x y".into());
+    };
+    let raising = &world.resource::<Raising>().0;
+    let unit = &sim.units[sim.organizations[last].units[0]].template;
+    let listed = raising.list(unit.as_str()).iter().find(|&t| t == template);
+    let template = listed.ok_or_else(|| format!("{unit} doesn't commission {template}"))?;
+    let template = template.clone();
+    for organization in recruiters {
+        let template = template.clone();
+        let command = tgsim::Command::DeliverFrom {
+            organization,
+            template,
+            to,
+        };
+        give(world, player, command)?;
+    }
     Ok(String::new())
 }
 

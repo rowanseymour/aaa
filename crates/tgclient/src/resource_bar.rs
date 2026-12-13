@@ -17,9 +17,9 @@ pub struct Preview(pub Option<Previewed>);
 
 #[derive(Clone)]
 pub enum Previewed {
-    /// Commissioning this organization at the building at this index into
-    /// the sim's buildings.
-    Commission(usize, Box<Organization>),
+    /// Commissioning this organization by this recruiter, a building or a
+    /// lone unit such as a battleship.
+    Commission(tgsim::Target, Box<Organization>),
     Research(tgdata::Research),
     /// The packed building at this index into the sim's organizations
     /// unpacking.
@@ -162,7 +162,14 @@ pub fn show(
     let now = (sim.stockpile(player), sim.balance(player));
     let previewed = preview.0.as_ref().and_then(|p| {
         let change = match p {
-            Previewed::Commission(b, r) if *b < sim.buildings.len() => Change::Commission(*b, r),
+            Previewed::Commission(at @ tgsim::Target::Building(b), r)
+                if *b < sim.buildings.len() =>
+            {
+                Change::Commission(*at, r)
+            }
+            Previewed::Commission(at @ tgsim::Target::Unit(u), r) if *u < sim.units.len() => {
+                Change::Commission(*at, r)
+            }
             Previewed::Commission(..) => return None,
             Previewed::Research(r) => Change::Research(r),
             Previewed::Unpack(r) if *r < sim.organizations.len() => Change::Unpack(*r),

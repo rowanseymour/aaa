@@ -60,7 +60,18 @@ pub fn hover(
     let (selected, building) = (selection.organizations(), selection.building());
     // What was under the cursor goes with the selection.
     let previewed = match crate::selection::commanded(&sim.0, local.0, &selection) {
-        true => previewed(*page, &sim.0, &looks, &shown, selected, building, &slots),
+        true => {
+            let recruiter = super::recruiter(&sim.0, &selection);
+            previewed(
+                *page,
+                &sim.0,
+                &looks,
+                &shown,
+                selected,
+                (building, recruiter),
+                &slots,
+            )
+        }
         false => None,
     };
     if preview.0 != previewed {
@@ -76,7 +87,7 @@ pub(crate) fn previewed(
     looks: &Looks,
     shown: &Shown,
     selected: &[usize],
-    building: Option<usize>,
+    (building, recruiter): (Option<usize>, Option<tgsim::Target>),
     slots: &Query<(&Slot, &Hovered)>,
 ) -> Option<Previewed> {
     let unpacking = match selected {
@@ -91,9 +102,9 @@ pub(crate) fn previewed(
         .filter(|(_, hover)| hover.get())
         .find_map(|(slot, _)| shown.entries[slot.0]);
     match hovered {
-        Some(Entry::Recruit(i)) => (looks.menu(sim, building).get(i)).and_then(|r| {
+        Some(Entry::Recruit(i)) => (looks.menu(sim, recruiter).get(i)).and_then(|r| {
             Some(Previewed::Commission(
-                building?,
+                recruiter?,
                 Box::new(r.organization.clone()?),
             ))
         }),
@@ -108,8 +119,8 @@ pub(crate) fn previewed(
         _ => match page {
             Page::Placing(i) => builds(sim, selected).get(i).cloned().map(Previewed::Build),
             Page::Aiming(Aim::Unpack) => unpacking.map(Previewed::Unpack),
-            Page::Delivering(_) => (looks.delivered(sim, building, page))
-                .and_then(|r| Some(Previewed::Commission(building?, Box::new(r.clone())))),
+            Page::Delivering(_) => (looks.delivered(sim, recruiter, page))
+                .and_then(|r| Some(Previewed::Commission(recruiter?, Box::new(r.clone())))),
             _ => None,
         },
     }
@@ -178,6 +189,7 @@ pub fn tell(
                     shown: &shown,
                     selected,
                     building,
+                    recruiter: super::recruiter(&sim.0, &selection).filter(|_| !theirs),
                     refusal: &refusal,
                     bindings: &bindings,
                     ally_names: &ally_names,
@@ -204,6 +216,8 @@ struct Grounds<'a> {
     shown: &'a Shown,
     selected: &'a [usize],
     building: Option<usize>,
+    /// What the selection's recruit menus are of.
+    recruiter: Option<tgsim::Target>,
     refusal: &'a Refusal,
     bindings: &'a Bindings,
     ally_names: &'a [String],
@@ -220,12 +234,13 @@ impl Grounds<'_> {
             looks,
             shown,
             building,
+            recruiter,
             ..
         } = *self;
         let Shown {
             lacks, researches, ..
         } = shown;
-        let menu = looks.menu(sim, building);
+        let menu = looks.menu(sim, recruiter);
         let topics = looks.topics(sim, building);
         let list = building.map_or(&[][..], |b| sim.research_list(b));
         let list = &list[..list.len().min(topics.len())];
@@ -236,7 +251,15 @@ impl Grounds<'_> {
         let mut notes = Vec::new();
         // A greyed technology's tooltip says only what it wants.
         let mut only = None;
-        let look = look_of(entry, sim, looks, self.selected, building, &builds);
+        let look = look_of(
+            entry,
+            sim,
+            looks,
+            self.selected,
+            building,
+            recruiter,
+            &builds,
+        );
         let name = match entry {
             Entry::Ally(n) => self.ally_names.get(n).map_or("", String::as_str),
             _ => look.name.as_str(),
@@ -264,9 +287,10 @@ impl Grounds<'_> {
             Entry::Recruit(i) => {
                 let mut economy = menu[i].economy.clone();
                 // What it costs here, shown rounded up as it's charged.
-                if let (true, Some(b), Some(cost)) = (menu[i].costed, building, economy.first_mut())
+                if let (true, Some(at), Some(cost)) =
+                    (menu[i].costed, recruiter, economy.first_mut())
                 {
-                    let times = sim.recruit_multiplier(b);
+                    let times = sim.multiplier_at(at);
                     for q in &mut cost.amounts {
                         q.amount = (q.amount * times).ceil();
                     }
@@ -284,9 +308,9 @@ impl Grounds<'_> {
         }
         let refused = (self.refusal.0).filter(|(s, _)| *s == slot).map(|(_, r)| r);
         // In the game's words where it has them, as the log says it.
-        let said = match (entry, refused, building) {
-            (Entry::Recruit(i), Some(r), Some(b)) => {
-                super::press::recruit_refused(sim, looks, self.log, b, i, r)
+        let said = match (entry, refused, recruiter) {
+            (Entry::Recruit(i), Some(r), Some(at)) => {
+                super::press::recruit_refused(sim, looks, self.log, at, i, r)
             }
             _ => None,
         };

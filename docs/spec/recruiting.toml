@@ -198,6 +198,22 @@ tags = ["code"]
 text = '''AA: the order joins the building's queue, takes the template's recruit time, and has the regiment and building limits checked when it reaches the front: [economy](economy.toml#paying-for-commissions).'''
 
 [[topic.rule]]
+id = "battleship-queue"
+tags = ["code", "data"]
+text = '''
+A battleship's queue is a building's in every way: its orders queue one at a time with the same times, the queue shows on its panel in place of the description ([object display](object-display.toml#description-gives-way-to-queue)), and cancelling an item refunds it in full ([economy](economy.toml#paying-for-commissions)). It keeps building while the ship moves, fires or is fired on: it pauses only for what pauses any queue, and a battleship relays no supply, so never for that.
+- When the ship is sunk its queue stops where it is and builds nothing more. Each item still in it is refunded in full to the owner when the wreck leaves the map, after it has sunk ([whole-queue-cancelled](economy.toml#whole-queue-cancelled)), not at the moment it's sunk. A boat already sent carries on ([boat-returns](deliveries.toml#boat-returns)).
+'''
+
+[[topic.rule]]
+id = "battleship-cost-and-needs"
+tags = ["code", "data"]
+text = '''
+Nothing about a battleship's recruits differs from a building's in cost or time: the cost is scaled by the `RECRUIT_COST` multipliers the ship carries ([economy](economy.toml#paying-for-commissions)), and the time is the template's, whoever recruits it. In the shipped data only a handicap's multiplier reaches a ship; the technologies that change recruit costs apply only to the HQs they name.
+- The entries need no supply and no building of the side. The amphibious regiment needs only `tech_battleship` of the recruiter, which the ship carries ([amphibious-regiment-example](#amphibious-regiment-example)), and the Marines `marine_deployment`; the amphibious Corps truck needs nothing. So a battleship offers both unless the map's restrictions bar one ([type-allowance](#type-allowance)), and an order for one is held only by what holds any recruit: the side's funds when it's given and its limits when it reaches the front of the queue.
+'''
+
+[[topic.rule]]
 id = "kohan-ii-no-queue"
 tags = ["code", "data"]
 text = '''
@@ -224,7 +240,7 @@ text = '''A recruiter with a `DeploymentInfo` block creates a single unit at `cr
 id = "walk-out"
 tags = ["code"]
 text = '''
-The unit is made at `creation_offset` without the room test, so it usually stands inside the recruiter's footprint. It still drives out, because a unit ignores whatever it is already overlapping ([movement](movement.toml#already-overlapping-ignored)), and it goes straight for `deployment_offset`. Another order before it gets there (its regiment's move, say) replaces the walk: it heads for its new aim from where it stands, in whatever direction that lies, the building still ignored until it's clear of it.
+The unit is made at `creation_offset` without the room test, whatever is there: inside the recruiter's footprint, as it usually is, or over ground closed to it, such as water. For the walk it is `ethereal` and not `blocking` ([movement](movement.toml#step-tested)): nothing is tested, so it goes in a straight line to `deployment_offset` through the recruiter, other buildings, scenery, units and tiles closed to it alike, and nothing is blocked by it. Its template's own flags come back when the walk is over. Another order before it gets there (its regiment's move, say) replaces the walk: it heads for its new aim from where it stands, in whatever direction that lies, the building still ignored until it's clear of it.
 
 When it reaches the deployment point, or its move there fails, it checks it has room to stand where it is. If it has, the walk is over. If not, it moves to an open spot near where it stands and checks again on arriving. An order that replaced the walk skips these checks.
 '''
@@ -236,9 +252,9 @@ text = '''
 The room check, at the deployment point and after each move to an open spot:
 - The test is [room to stand](objects.toml#room-to-stand) for the unit's own blocking shape where it stands, at its facing, never padded.
 - Only tiles closed to it and blocking buildings and scenery count. Other units don't, so a unit standing on another passes.
-- Anything it already overlapped at the start of its last step of driving doesn't count either ([movement](movement.toml#already-overlapping-ignored)).
+- Anything it overlapped when it was made doesn't count either: what a unit is excused for overlapping ([movement](movement.toml#already-overlapping-ignored)) is taken afresh only while it's `blocking`, so through the walk it stays what it was at creation. That is how the recruiter's own footprint is excused: a building the unit was made over doesn't count against it, but one it walked into does.
 
-The open spot: the first point that passes the same test (tiles, buildings and scenery, not units) for the template's blocking shape, at the unit's facing, among rings round where it stands at 1, 2 and on to 8, 8 points to a ring. Each ring's first point is straight out along the unit's facing, and each next is turned a further 45°, the same way round as a summon's ([special operations](special-ops.toml#nearest-clear-spot)). It gets there by an ordinary move, route and all.
+The open spot: the first point that passes the same test (tiles, buildings and scenery, not units) for the template's blocking shape, at the unit's facing, among rings round where it stands at 1, 2 and on to 8, 8 points to a ring. Each ring's first point is straight out along the unit's facing, and each next is turned a further 45°, the same way round as a summon's ([special operations](special-ops.toml#nearest-clear-spot)). It gets there still walking out, so in a straight line, untested. Tiles closed to it count in both tests, so a unit that stops over water goes to the nearest point of open land within 8 of it (by the rings) and stands there; it dies there only when no point within 8 is open.
 
 The failed checks are counted from the first one, at the deployment point. The first five each send it to an open spot. The sixth destroys it, and so does a failed check that finds no open spot.
 

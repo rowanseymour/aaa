@@ -21,6 +21,11 @@ tags = ["code"]
 text = '''The thing must be one the player can see now, or one shown as remembered under the fog (see [fog](fog.toml#what-shows-under-each-state)). Something on unexplored ground, or in the fog without a remembered picture (a unit that walked out of sight), can't be picked, and the pointer doesn't highlight it either.'''
 
 [[topic.rule]]
+id = "nothing-else-refused"
+tags = ["code"]
+text = '''Nothing else about a thing the player can see keeps it from being picked: not its height (a plane is picked where it's drawn, [deliveries](deliveries.toml#plane-picked-in-the-air)) or its kind (which only decides what it joins, [kinds](#kinds)). The game does refuse the picture of a thing that has left the game for good, but that picture is hidden as it goes, so it's never on screen to be clicked. A remembered picture isn't one of these: the thing it shows is kept until every side has forgotten it, so the picture stays pickable.'''
+
+[[topic.rule]]
 id = "what-click-selects"
 tags = ["code"]
 text = '''

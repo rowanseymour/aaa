@@ -919,7 +919,7 @@ impl Saving<'_> {
             transport.last_delivered = Some(trip.regiment.unwrap_or(0));
         }
         if transport.version >= 3 {
-            transport.summon = Some(Some(trip.from));
+            transport.summon = Some(trip.from);
         }
         if transport.version >= 5 {
             transport.delivered_name = Some(trip.name.clone());

@@ -536,7 +536,10 @@ impl Unit {
             self.look = 0.0;
             return Err(b);
         }
-        self.stepped_from = Some((self.position, self.facing));
+        // What a recruit was made over stays excused through its walk out.
+        if !self.walking_out {
+            self.stepped_from = Some((self.position, self.facing));
+        }
         if go > 0.0 {
             self.take_first_step();
         }
@@ -1821,6 +1824,7 @@ impl World {
         let (from, domain) = (unit.position, unit.domain);
         let over_areas = self.rules.terrain_rules.areas
             && !unit.ethereal
+            && !unit.walking_out
             && self.pathing.crossable(Tile::at(from), domain);
         if !over_areas || path::open(&self.pathing, domain, from, to) {
             return Some(None);

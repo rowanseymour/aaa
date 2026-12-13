@@ -186,25 +186,29 @@ impl Looks {
         }
     }
 
-    /// The menu of what the selected building commissions.
-    pub(crate) fn menu(&self, sim: &tgsim::World, building: Option<usize>) -> &[Recruit] {
-        building
-            .and_then(|b| self.menus.get(sim.buildings[b].template.as_str()))
+    /// The menu of what `recruiter`, the selected building or a selected
+    /// lone unit such as a battleship, recruits.
+    pub(crate) fn menu(&self, sim: &tgsim::World, recruiter: Option<tgsim::Target>) -> &[Recruit] {
+        let template = recruiter.map(|r| match r {
+            tgsim::Target::Building(b) => &sim.buildings[b].template,
+            tgsim::Target::Unit(u) => &sim.units[u].template,
+        });
+        template
+            .and_then(|t| self.menus.get(t.as_str()))
             .map_or(&[], Vec::as_slice)
     }
 
-    /// What the selected building is being aimed to deliver, if `page`
-    /// is aiming it.
+    /// What `recruiter` is being aimed to deliver, if `page` is aiming it.
     pub fn delivered(
         &self,
         sim: &tgsim::World,
-        building: Option<usize>,
+        recruiter: Option<tgsim::Target>,
         page: Page,
     ) -> Option<&tgmap::Organization> {
         let Page::Delivering(i) = page else {
             return None;
         };
-        self.menu(sim, building).get(i)?.organization.as_ref()
+        self.menu(sim, recruiter).get(i)?.organization.as_ref()
     }
 
     /// How the building of `template` shows in the Build menu.
@@ -518,6 +522,9 @@ pub fn setup(
     let mut menus = HashMap::new();
     let standing = sim.0.buildings.iter().map(|b| b.template.to_string());
     let mut templates: Vec<String> = standing.collect();
+    // And lone units that recruit, such as battleships.
+    let recruiting = sim.0.rules().recruit_lists.keys();
+    templates.extend(recruiting.map(|t| t.to_string()));
     templates.extend(
         sim.0
             .organizations
@@ -677,6 +684,7 @@ pub(crate) fn look_of<'a>(
     looks: &'a Looks,
     selected: &[usize],
     building: Option<usize>,
+    recruiter: Option<tgsim::Target>,
     builds: &[Id],
 ) -> &'a Look {
     match entry {
@@ -713,7 +721,7 @@ pub(crate) fn look_of<'a>(
         Entry::Ally(_) => &looks.ally,
         Entry::Pack => &looks.pack.1,
         Entry::Sell => &looks.sell.1,
-        Entry::Recruit(i) => &looks.menu(sim, building)[i].look,
+        Entry::Recruit(i) => &looks.menu(sim, recruiter)[i].look,
     }
 }
 

@@ -202,6 +202,21 @@ impl Aim {
     ];
 }
 
+/// What the selection's Deploy and Deploy to Location menus are of: the
+/// selected building, or else the selected lone unit that recruits, such
+/// as a battleship, that was added to the selection last
+/// ([commands#deploy-to-location-several-selected]).
+///
+/// [commands#deploy-to-location-several-selected]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/commands.toml
+pub(crate) fn recruiter(sim: &tgsim::World, selection: &crate::Selection) -> Option<tgsim::Target> {
+    match selection.building() {
+        Some(b) => Some(tgsim::Target::Building(b)),
+        None => (selection.organizations().iter().rev())
+            .find_map(|&r| sim.recruiting_unit(r))
+            .map(tgsim::Target::Unit),
+    }
+}
+
 /// What the grid is showing.
 #[derive(Resource, Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Page {
@@ -536,7 +551,7 @@ pub fn fill_slots(
             tint: None,
         });
     }
-    let menu = looks.menu(&sim.0, building);
+    let menu = looks.menu(&sim.0, recruiter(&sim.0, &selection));
     let list = building.map_or(&[][..], |b| sim.0.research_list(b));
     let builds = builds(&sim.0, selected);
     for slot in 0..SLOTS {

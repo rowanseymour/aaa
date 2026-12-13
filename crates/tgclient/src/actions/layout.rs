@@ -90,21 +90,42 @@ pub(crate) struct BuildingButtons<'a> {
     escort: Option<Place>,
 }
 
-/// Where the selected carriers' air buttons go: Air Attack and Air Recon
-/// while enough of some carrier's planes are ready, and the escort switch
-/// while one has an escort group.
+/// Where the selected lone units' buttons beside their orders go: the
+/// carriers' Air Attack and Air Recon while enough of some carrier's
+/// planes are ready, and the escort switch while one has an escort group;
+/// and Deploy to Location while the recruiting unit the menu is of, such
+/// as a battleship, offers some of what it lists, as `recruits` has it.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct AirButtons {
+pub(crate) struct AirButtons<'a> {
     pub(crate) air_attack: Option<Place>,
     pub(crate) air_recon: Option<Place>,
     pub(crate) escort: Option<Place>,
+    pub(crate) location: Option<Place>,
+    pub(crate) recruits: &'a [(Menu, Offer)],
+}
+
+/// Whether `menu` of `recruits` has anything to show.
+fn offers(recruits: &[(Menu, Offer)], menu: Menu) -> bool {
+    (recruits.iter()).any(|&(m, offer)| m == menu && offer != Offer::Hidden)
 }
 
 impl BuildingButtons<'_> {
     /// Whether `menu` has anything to show.
     fn offers(&self, menu: Menu) -> bool {
-        (self.recruits.iter()).any(|&(m, offer)| m == menu && offer != Offer::Hidden)
+        offers(self.recruits, menu)
     }
+}
+
+/// Lays out the entries of `menu` from `recruits`, with Cancel: the other
+/// menu's take no place; hidden ones keep theirs empty.
+fn recruit_menu(out: &mut [Option<Entry>; SLOTS], recruits: &[(Menu, Offer)], menu: Menu) {
+    let ours = (recruits.iter().enumerate()).filter(|(_, (m, _))| *m == menu);
+    for ((i, &(_, offer)), slot) in ours.zip(&mut out[..MENU_CANCEL]) {
+        if offer != Offer::Hidden {
+            *slot = Some(Entry::Recruit(i));
+        }
+    }
+    out[MENU_CANCEL] = Some(Entry::Cancel);
 }
 
 /// Which of [`ORDERS`] the selection has: packed buildings move, stop and,
@@ -371,15 +392,9 @@ pub(crate) fn layout(
             }
             out[MENU_CANCEL] = Some(Entry::Cancel);
         }
-        (Page::Menu(menu), Some(b)) => {
-            // The other menu's take no place; hidden ones keep theirs empty.
-            let ours = (b.recruits.iter().enumerate()).filter(|(_, (m, _))| *m == menu);
-            for ((i, &(_, offer)), slot) in ours.zip(&mut out[..MENU_CANCEL]) {
-                if offer != Offer::Hidden {
-                    *slot = Some(Entry::Recruit(i));
-                }
-            }
-            out[MENU_CANCEL] = Some(Entry::Cancel);
+        (Page::Menu(menu), Some(b)) => recruit_menu(&mut out, b.recruits, menu),
+        (Page::Menu(menu @ Menu::Location), None) => {
+            recruit_menu(&mut out, air.map_or(&[], |a| a.recruits), menu);
         }
         (_, Some(_)) => {}
         (_, None) if commands => {
@@ -390,7 +405,11 @@ pub(crate) fn layout(
             let (before, after): (Vec<_>, Vec<_>) =
                 orders.partition(|&(_, e)| matches!(e, Entry::Order(i) if i < AIR_AFTER));
             let air = air.unwrap_or_default();
+            let location = air
+                .location
+                .filter(|_| offers(air.recruits, Menu::Location));
             let air = [
+                (location, Entry::Open(Menu::Location)),
                 (air.air_attack, Entry::AirAttack),
                 (air.air_recon, Entry::AirRecon),
                 (air.escort, Entry::Escort),
@@ -466,6 +485,7 @@ pub(crate) fn ready(
     selected: &[usize],
     ordered: &[usize],
     building: Option<usize>,
+    recruiter: Option<tgsim::Target>,
     local: Option<u32>,
     lacks: &[Lacking],
     researches: &[Researchable],
@@ -499,7 +519,7 @@ pub(crate) fn ready(
         }),
         Entry::Recruit(i) => {
             let lacking = &lacks[i];
-            looks.menu(sim, building)[i].organization.is_some()
+            looks.menu(sim, recruiter)[i].organization.is_some()
                 && lacking.properties.is_empty()
                 && lacking.structures.is_empty()
         }
@@ -555,10 +575,11 @@ pub(crate) fn contents(
     let (selected, building) = (selection.organizations(), selection.building());
     let ordered = selection.ordered(sim);
     let hq = first_hq(sim, selected, building);
-    let menu = looks.menu(sim, building);
+    let recruiter = super::recruiter(sim, selection);
+    let menu = looks.menu(sim, recruiter);
     let lacks: Vec<Lacking> = (menu.iter())
-        .map(|r| match (building, &r.organization, local) {
-            (Some(b), Some(organization), Some(player)) => sim.lacks(player, b, organization),
+        .map(|r| match (recruiter, &r.organization, local) {
+            (Some(at), Some(organization), Some(player)) => sim.lacks_at(player, at, organization),
             _ => Lacking::default(),
         })
         .collect();
@@ -631,6 +652,8 @@ pub(crate) fn contents(
                 air_recon: (looks.air_recon.0).filter(|_| recon && ready(tgdata::AirJob::Recon)),
                 escort: (escorted(sim, selected).filter(|_| escort))
                     .and_then(|on| looks.escort(on).0),
+                location: looks.location.0,
+                recruits: &recruits,
             }
         }),
         hq.is_some(),
@@ -643,7 +666,7 @@ pub(crate) fn contents(
     );
     let faces = entries.map(|entry| {
         entry.map(|e| Face {
-            icon: look_of(e, sim, looks, selected, building, &builds)
+            icon: look_of(e, sim, looks, selected, building, recruiter, &builds)
                 .icon
                 .clone(),
             ready: ready(
@@ -653,6 +676,7 @@ pub(crate) fn contents(
                 selected,
                 &ordered,
                 building,
+                recruiter,
                 local,
                 &lacks,
                 &researches,
@@ -1727,6 +1751,7 @@ mod tests {
             air_attack: at(4),
             air_recon: at(5),
             escort: at(9),
+            ..Default::default()
         };
         let grid = layout(Page::Orders, &GAME, &ship, None, Some(air), false, 0, None);
         assert_eq!(grid[4], Some(Entry::AirAttack));
@@ -1773,5 +1798,46 @@ mod tests {
         );
         let orders = layout(Page::Orders, &GAME, &ship, None, Some(air), false, 0, None);
         assert_eq!(aiming, orders);
+    }
+
+    #[test]
+    fn a_battleship_has_deploy_to_location_while_it_offers_what_it_lists() {
+        // `commands#battleship-commands`, `commands#battleship-menus`,
+        // `commands#carrier-commands`
+        use Offer::{Hidden, Offered};
+        let ship = having(&["bombard", "move", "stop"]);
+        let both = [(Menu::Location, Offered), (Menu::Location, Offered)];
+        let air = AirButtons {
+            location: at(1),
+            recruits: &both,
+            ..Default::default()
+        };
+        let grid = layout(Page::Orders, &GAME, &ship, None, Some(air), false, 0, None);
+        assert_eq!(grid[0], order("move"));
+        assert_eq!(grid[1], Some(Entry::Open(Menu::Location)));
+        assert_eq!(grid[3], order("stop"));
+        assert!(!grid.contains(&Some(Entry::Open(Menu::Deploy))));
+        let menu = Page::Menu(Menu::Location);
+        let grid = layout(menu, &GAME, &ship, None, Some(air), false, 0, None);
+        assert_eq!(grid[0], Some(Entry::Recruit(0)));
+        assert_eq!(grid[1], Some(Entry::Recruit(1)));
+        assert_eq!(grid[MENU_CANCEL], Some(Entry::Cancel));
+        // A carrier, all it lists hidden, has no button.
+        let hidden = [(Menu::Location, Hidden), (Menu::Location, Hidden)];
+        let carrier = AirButtons {
+            recruits: &hidden,
+            ..air
+        };
+        let grid = layout(
+            Page::Orders,
+            &GAME,
+            &ship,
+            None,
+            Some(carrier),
+            false,
+            0,
+            None,
+        );
+        assert_eq!(grid[1], None);
     }
 }

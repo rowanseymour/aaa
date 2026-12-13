@@ -140,7 +140,10 @@ impl Surroundings {
         here: Option<&Obstacle>,
         others: Others,
     ) -> Option<Blocker> {
-        let shape = unit.shape.filter(|_| !unit.ethereal)?;
+        // On its walk out nothing is tested ([recruiting#walk-out]).
+        //
+        // [recruiting#walk-out]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/recruiting.toml
+        let shape = unit.shape.filter(|_| !unit.ethereal && !unit.walking_out)?;
         let there = Obstacle::new(to, facing, shape);
         if !pathing.on_map(&there) {
             return Some(Blocker::Ground(Tile::at(to)));
@@ -189,9 +192,11 @@ impl Surroundings {
     }
 }
 
-/// Whether a unit takes up ground another can drive into.
+/// Whether a unit takes up ground another can drive into: none walking
+/// out does.
 fn in_the_way(unit: &Unit) -> bool {
-    unit.alive() && !unit.in_air() && !unit.ethereal && unit.shape.is_some()
+    let untested = unit.ethereal || unit.walking_out;
+    unit.alive() && !unit.in_air() && !untested && unit.shape.is_some()
 }
 
 /// The tiles under `o`'s box grown by `grow` all round.
@@ -224,7 +229,7 @@ impl World {
         let around = Surroundings::new(self);
         let units = |v: usize| Some(&self.units[v]);
         (self.units.iter().enumerate())
-            .filter(|(_, unit)| in_the_way(unit) && !unit.walking_out)
+            .filter(|(_, unit)| in_the_way(unit))
             .filter_map(|(u, unit)| {
                 let at = (unit.position, unit.facing);
                 let b = around.blocker(&self.pathing, units, unit, at, None, Others::None)?;

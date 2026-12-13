@@ -333,7 +333,8 @@ fn within_limits(ego: &Ego, picture: &Picture, made: Vec<Made>) -> Vec<Goal> {
         military,
     } in made
     {
-        let recruit = Change::Commission(offer.building, offer.organization);
+        let recruit =
+            Change::Commission(crate::Target::Building(offer.building), offer.organization);
         let mut with = kept.clone();
         with.push(recruit);
         if fits(&with) {
@@ -479,7 +480,7 @@ fn candidate(
     let now = picture.money_rate();
     let (_, after) = world.preview(
         picture.player,
-        Change::Commission(offer.building, offer.organization),
+        Change::Commission(crate::Target::Building(offer.building), offer.organization),
     );
     let after = after.net.get(crate::economy::money(&world.rules.economy));
     if after < r.insufficient_income_level {
