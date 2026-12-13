@@ -1056,6 +1056,11 @@ pub(super) fn advance(world: &mut World, args: &[&str]) -> Reply {
         return Err(usage("advance"));
     };
     play_on(world, seconds)?;
+    // A frame for the screen to catch up with the ticks, such as camera
+    // moves they made, before a camera verb after it.
+    if let Some(mut console) = world.get_resource_mut::<super::Console>() {
+        console.settling = 1;
+    }
     Ok(format!("at {:.3}", world.resource::<Sim>().0.time))
 }
 
@@ -1207,6 +1212,10 @@ mod tests {
         assert_eq!(advance(&mut world, &["5"]).unwrap(), "at 5.000");
         assert_eq!(advance(&mut world, &["0"]).unwrap(), "at 5.000");
         assert!(advance(&mut world, &["601"]).is_err());
+        world.init_resource::<super::super::Console>();
+        advance(&mut world, &["1"]).unwrap();
+        let console = world.resource::<super::super::Console>();
+        assert!(console.waiting(), "the next command waits a frame");
     }
 
     #[test]
