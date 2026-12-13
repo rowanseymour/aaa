@@ -15,12 +15,33 @@ use crate::orders::Orders;
 use crate::ui::{Font, Ink, SpawnButton, Surface, label, panel};
 use crate::{Loaded, Local, Screen, Sim, confirm};
 
+mod original;
+
 pub struct LeavingPlugin;
 
 impl Plugin for LeavingPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnExit(Screen::Match), put_away)
-            .add_systems(OnEnter(Screen::Debriefing), spawn);
+            .add_systems(OnEnter(Screen::Debriefing), spawn)
+            .add_systems(OnExit(Screen::Debriefing), original::leave)
+            .add_systems(
+                PostUpdate,
+                (
+                    original::fit,
+                    (original::lay, crate::hud::original::lettering::scale)
+                        .run_if(resource_exists::<crate::hud::original::lettering::LayoutScale>),
+                )
+                    .chain()
+                    .before(bevy::ui::UiSystems::Prepare)
+                    .run_if(in_state(Screen::Debriefing))
+                    .run_if(any_with_component::<original::Stage>),
+            )
+            .add_systems(
+                Update,
+                (original::show_buttons, original::show_bars)
+                    .run_if(in_state(Screen::Debriefing))
+                    .run_if(resource_exists::<crate::hud::original::lettering::LayoutScale>),
+            );
         // A match can also be left, or fail to load, before it's begun.
         for entered in [
             Screen::MainMenu,
@@ -65,6 +86,8 @@ pub(crate) struct Debrief {
 #[derive(Clone, Debug)]
 struct Debriefed {
     playing: Playing,
+    /// The campaign's name.
+    name: String,
     /// What the campaign says of it, won or not.
     said: String,
     /// Whether there's a mission after it to go on to: there is once it's
@@ -164,6 +187,7 @@ fn debrief(
     }
     let complete = progress.state(&c.id, playing.mission) == crate::campaigns::COMPLETE;
     Some(Debriefed {
+        name: c.name.clone(),
         said: if won { &m.success } else { &m.failure }.clone(),
         next: complete && playing.mission + 1 < c.missions.len(),
         playing: playing.clone(),
@@ -218,15 +242,34 @@ fn debriefed(objectives: &[Objective], primary: bool) -> impl Iterator<Item = &O
     objectives.iter().filter(move |o| o.primary == primary)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn spawn(
     mut commands: Commands,
     debrief: Res<Debrief>,
     data: Res<crate::Data>,
     outcome: Res<crate::outcome::Words>,
+    hud: Res<crate::hud::Hud>,
     mut images: ResMut<Assets<Image>>,
+    mut faces: ResMut<Assets<bevy::text::Font>>,
     formats: Res<CompressedImageFormatSupport>,
 ) {
     let game = &data.0;
+    // The original's is drawn from its layout, which is only a campaign's.
+    if *hud == crate::hud::Hud::Original
+        && let Some(debriefed) = &debrief.campaign
+    {
+        let (images, faces) = (&mut *images, &mut *faces);
+        original::spawn(
+            &mut commands,
+            &debrief,
+            debriefed,
+            game,
+            images,
+            faces,
+            formats.0,
+        );
+        return;
+    }
     let strings = game.strings();
     let said = crate::ui::said(&strings);
     let [completed, failed] = debrief.icons.clone().map(|path| {

@@ -310,7 +310,7 @@ pub fn layout_scale(size: Vec2) -> f32 {
 
 /// The corner and size of the largest rectangle of the layouts' shape
 /// centred in `size`.
-fn fit(size: UVec2) -> (UVec2, UVec2) {
+pub(crate) fn fit(size: UVec2) -> (UVec2, UVec2) {
     let shape = SCREEN[0] / SCREEN[1];
     let width = ((size.y as f32 * shape).round() as u32).min(size.x);
     let height = ((width as f32 / shape).round() as u32).min(size.y);
