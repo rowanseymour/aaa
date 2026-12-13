@@ -416,9 +416,11 @@ pub fn back_out(
         seen.picked.clone_from(&selection);
     }
     let cleared = *selection == Selection::Nothing;
-    // A menu is the building's, or the builder's, it was opened on.
+    // A menu is the recruiter's, or the builder's, it was opened on: a
+    // building, or a ship that deploys to a location.
     let chosen = selection.building();
-    let switched = std::mem::replace(&mut seen.chosen, chosen) != chosen;
+    let recruiter = recruiter(&sim.0, &selection);
+    let switched = std::mem::replace(&mut seen.recruiter, recruiter) != recruiter;
     let builder = builder(&sim.0, selection.organizations());
     let rebuilt = std::mem::replace(&mut seen.builder, builder) != builder;
     let theirs = !crate::selection::commanded(&sim.0, local.0, &selection);
@@ -436,12 +438,12 @@ pub fn back_out(
         _ if theirs => true,
         Page::Placing(_) | Page::Menu(Menu::Build) => builder.is_none() || rebuilt,
         Page::Aiming(_) => selection.organizations().is_empty(),
-        Page::Menu(_) => chosen.is_none() || switched,
+        Page::Menu(_) => recruiter.is_none() || switched,
         Page::Rally => chosen.is_none(),
         // An air attack or recon is aimed for a building or the carriers
         // selected.
         Page::AirAttack | Page::AirRecon => air_bases(&sim.0, &selection).is_empty(),
-        Page::Delivering(_) => chosen.is_none() || switched,
+        Page::Delivering(_) => recruiter.is_none() || switched,
     };
     // Escape closes a display panel that's up, not the page under it.
     let escaped = keys.just_pressed(KeyCode::Escape) && crate::displays::closed(Some(displays));
@@ -467,12 +469,12 @@ pub fn back_out(
     }
 }
 
-/// What [`back_out`] saw last: the building selected, the builder, and
+/// What [`back_out`] saw last: the recruiter selected, the builder, and
 /// the whole selection; and the team page that gave way to a selection
 /// since.
 #[derive(Default)]
 pub struct Seen {
-    chosen: Option<usize>,
+    recruiter: Option<tgsim::Target>,
     builder: Option<usize>,
     picked: Selection,
     left: Option<Page>,
@@ -655,6 +657,26 @@ mod tests {
         let mut app = app(team);
         *app.world_mut().resource_mut::<Selection>() = Selection::Flare(7);
         app.update();
+        assert_eq!(page(&app), Page::Orders);
+    }
+
+    #[test]
+    fn a_ships_deploy_to_location_menu_and_aiming_stay_while_it_is_selected() {
+        let mut rules = tgsim::Rules::default();
+        (rules.recruit_lists).insert("soldier".into(), vec!["boat".into()]);
+        let mut app = app(Page::Orders);
+        let mut sim = crate::orders::testing::fresh_by(rules);
+        // A lone unit, as a ship is.
+        sim.organizations[0].template = "soldier".into();
+        app.insert_resource(Sim(sim));
+        *app.world_mut().resource_mut::<Selection>() = Selection::Organizations(vec![0]);
+        app.update();
+        for open in [Page::Menu(Menu::Location), Page::Delivering(0)] {
+            app.insert_resource(open);
+            app.update();
+            assert_eq!(page(&app), open);
+        }
+        pick(&mut app, None);
         assert_eq!(page(&app), Page::Orders);
     }
 
