@@ -2,8 +2,6 @@
 
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
-use bevy::window::PrimaryWindow;
-use tgrender::camera::RtsCamera;
 use tgrender::space::world;
 use tgsim::World;
 
@@ -90,8 +88,7 @@ pub(crate) fn keep_selection(
 pub(crate) fn select(
     buttons: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    cameras: Query<(&Camera, &GlobalTransform, &RtsCamera)>,
+    pointer: GroundCursor,
     minimap: Query<&RelativeCursorPosition, With<minimap::MinimapView>>,
     panels: ui::Panels,
     (loaded, drawn): (Res<Loaded>, Res<Drawn>),
@@ -105,7 +102,8 @@ pub(crate) fn select(
 ) {
     // How far the cursor goes before a click becomes a drag, in pixels.
     const DRAG: f32 = 4.0;
-    let at = windows.single().ok().and_then(|w| w.cursor_position());
+    let cameras = &pointer.cameras;
+    let at = pointer.on_screen(&loaded.map.ground);
     let view = (cameras.single().ok()).and_then(|(c, ..)| c.logical_viewport_rect());
     // The view may be cut narrower than the window: a drag starts in it and
     // stays within it.
