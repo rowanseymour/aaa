@@ -83,6 +83,7 @@ mod options;
 mod orders;
 mod outcome;
 mod pause;
+mod perf;
 mod paused;
 mod placing;
 mod pointing;
@@ -894,7 +895,7 @@ fn plays(app: &mut App) {
                 .chain()
                 .run_if(in_state(Screen::Match)),
         )
-        .add_plugins((HoldFirstTick, InTouch))
+        .add_plugins((HoldFirstTick, InTouch, perf::Perf))
         .configure_sets(Update, Telling.after(carry_out).before(messages::show))
         .add_systems(Update, messages::keep_to.before(messages::tell))
         .add_systems(

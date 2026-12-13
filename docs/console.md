@@ -86,5 +86,6 @@ These run only with --dev, in a match no other machine shares.
 | `stranded` | lists the units standing where they'd have no room if the match were saved and loaded: off the map or on ground they can't cross |  | ✓ |
 | `destroyselected` | destroys the selected organizations | ✓ | ✓ |
 | `advance seconds` | plays that much of the game at once, paused or not |  | ✓ |
+| `perf [clear]` | says how long the match's frames have taken and how many ticks each played, then how long ticks have taken and their slowest parts, in the game's copy of the match and any host's here, since the match began; clear starts again |  | ✓ |
 | `fog` | lifts the fog of war from the screen, or lays it again | ✓ | ✓ |
 | `sun [preset]` | lights the map with a lighting preset's colours at once, by its id, e.g. sun_dusk, as a trigger setting the sun's colours would; without one, lists them |  | ✓ |

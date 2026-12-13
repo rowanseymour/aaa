@@ -512,6 +512,21 @@ pub(crate) const VERBS: &[Verb] = &[
     .dev()
     .in_match(),
     verb(
+        "perf",
+        "[clear]",
+        "says how long the match's frames have taken and how many ticks each played, then how long ticks have taken and their slowest parts, in the game's copy of the match and any host's here, since the match began; clear starts again",
+        |world, args, _| match args {
+            [] => Ok(crate::perf::report(world)),
+            ["clear"] => {
+                crate::perf::clear(world);
+                Ok(String::new())
+            }
+            _ => Err(usage("perf")),
+        },
+    )
+    .dev()
+    .in_match(),
+    verb(
         "record",
         "[file]",
         "says how many steps the match has played, how many orders it's carried out and its hash, which copies of a match share while they've played out the same way; given a file, keeps the match so far there as a film, for tgserver to play again",

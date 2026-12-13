@@ -228,6 +228,7 @@ impl World {
             props: Vec::new(),
             clearable: Vec::new(),
             cleared: Vec::new(),
+            timings: Default::default(),
             steps: 0,
             time: 0.0,
             speed: 1.0,
