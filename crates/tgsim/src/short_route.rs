@@ -107,9 +107,7 @@ impl World {
                 unit.speed = 0.0;
                 let next = unit.course.path.last().copied();
                 if next.is_some_and(|p| within(unit.position, p, PASSED_WITHIN)) {
-                    if self.give_up_next(u) {
-                        self.check_point(u);
-                    }
+                    self.give_up_next(u);
                 } else {
                     unit.halt();
                 }

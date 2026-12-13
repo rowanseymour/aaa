@@ -14,10 +14,6 @@ use tgmap::{Domain, Obstacle, Pathing, Tile};
 use crate::geometry::{bounding_radius, distance, dot, normalised};
 use crate::{Target, Unit, World};
 
-/// How many steps towards a waypoint a unit can find its way blocked
-/// before it gives the waypoint up.
-const BUMPS: u8 = 3;
-
 /// How much slower than a unit one going its way ahead of it can be and
 /// still only be waited for.
 const SLOWER_WAITED: f32 = 0.25;
@@ -331,47 +327,72 @@ impl World {
     }
 
     /// Has the unit at `u`, whose step `b` (a building, scenery, a tile or
-    /// a unit standing still) was in the way of, move its next point to a
-    /// spot it can drive to straight, else go round `b`; a point it's been
-    /// blocked short of too often it gives up.
+    /// a unit standing still) was in the way of, go round it, unless it
+    /// would have no room on its next point: then that point is moved to
+    /// the first spot back that has room, or failing that given up
+    /// ([movement#blocked-step], [movement#member-blocked-point]).
+    ///
+    /// [movement#blocked-step]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/movement.toml
+    /// [movement#member-blocked-point]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/movement.toml
     fn bumped(&mut self, around: &Surroundings, u: usize, b: Blocker) {
-        let unit = &mut self.units[u];
-        unit.course.bumps = unit.course.bumps.saturating_add(1);
-        if unit.course.bumps >= BUMPS {
-            // On to the next, which it looks at as it turns to it.
-            if self.give_up_next(u) {
-                self.check_point(u);
-            }
+        let unit = &self.units[u];
+        let Some(&next) = unit.course.path.last() else {
+            return;
+        };
+        let own = unit.course.detours > 0;
+        if matches!(b, Blocker::Unit(_)) || own || self.room_at(around, u, next) {
+            self.go_round(around, u, b);
             return;
         }
-        if !self.pull_back_blocked(around, u) {
-            self.go_round(around, u, b);
+        let at = unit.position;
+        // A member's point goes back towards its leader's a short step at
+        // a time, anything else's towards it a tile at a time.
+        let (towards, step) = match self.pulled_towards(u) {
+            Some(source) => (source, crate::movement::PULL_BACK),
+            None => (at, CELL_SIZE),
+        };
+        let found = crate::movement::pulled_back(next, towards, step)
+            .skip(1)
+            .find(|&p| self.room_at(around, u, p))
+            .filter(|&p| {
+                (p[0] - at[0]).abs() + (p[1] - at[1]).abs() >= crate::movement::SAME_POINT
+            });
+        match found {
+            Some(p) => {
+                let unit = &mut self.units[u];
+                let last = unit.course.path.len() - 1;
+                unit.course.path[last] = p;
+                (unit.from, unit.course.leg) = (at, None);
+            }
+            None => {
+                self.give_up_next(u);
+            }
         }
     }
 
-    /// Has the member at `u`, on a copy of its leader's route, move its
-    /// next point back towards the leader's it was made from, to the first
-    /// spot it can drive to straight. Whether it found one.
-    fn pull_back_blocked(&mut self, around: &Surroundings, u: usize) -> bool {
+    /// Where the member at `u`, keeping its place on a copy of its
+    /// leader's route, pulls a point it has no room on back towards: the
+    /// leader's point it was made from, unless it's a turn-in point of
+    /// its own, beyond the regiment's route. None for any other unit.
+    fn pulled_towards(&self, u: usize) -> Option<[f32; 2]> {
         let unit = &self.units[u];
-        let (Some(&next), Some(&source)) = (unit.course.path.last(), unit.course.sources.last())
-        else {
-            return false;
-        };
-        if unit.course.detours > 0 {
+        let source = *unit.course.sources.last()?;
+        let route = &self.organizations[unit.organization].route;
+        (unit.course.path.len() <= route.len()).then_some(source)
+    }
+
+    /// Whether the unit at `u` would have room to stand at `at`, as a
+    /// destination is made standable: on a tile open to it that nothing
+    /// blocks, its shape there over no tile closed to it and in no
+    /// building or scenery. Units don't count.
+    fn room_at(&self, around: &Surroundings, u: usize, at: [f32; 2]) -> bool {
+        let unit = &self.units[u];
+        if !self.pathing.passable(Tile::at(at), unit.domain) {
             return false;
         }
-        let at = unit.position;
-        let found = crate::movement::pulled_back(next, source)
-            .find(|&p| self.drives_clear(around, u, (at, p), Others::All));
-        let Some(p) = found.filter(|&p| p != next) else {
-            return false;
-        };
-        let unit = &mut self.units[u];
-        let last = unit.course.path.len() - 1;
-        unit.course.path[last] = p;
-        (unit.from, unit.course.leg) = (at, None);
-        true
+        let units = |_: usize| None;
+        let place = (at, unit.facing);
+        (around.blocker(&self.pathing, units, unit, place, None, Others::None)).is_none()
     }
 
     /// The way the unit at `u` measures going round something against:
@@ -616,6 +637,72 @@ mod tests {
 
     fn body_of(w: &World, u: usize) -> Obstacle {
         Obstacle::new(w.units[u].position, w.units[u].facing, BODY)
+    }
+
+    const MAN: Shape = Shape::Circle { radius: 0.5 };
+
+    /// [`world`]'s two soldiers, given bodies, with a house at `house`.
+    fn housed(house: [f32; 2]) -> World {
+        let mut w = world(Pathing::uniform(20, Domain::Land));
+        for unit in &mut w.units {
+            unit.shape = Some(MAN);
+        }
+        let house = building(5, 8, house);
+        w.pathing.block(house.obstacle.as_ref().unwrap());
+        w.add_buildings(&[house]);
+        w
+    }
+
+    #[test]
+    fn a_member_whose_copied_leg_clips_a_building_comes_round_it() {
+        // The right-hand man's line north runs along the house's edge, over
+        // tiles it blocks; the leader's is clear.
+        let mut w = housed([14.0, 20.0]);
+        move_to(&mut w, 7, 0, [9.0, 30.0]);
+        let house = w.buildings[0].obstacle.clone().unwrap();
+        for _ in 0..steps_in(15.0) {
+            w.tick();
+            let unit = &w.units[1];
+            let body = Obstacle::new(unit.position, unit.facing, MAN);
+            assert!(!house.blocks(&body), "into it at {:?}", unit.position);
+        }
+        let at = w.units[1].position;
+        assert!(within(at, [10.0, 30.0], 0.5), "{at:?}");
+    }
+
+    #[test]
+    fn a_member_with_no_room_on_its_point_pulls_it_back_towards_its_leaders() {
+        // Its point, 11,30, is in the house; the leader's, 9,30, isn't.
+        let mut w = housed([13.0, 30.0]);
+        w.organizations[0].travelling = true;
+        let route = vec![[9.0, 50.0], [9.0, 30.0]];
+        w.organizations[0].route = route.clone();
+        w.take_copy(0, 0, 1, &route, ([11.0, 50.0], false), false);
+        w.units[1].position = [11.0, 26.0];
+        assert_eq!(w.units[1].course.path[1], [10.0, 30.0]);
+        let around = Surroundings::new(&w);
+        w.blocked(&around, 1, Blocker::Building(0));
+        let next = w.units[1].course.path[1];
+        assert!(
+            next[0] < 10.0 && next[0] >= 9.0 && next[1] == 30.0,
+            "{next:?}"
+        );
+        assert!(w.room_at(&around, 1, next));
+    }
+
+    #[test]
+    fn a_member_gives_its_point_up_when_its_leaders_has_no_room_either() {
+        let mut w = housed([10.0, 30.0]);
+        w.organizations[0].travelling = true;
+        let route = vec![[9.0, 30.0]];
+        w.organizations[0].route = route.clone();
+        w.take_copy(0, 0, 1, &route, ([11.0, 30.0], false), false);
+        w.units[1].position = [11.0, 20.0];
+        let around = Surroundings::new(&w);
+        w.blocked(&around, 1, Blocker::Building(0));
+        // Its last, out of reach, ends its move where it stands.
+        let unit = &w.units[1];
+        assert!(unit.course.goal.is_none() && !unit.moving());
     }
 
     #[test]
