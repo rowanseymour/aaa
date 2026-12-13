@@ -389,10 +389,17 @@ fn claimed_size(building: &tgsim::Building, footprint: Option<&Footprint>) -> Ve
         .unwrap_or(Vec2::splat(4.0))
 }
 
-/// Draws a health bar below each unit of the selected organizations and the one
-/// under the cursor, and in front of the selected building and the one
-/// under the cursor, whoever's they are: the width a bar has there but
-/// square to the screen and over everything.
+/// How far below its thing's position a bar's middle hangs: the larger
+/// of its look's half-sizes over the ground, as its rings are sized from.
+fn bar_drop(ground_size: Option<&GroundSize>) -> f32 {
+    ground_size.map_or(0.0, |g| g.0.max_element() / 2.0)
+}
+
+/// Draws a health bar for each unit of the selected organizations and the
+/// one under the cursor, and for the selected building and the one under
+/// the cursor, whoever's they are: at the point [`bar_drop`] puts it, the
+/// width a bar has there but square to the screen and over everything.
+/// See [object display](../../../docs/spec/object-display.toml#health-bar-placement).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn show_health(
     mut commands: Commands,
@@ -403,8 +410,8 @@ pub(crate) fn show_health(
     fixed: Res<Time<Fixed>>,
     ui: Res<UiScale>,
     cameras: Query<(&Camera, &Transform), With<RtsCamera>>,
-    units: Query<(&UnitView, Option<&Footprint>)>,
-    buildings: Query<&BuildingView>,
+    units: Query<(&UnitView, Option<&GroundSize>)>,
+    buildings: Query<(&BuildingView, Option<&GroundSize>)>,
     mut bars: Query<(&mut Node, &mut ImageNode, &mut Visibility), With<HealthBar>>,
 ) {
     let mut wanted = Vec::new();
@@ -413,17 +420,16 @@ pub(crate) fn show_health(
     if let Some((camera, transform)) = camera {
         // This frame's camera, which moves after transforms propagate.
         let global = GlobalTransform::from(*transform);
-        let toward = (transform.back().as_vec3() * Vec3::new(1.0, 0.0, 1.0)).normalize_or_zero();
         let ground = &loaded.map.ground;
         let t = fixed.overstep_fraction();
-        // Where on the ground each bar's middle goes, its size there, and
-        // the frame it shows.
+        // Where each bar's middle goes, its size there, the frame it shows
+        // and how many bars it's below that point.
         let mut shown = Vec::new();
         let organization_shown =
             |r: usize| selection.organizations().contains(&r) || *focus == Focus::Organization(r);
         let building_shown =
             |b: usize| selection.building() == Some(b) || *focus == Focus::Building(b);
-        for (view, footprint) in &units {
+        for (view, ground_size) in &units {
             let unit = &sim.0.units[view.unit];
             if !organization_shown(unit.organization) || !unit.alive() {
                 continue;
@@ -432,27 +438,24 @@ pub(crate) fn show_health(
                 continue;
             }
             let [x, y] = unit.drawn_at(t);
-            // At the edge of its footprint nearest the camera, so the bar
-            // clears the model.
-            let reach = footprint.map_or(0.0, |f| f.0.length() / 2.0);
-            let at = world(x, y, ground.stand_at(view.footing, [x, y])) + toward * reach;
+            let stands = ground.stand_at(view.footing, [x, y]);
+            let at = world(x, y, stands - bar_drop(ground_size));
             let image = images.health_bar(unit.health / sim.0.max_health(view.unit));
             shown.push((at, HEALTH_BAR, image, 0.0));
         }
-        for view in &buildings {
+        for (view, ground_size) in &buildings {
             let b = view.building;
             let building = &sim.0.buildings[b];
             // A disabled one shows its empty bar.
             if !building_shown(b) || building.gone() {
                 continue;
             }
-            // On the ground at its middle, which from above reads as in
-            // front of it.
             let [x, y] = building.position;
-            let at = world(x, y, view.placed.y);
+            let at = world(x, y, view.placed.y - bar_drop(ground_size));
             let image = images.building_health_bar(building.health / building.max_health());
             shown.push((at, BUILDING_HEALTH_BAR, image, 0.0));
-            // A relay's supply stockpile, below its health.
+            // A relay's supply stockpile, from the same point but drawn
+            // just under its health.
             if let Some(supply) = sim
                 .0
                 .supply_of(b)
@@ -476,7 +479,7 @@ pub(crate) fn show_health(
             };
             let width = a.distance(b);
             let height = width * size.y / size.x;
-            let centre = (a + b) / 2.0 + Vec2::new(0.0, height * (1.0 + 1.5 * below));
+            let centre = (a + b) / 2.0 + Vec2::new(0.0, height * 1.5 * below);
             let rect = Rect::from_center_size(centre, Vec2::new(width, height));
             if !overlaps_view(camera, rect) {
                 continue;
@@ -527,6 +530,16 @@ mod tests {
             toggle: 0.25,
             toggles: 8,
         })
+    }
+
+    #[test]
+    fn a_bar_hangs_by_the_larger_half_size() {
+        // The USA battleship's marks: 2 × 1.32 across, 2 × 7.79 along.
+        let ship = GroundSize(Vec2::new(2.64, 15.58));
+        assert!((bar_drop(Some(&ship)) - 7.79).abs() < 1e-5);
+        let wide = GroundSize(Vec2::new(6.0, 4.0));
+        assert_eq!(bar_drop(Some(&wide)), 3.0);
+        assert_eq!(bar_drop(None), 0.0);
     }
 
     #[test]
