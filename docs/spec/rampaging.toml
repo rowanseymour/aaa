@@ -1,0 +1,133 @@
+subject = "Rampaging"
+summary = '''How a regiment whose organization sets `rampages = true` wanders on its own when it has nothing else to do: AA's ambient herds and sandstorms. It covers when it rampages, how it picks where to go next, its rests, gathering its strays, and what breaks a rampage off. How its members walk each leg is [movement](movement.toml#herding-formation-routes); what a save holds mid-rampage is [saved state](saved-state.toml#rampage-saved-states).'''
+games = '''traced in AA. Kohan II's organizations carry the same fields.'''
+intro = '''The fields are the `[OrganizationComponent]`'s (`Templates/Components/template_organization.tgi`): `rampages`, `rampage_wait_chance`, `rampage_points_to_try`, `rampage_direction` (two angles, in degrees), `rampage_distance` (two distances, in map units) and `rampage_max_detached_ratio`, `rampage_aggressive`.'''
+
+[[topic]]
+title = "Who rampages"
+
+[[topic.rule]]
+id = "rampage-when-idle"
+tags = ["code"]
+text = '''A regiment with `rampages = true` rampages whenever it has nothing else to do: from its first look in the match (a regiment placed on the map starts resting), and again each time whatever it was doing ends (an order carried out or given up, a fight over) with no order queued behind it. Queued orders come first. Nothing else is asked of it: not its side, nor whether anyone owns it. So a rampage never ends by itself; it goes on until something else takes the regiment over ([rampage-interrupted](#rampage-interrupted)).'''
+
+[[topic.rule]]
+id = "rampage-start-from-rest"
+tags = ["guess"]
+text = '''Starting from rest (at the match start, say), it starts once none of its members is still busy with something of its own; until then it keeps resting, looking again every 2 seconds.'''
+
+[[topic.rule]]
+id = "rampaging-data"
+tags = ["data"]
+text = '''
+In AA's data:
+- The ambient herds rampage: every company in `Units/Ambient` (`herd_camel`, the elephants, mules, sheep, vultures and the rest) takes its `[OrganizationComponent]` from `AAOrganizationComponentAmbient` (`template_organization_aa.tgi`), which sets `rampages = true`, `rampage_wait_chance = 75%`, `rampage_points_to_try = 50`, `rampage_direction = -45,45`, `rampage_distance = .5, 4`, `rampage_max_detached_ratio = 25%`, `rampage_aggressive = false`. No player's regiment uses that block; `rampages` is false by default.
+- `sandstorm_small` and `sandstorm_large` (`Doodads/Desert/desert_sandstorm.tgi`) set their own: `rampage_wait_chance = 15%`, `rampage_points_to_try = 75`, `rampage_direction = -45,45`, `rampage_distance = 15, 4`, `rampage_max_detached_ratio = 25%`, `rampage_aggressive = false`.
+'''
+
+[[topic]]
+title = "Each decision"
+
+[[topic.rule]]
+id = "rampage-looks"
+tags = ["code"]
+text = '''While rampaging, a regiment walking a leg or attacking carries on with it. It decides what to do next as soon as it arrives at the end of a leg, at each look while resting (every 2 seconds), and 1 second after a leg it had to give up ([movement](movement.toml#when-a-move-fails)).'''
+
+[[topic.rule]]
+id = "rampage-decision"
+tags = ["code"]
+text = '''
+Each decision takes the first of these that applies:
+1. Its morale is below its maximum ([morale](morale.toml)): it rests.
+2. Too many of its members are away ([rampage-gathering](#rampage-gathering)): it rests and calls them back.
+3. It's aggressive (`rampage_aggressive = true`) and an enemy is near: it attacks it ([rampage-aggressive](#rampage-aggressive)).
+4. A random roll below `rampage_wait_chance`: it rests.
+5. Otherwise it picks a point ([Where it goes next](#where-it-goes-next)) and walks there.
+'''
+
+[[topic.rule]]
+id = "rampage-rest"
+tags = ["code"]
+text = '''A rest lasts until its next look, 2 seconds on, and the decision is then made afresh, the wait roll included. So the rests between legs come in 2-second steps, as many as the rolls keep falling under `rampage_wait_chance`: a herd (75%) rests three times on average (6 seconds) after each leg, a sandstorm (15%) mostly sets straight off again.'''
+
+[[topic.rule.example]]
+given = { rampage_wait_chance = 0.75 }
+then = { mean_rests_per_leg = 3, mean_rest_seconds = 6 }
+
+[[topic.rule]]
+id = "rampage-gathering"
+tags = ["code"]
+text = '''A rampaging regiment keeps its members together. At a decision, if the share of its members not with it ([movement](movement.toml#with-regiment)) is more than `rampage_max_detached_ratio` (25% in AA's data: in a herd of four, two away; one away is exactly 25%, not more), it rests, sends every member that isn't with it back ([movement](movement.toml#going-back)), and marks itself as gathering. While it's gathering it only rests, looking every 2 seconds, until every member is with it again; at that look the mark clears and the decision carries on from step 3, so it may set off at once. A one-member regiment (`herd_camel`, the sandstorms, every herd on `herd_ambient_single`) never gathers, since its only member is its leader, who always counts as with it.'''
+
+[[topic.rule]]
+id = "rampage-aggressive"
+tags = ["code"]
+text = '''An aggressive rampage attacks the nearest enemy within its `operational_range` of the regiment's position, as an attack order would ([combat](combat.toml#attack-thing)), and decides again when that's done. A non-aggressive one never starts a fight itself; whether it's drawn into one is as for any regiment ([combat](combat.toml)), and AA's herds and sandstorms, whose members are untargetable and invulnerable, never are. Every rampage in AA's data is non-aggressive.'''
+
+[[topic]]
+title = "Where it goes next"
+
+[[topic.rule]]
+id = "rampage-candidates"
+tags = ["code"]
+text = '''
+It makes up to two sets of `rampage_points_to_try` candidate points, the second only if none of the first is kept:
+- around the regiment's position: each in a random direction, at a random distance (evenly spread) between the two numbers of `rampage_distance`;
+- anywhere: each at a random point taken evenly from a box twice the map's width and height centred on the regiment, so most fall off the map.
+A candidate is kept only if it's on the map and there's a spot within 2 of it where the regiment's leader could stand; it's moved to the nearest such spot ([movement](movement.toml#explore-first-destination) uses the same test).
+'''
+
+[[topic.rule]]
+id = "rampage-preferred-heading"
+tags = ["code"]
+text = '''Direction is judged from the regiment's facing, which is along the last leg it walked ([movement](movement.toml#regiment-sets-off)); at the start it's however the regiment was placed. The preferred heading is that facing turned by the middle of `rampage_direction` (0 for AA's −45,45, so straight on).'''
+
+[[topic.rule]]
+id = "rampage-point-score"
+tags = ["code"]
+text = '''
+Every kept candidate is scored and the lowest score wins (the first found, on a tie). The score is the sum of:
+- distance, measured from the regiment's position: 0 at exactly the middle of `rampage_distance`; 1 anywhere else within it (inclusive); outside it, how far outside: below the first number, the first number minus the distance, otherwise the distance minus the second;
+- direction, the angle, to one side or the other, between the preferred heading and the way to the point (with AA's ranges, centred on 0, either side counts the same): 0 at exactly 0; 1 when it lies within `rampage_direction` (inclusive); outside it, (10 × how far outside, in radians)².
+'''
+quirk = '''Inside a range scores 1, so a point just outside it (by less than 1 in distance, or less than about 6 degrees in direction) beats every point inside. The angle tested against the range is measured from the range's middle, which matches the data's description only for a range centred on 0, as AA's are. Evidently a point inside both ranges was meant to be best.'''
+
+[[topic.rule.example]]
+given = { rampage_distance = [0.5, 4.0], rampage_direction_degrees = [-45, 45], distance = 3.0, angle_degrees = 20 }
+then = { score = 2.0 }
+
+[[topic.rule.example]]
+given = { rampage_distance = [0.5, 4.0], rampage_direction_degrees = [-45, 45], distance = 4.5, angle_degrees = 20 }
+then = { score = 1.5 }
+
+[[topic.rule]]
+id = "sandstorm-distance-reversed"
+tags = ["code", "data"]
+text = '''The sandstorms give `rampage_distance = 15, 4`, the larger number first. Their candidates around them then fall between 4 and 15, and every distance counts as outside the range: a distance below 15 scores 15 minus it, so the farthest candidates, near 15, score best (0 only at exactly 9.5).'''
+quirk = '''The data's description asks for the smaller number first; evidently meant as 4 to 15.'''
+
+[[topic.rule]]
+id = "rampage-leg"
+tags = ["code"]
+text = '''It walks to the winning point as a regiment moves to a spot ([movement](movement.toml)), at its full speed, its members as [herding-formation-routes](movement.toml#herding-formation-routes) has it. With no candidate kept at all, it "walks" to where it stands, arrives at once, and decides again.'''
+
+[[topic]]
+title = "Breaking off"
+
+[[topic.rule]]
+id = "rampage-interrupted"
+tags = ["code"]
+text = '''Anything else the regiment takes up (an order, from a trigger say, or a fight it's drawn into) ends the rampage there, the leg it was on included. Once that's over and nothing is queued, it rampages again from a fresh decision ([rampage-when-idle](#rampage-when-idle)). A gathering mark it had ([rampage-gathering](#rampage-gathering)) survives the break.'''
+
+[[topic]]
+title = "Sandstorms"
+
+[[topic.rule]]
+id = "sandstorms-rampage-as-herds"
+tags = ["code", "data"]
+text = '''Sandstorms rampage by exactly the rules above, with their own numbers ([rampaging-data](#rampaging-data), [sandstorm-distance-reversed](#sandstorm-distance-reversed)); nothing in a rampage is particular to them. Each is a one-member regiment, so it never has strays to gather. Its member (`sandstorm_small_single`, `sandstorm_large_single`) carries no weapon, is untargetable and invulnerable, and nothing in a rampage changes its damage or sight; the small one blocks (`blocking = true`), the large one doesn't. Starting to move plays `am_wind_sandstorm` (its `WhenStartMoving` effect).'''
+
+[[open]]
+q = '''Does a regiment with `rampages = true` and a denizen home (Kohan II) rampage, or go home? The data's description says it rampages only with no home; no AA rampager has one.'''
+by = "analysis"
+asked = 2026-12-13

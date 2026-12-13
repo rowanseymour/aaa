@@ -457,6 +457,15 @@ pub struct OrganizationComponent {
     pub morale_breakpoint: Option<f32>,
     /// Seconds it rests or guards before it entrenches.
     pub entrenchment_time: Option<f32>,
+    /// Whether it wanders on its own when it has nothing else to do, and
+    /// how: [`crate::Rampage`].
+    pub rampages: Option<bool>,
+    pub rampage_wait_chance: Option<f32>,
+    pub rampage_points_to_try: Option<u32>,
+    pub rampage_direction: Option<[f32; 2]>,
+    pub rampage_distance: Option<[f32; 2]>,
+    pub rampage_max_detached_ratio: Option<f32>,
+    pub rampage_aggressive: Option<bool>,
 }
 
 /// What a building does for its side.
