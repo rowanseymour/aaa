@@ -11,7 +11,8 @@ usage() {
     echo "  editor      view maps (tgeditor)" >&2
     echo "  --data=dir  path to your legally owned copy of the game" >&2
     echo "              (default: \$K2_INSTALL for k2, else \$AA_INSTALL)" >&2
-    echo "  --tracy     aa or k2 built for the Tracy profiler (v0.15) to record" >&2
+    echo "  --tracy     aa or k2 built for the Tracy profiler to record, the" >&2
+    echo "              version Cargo.lock's tracy-client pairs with" >&2
     exit 2
 }
 
@@ -32,7 +33,9 @@ while (($#)); do
     case $1 in
     --data=*) data=${1#--data=} ;;
     --data) data=$2; shift ;;
-    --tracy) features=(--features tracy) ;;
+    --tracy)
+        [[ $app == aa || $app == k2 ]] || { echo "$0: --tracy is for aa or k2" >&2; exit 2; }
+        features=(--features tracy) ;;
     *) args+=("$1") ;;
     esac
     shift

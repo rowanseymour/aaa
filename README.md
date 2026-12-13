@@ -97,8 +97,8 @@ cargo test
 
 For finding what's slow: the console's `perf` verb says how long frames and the
 sim's ticks take, [`tools/bench.sh`](tools/bench.sh) times the sim through a
-battle, and `./run.sh aa --tracy` runs a build the [Tracy](https://github.com/wolfpld/tracy)
-profiler can record, every system and each part of a tick.
+battle, and `run.sh` can build the games for the [Tracy](https://github.com/wolfpld/tracy)
+profiler to record, every system and each part of a tick.
 
 ## Contributing
 
