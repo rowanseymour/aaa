@@ -252,6 +252,20 @@ pub(crate) fn focus(
                     .is_some_and(|o| o.distance(point) == 0.0)
         })
     };
+    // Nor can it point at a banner: a regiment's centre, where the console
+    // lists it, stands in for one.
+    let unit = unit.or_else(|| {
+        ray.is_none().then(|| {
+            nearest(
+                (0..sim.0.organizations.len())
+                    .filter(|&r| !sim.0.destroyed(r) && fog.shows_organization(&sim.0, r))
+                    .filter(|&r| !scenery.has(&sim.0, r))
+                    .map(|r| (r, sim.0.centre(r))),
+                point,
+                REACH,
+            )
+        })?
+    });
     let found = match unit {
         Some(r) => Focus::Organization(r),
         None => building().map_or(Focus::Nothing, Focus::Building),

@@ -15,7 +15,7 @@ use super::play::{
     advance, air_attack, air_recon, attach, attach_hero, build, building_order, commission, create,
     decide, destroy_selected, detach_hero, disband, escort, heroes, objectives, objects, order,
     outcome, placement_kingdom, player_kingdom, record, repair, research, save, select,
-    settlements, stranded, sun, tell_ability, triggers, unpack, until, use_faction_ability,
+    settlements, stranded, sun, tell_ability, triggers, unpack, use_faction_ability,
 };
 use super::world_war::world_war;
 use super::{Console, MAX_DEPTH, Step};
@@ -528,16 +528,8 @@ pub(crate) const VERBS: &[Verb] = &[
     verb(
         "advance",
         "seconds",
-        "plays that much of the game at once, paused or not",
+        "plays that much of the game at once, paused or not, and says the game time it's reached",
         |world, args, _| advance(world, args),
-    )
-    .dev()
-    .in_match(),
-    verb(
-        "until",
-        "seconds (trigger id | objective name active|completed|failed [kingdom] | objects (kingdom | template) ... | over)",
-        "plays the game on at once, as advance does, until a trigger next runs, an objective stands so for a kingdom (without one, the kingdom played), something objects would list is on the map, or the match is over, and says when; for that many seconds at most",
-        |world, args, _| until(world, args),
     )
     .dev()
     .in_match(),
