@@ -28,7 +28,8 @@
 ## Running
 
 - Run the game with `--headless` when driving it from the console, so it
-  opens no window and plays no sound.
+  opens no window and plays no sound. [docs/driving.md](docs/driving.md)
+  says how to drive a match.
 
 ## Docs
 

@@ -95,6 +95,9 @@ cargo build --release
 cargo test
 ```
 
+Scripts and agents can play a match through the console with no window open: see
+[driving the game](docs/driving.md).
+
 ## Contributing
 
 Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md),
