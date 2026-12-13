@@ -40,6 +40,7 @@ How lines are written, and how scripts and a port feed them in, is in [the conso
 | `guard organization (x y \| other)` | posts an organization, by its id, at x y or beside another organization, by its id, to come back to after every fight | ✓ | ✓ |
 | `explore organization x y` | has an organization, by its id, explore around x y | ✓ | ✓ |
 | `heroes [kingdom]` | lists the heroes a kingdom, by name or id, holds, and what each is doing; without one, the kingdom played |  | ✓ |
+| `objectives [kingdom]` | lists the objectives a kingdom, by name or id, holds, in the order they show, each with where it stands; without one, the kingdom played |  | ✓ |
 | `settlements` | lists the settlements, with each one's side and the id of its centre |  | ✓ |
 | `ability thing ability target` | has a building or unit, by its id, or a lone unit's by its organization's, use an ability of its performer, by its definition's id, once on another thing, by its id, as a map's script can; refused silently where it couldn't fire on it now; only with the game's DevMode setting on, and in a multiplayer match only for a player whose name starts with % |  | ✓ |
 | `select [id ...]` | selects organizations, or one building or flare, of any side by their ids; without any, says what's selected |  | ✓ |
@@ -87,6 +88,7 @@ These run only with --dev, in a match no other machine shares.
 | `stranded` | lists the units standing where they'd have no room if the match were saved and loaded: off the map or on ground they can't cross |  | ✓ |
 | `destroyselected` | destroys the selected organizations | ✓ | ✓ |
 | `advance seconds` | plays that much of the game at once, paused or not |  | ✓ |
+| `until seconds (trigger id \| objective name active\|completed\|failed [kingdom] \| objects (kingdom \| template) ... \| over)` | plays the game on at once, as advance does, until a trigger next runs, an objective stands so for a kingdom (without one, the kingdom played), something objects would list is on the map, or the match is over, and says when; for that many seconds at most |  | ✓ |
 | `perf [clear]` | says how long the match's frames have taken and how many ticks each played, then how long ticks have taken and their slowest parts, in the game's copy of the match and any host's here, since the match began; clear starts again |  | ✓ |
 | `fog` | lifts the fog of war from the screen, or lays it again | ✓ | ✓ |
 | `sun [preset]` | lights the map with a lighting preset's colours at once, by its id, e.g. sun_dusk, as a trigger setting the sun's colours would; without one, lists them |  | ✓ |
