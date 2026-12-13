@@ -14,8 +14,8 @@ use super::parse::commands;
 use super::play::{
     advance, air_attack, air_recon, attach, attach_hero, build, building_order, commission, create,
     decide, destroy_selected, detach_hero, disband, escort, heroes, objectives, objects, order,
-    outcome, placement_kingdom, player_kingdom, record, repair, research, select, settlements,
-    stranded, sun, tell_ability, triggers, unpack, until, use_faction_ability,
+    outcome, placement_kingdom, player_kingdom, record, repair, research, save, select,
+    settlements, stranded, sun, tell_ability, triggers, unpack, until, use_faction_ability,
 };
 use super::world_war::world_war;
 use super::{Console, MAX_DEPTH, Step};
@@ -329,6 +329,13 @@ pub(crate) const VERBS: &[Verb] = &[
         "[kingdom]",
         "lists the heroes a kingdom, by name or id, holds, and what each is doing; without one, the kingdom played",
         |world, args, _| heroes(world, args),
+    )
+    .in_match(),
+    verb(
+        "save",
+        "file",
+        "saves the match as a saved game to the file named, as given, as the game menu's Save would",
+        |world, args, _| save(world, args),
     )
     .in_match(),
     verb(
