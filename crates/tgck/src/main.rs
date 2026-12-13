@@ -16,7 +16,8 @@ usage:
   tgck sections <file>                          list the sections of any TGCK file
   tgck unpack   <file> <out-dir>                write each section, decompressed, as <name>.bin
   tgck map      <map.rmp>...                    summarise maps
-  tgck check    <map.rmp>...                    load maps whole, save them again and compare";
+  tgck check    <map.rmp>...                    load maps whole, save them again and compare
+  tgck triggers <map.rmp>                       print a map's triggers, with their events, conditions and effects";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -38,6 +39,7 @@ fn main() -> ExitCode {
         ["check", maps @ ..] if !maps.is_empty() => {
             each_map(maps, "don't load or round-trip", check)
         }
+        ["triggers", map] => triggers(map),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -334,6 +336,24 @@ fn print_kingdoms<R: Read + Seek>(m: &mut Map<R>) -> Res {
             kingdom.head.id,
             about.join(", ")
         );
+    }
+    Ok(())
+}
+
+fn triggers(path: &str) -> Res {
+    let map = tgck::map::MapFile::open(path)?;
+    for t in &map.triggers.triggers {
+        let mut flags = vec![if t.active { "active" } else { "inactive" }];
+        if t.repeats {
+            flags.push("repeats");
+        }
+        if !t.all_conditions {
+            flags.push("any condition");
+        }
+        outln!("{} {}: {}", t.id, t.name, flags.join(", "));
+        for line in t.lines() {
+            outln!("  {line}");
+        }
     }
     Ok(())
 }

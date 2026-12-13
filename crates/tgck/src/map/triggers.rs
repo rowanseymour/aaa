@@ -2,6 +2,8 @@
 //!
 //! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
 
+use std::fmt;
+
 use crate::{Context, Cursor, Error, Result, Writer};
 
 /// The TRIGGERS section, the `triggers` of `rmp.ksy`.
@@ -305,6 +307,62 @@ impl Parameter {
     }
 }
 
+impl Trigger {
+    /// Its events, conditions and effects, a line each, each led by which
+    /// it is.
+    pub fn lines(&self) -> impl Iterator<Item = String> + '_ {
+        (self.events.iter().map(|e| format!("event {e}")))
+            .chain(self.conditions.iter().map(|e| format!("condition {e}")))
+            .chain(self.effects.iter().map(|e| format!("effect {e}")))
+    }
+}
+
+/// The element's name, then its parameters, e.g.
+/// `play_speech(speech=t2l22_tutor)`.
+impl fmt::Display for Element {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}(", self.name)?;
+        for (i, p) in self.parameters.iter().enumerate() {
+            if i > 0 {
+                f.write_str(", ")?;
+            }
+            write!(f, "{p}")?;
+        }
+        f.write_str(")")
+    }
+}
+
+/// `kind=value`, or for a source that picks its value in play, such as
+/// the event's thing, `kind=<source>`.
+impl fmt::Display for Parameter {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let kind = self.kind.strip_prefix("ma_").unwrap_or(&self.kind);
+        let source = self.source.strip_prefix("mi_").unwrap_or(&self.source);
+        let picked = source.rsplit('_').next().is_some_and(|last| {
+            matches!(
+                last,
+                "any" | "all" | "event" | "condition" | "random" | "map"
+            )
+        });
+        match picked {
+            true => write!(f, "{kind}=<{source}>"),
+            false => write!(f, "{kind}={}", self.value),
+        }
+    }
+}
+
+impl fmt::Display for Value {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Value::None => f.write_str("?"),
+            Value::Int(n) => write!(f, "{n}"),
+            Value::Float(x) => write!(f, "{x}"),
+            Value::Location([x, y, z]) => write!(f, "{x} {y} {z}"),
+            Value::String(s) => f.write_str(s),
+        }
+    }
+}
+
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
@@ -317,6 +375,45 @@ pub(super) mod tests {
             value,
             text: None,
         }
+    }
+
+    #[test]
+    fn a_trigger_prints_a_line_for_each_element() {
+        let named = parameter(
+            "ma_kingdom",
+            "mi_kingdom_named",
+            Value::String("kingdom_0".into()),
+        );
+        let any = parameter("ma_actor", "mi_actor_any", Value::Int(0));
+        let at = parameter(
+            "ma_location",
+            "mi_location",
+            Value::Location([1.5, 2.0, 0.0]),
+        );
+        let element = |name: &str, parameters| Element {
+            version: 1,
+            name: name.into(),
+            id: 0,
+            parameters,
+        };
+        let trigger = Trigger {
+            events: vec![element("actor_enters_area", vec![any])],
+            conditions: Vec::new(),
+            effects: vec![
+                element("unit_create", vec![named, at]),
+                element("map_init", vec![]),
+            ],
+            ..triggers(4).triggers[0].clone()
+        };
+        let lines: Vec<_> = trigger.lines().collect();
+        assert_eq!(
+            lines,
+            [
+                "event actor_enters_area(actor=<actor_any>)",
+                "effect unit_create(kingdom=kingdom_0, location=1.5 2 0)",
+                "effect map_init()",
+            ]
+        );
     }
 
     pub(in crate::map) fn triggers(version: u32) -> Triggers {
