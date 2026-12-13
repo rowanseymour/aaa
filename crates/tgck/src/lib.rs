@@ -11,6 +11,7 @@ use std::ops::RangeInclusive;
 
 pub mod archive;
 pub mod container;
+pub mod diff;
 pub mod map;
 
 pub use archive::{Archive, Entry};
