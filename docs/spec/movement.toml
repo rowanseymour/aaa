@@ -1,5 +1,5 @@
 subject = "Movement"
-summary = '''How a ground unit drives a route once it has one: turning, speed, corners, what it does about a spot it can't turn onto, when it counts as arrived, the Explore order, and how a truck's trailer follows. Where a route's points go isn't covered, only when there's no route to be had ([Moves that can't be made](#moves-that-cant-be-made)). What a mind saves about a move is in [saved state](saved-state.toml).'''
+summary = '''How a ground unit drives a route once it has one: turning, speed, corners, what it does about a spot it can't turn onto, when it counts as arrived, the Explore order, and how a truck's trailer follows. It also covers where a planned route's points go ([Where a route's points go](#where-a-routes-points-go)), and when there's no route to be had ([Moves that can't be made](#moves-that-cant-be-made)). What a mind saves about a move is in [saved state](saved-state.toml).'''
 games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
 
 [[topic]]
@@ -245,7 +245,16 @@ In a formation that is `organized` (every formation a player's regiment can have
 - Each point of the copy is the leader's point moved by the member's place: its place's distance ahead of or behind the leader, and to the leader's left or right, as the regiment faces at set-off, laid out along that point's own heading instead. A place 2 to the leader's left puts every point 2 to the left of the leader's point, square to the leg that ends there; a place 3 behind puts it 3 back along that leg.
 - Every point but the last is then slid along the leg that ends at it to where that leg's line meets the next leg's line, so the member's legs run parallel to the leader's, each at the same offset, and meet in clean corners: a member on the inside of a turn turns before the leader's corner, one on the outside after it. Where two legs run the same way the point stays where it was moved to.
 - The points keep the leader's headings. The last point, the member's destination, is its place at the end of the route as the regiment will face along the last leg.
-- Nothing tests the moved points against the ground when the copy is made. A member finds a point it can't reach as it drives: when, at a look, the way to its next point is blocked, it pulls that point back towards the leader's point it was made from, a short step at a time, until it reaches a spot it can drive to in a straight line, and goes there instead. If none is found short of the leader's point, the point is given up at once and counts as passed; but when that point is its last and it isn't within 0.5 of it, its move fails.
+'''
+
+[[topic.rule]]
+id = "member-blocked-point"
+tags = ["code"]
+text = '''
+Nothing tests the moved points against the ground when the copy is made. A member finds out about a point as it drives, when a building, scenery or closed ground stops it, as any unit does ([blocked-step](#blocked-step)): it looks at the point itself, never at the way to it.
+- A point it would have room on stays, and it goes round. So a member whose copied leg clips a building's corner comes round the corner and drives on for its point, rather than stopping.
+- A point it would have no room on is pulled back towards the leader's point it was made from, not towards the member. Only when the member has more points left than the regiment's route (a turn-in point of its own, [getting-onto-route](#getting-onto-route)) is it pulled back towards the member itself.
+- It's given up only when even that finds no spot: the leader's point has no room either, or the spot found is where the member stands.
 '''
 
 [[topic.rule]]
@@ -596,7 +605,7 @@ A step that fails the test isn't taken: the unit stays where it is that step (ha
 - a thing that has since gone: it carries on;
 - an enemy: as [combat](combat.toml#running-into) has it;
 - another unit: as [unit-in-the-way](#unit-in-the-way) has it;
-- a building, scenery or a tile closed to it: it moves its next route point to a spot it can drive to in a straight line, as [organized-formation-routes](#organized-formation-routes) has it for a member's point, or failing that goes round the obstacle ([going-round](#going-round)). A point it has failed on three times counts as passed, and when that is its last and it isn't within 0.5 of it, its move fails.
+- a building, scenery or a tile closed to it: if it would have room to stand on its next route point (as [destination-made-standable](#destination-made-standable) tests a destination), or that point is one of its own temporary ones (a sidestep's, a short-range route's), it goes round the obstacle ([going-round](#going-round)). Otherwise the point is pulled back towards where the unit stands as a destination is, and the unit heads straight for the spot found; a member keeping its place pulls it towards its leader's point instead ([member-blocked-point](#member-blocked-point)). If no spot is found, the point counts as passed, and when that is its last and it isn't within 0.5 of it, its move fails. Nothing in this tests the way to the point.
 
 It never slides along the obstacle within the step, and never pushes through.
 '''
@@ -814,6 +823,30 @@ A leader 0.1 to 0.5 from the spot drives the leg first, and the regiment looks e
 '''
 
 [[topic]]
+title = "Where a route's points go"
+intro = '''How a planned route is laid out: a regiment's, which its leader drives, and a unit's planning its own way. Routes worked out round something close by are under [short-range-route](#short-range-route).'''
+
+[[topic.rule]]
+id = "route-over-tiles"
+tags = ["code"]
+text = '''A route is found over whole tiles, from the tile the unit stands on to the destination's (made standable first, [destination-made-standable](#destination-made-standable)): a shortest way stepping from tile to any of its 8 neighbours. A tile closed to the unit, or one a thing blocks ([objects](objects.toml#blocked-tiles)), is never stepped on, and a diagonal step is taken only when both tiles beside it, between the two, are open as well. Only tiles count: the real shapes of buildings and scenery, and the unit's own size, play no part.'''
+
+[[topic.rule]]
+id = "route-point-placement"
+tags = ["code"]
+text = '''
+The route's last point is the destination itself, or for a route cut short ([tile-route-limit](#tile-route-limit), [blocked-tiles-not-areas](#blocked-tiles-not-areas)) the centre of the tile it reached; a stage of a chain of areas ends at the stage's spot ([area-stages](#area-stages)). The rest are tile centres, put only where the route has to bend:
+- Working back from the destination along the tiles found, the route runs straight from the point last put down for as long as the straight line from it to the next tile's centre crosses only open tiles (every tile it passes over at all, as above). At the first tile where it wouldn't, a point is put at the centre of the tile before it, and the same goes on from there.
+- Back at the unit's own tile, the line is tested from that tile's centre; the first leg then runs from where the unit stands to the first point.
+- Each point's heading is along the leg that ends at it ([route-points](#route-points)), and the unit drives the legs straight, cutting each corner only by its lead ([Corners](#corners)).
+'''
+
+[[topic.rule]]
+id = "no-route-clearance"
+tags = ["code"]
+text = '''So a route keeps no clearance. A leg runs as close past a building as the open tiles let it, its line grazing the edge or corner of a blocked tile without crossing into it, with nothing allowed for the unit's size or the regiment's width. A tile is blocked only when a building's shape comes within a quarter of a tile of its centre ([objects](objects.toml#blocked-tiles)), so a leg can cross the edge of a building's real shape. A leader driving it is then stopped there and goes round ([blocked-step](#blocked-step)); a member's copy, set out to the side ([organized-formation-routes](#organized-formation-routes)), can run into the building where the leader's own leg doesn't.'''
+
+[[topic]]
 title = "Moves that can't be made"
 intro = '''What happens when a route is planned to somewhere the unit can't get to.'''
 
@@ -829,7 +862,7 @@ under = "Moves that can't be made"
 [[topic.rule]]
 id = "destination-made-standable"
 tags = ["code"]
-text = '''Before planning, the destination is made a spot the unit could stand on: on the map, on a tile open to it (for a land unit, not water and not ground closed to everything), and not on a tile a thing blocks ([objects](objects.toml#blocked-tiles)). A destination that isn't one is pulled back along the straight line towards the unit, a tile (2) at a time, until it is. At each spot on the way that falls on a thing, the spot one tile out from that thing along its facing axis, on the unit's side, is tried as well. On a move to a thing, that thing is left out, here and in planning the route: the tiles it blocks count as open unless something else blocks them too, and the route may run over its shape. Driving still keeps out of it ([driving-keeps-clear](#driving-keeps-clear)).'''
+text = '''Before planning, the destination is made a spot the unit could stand on: on the map, on a tile open to it (for a land unit, not water and not ground closed to everything), not on a tile a thing blocks ([objects](objects.toml#blocked-tiles)), with the unit's blocking shape there overlapping no tile closed to it and no building or scenery by its real shape (units don't count), and on the same stretch of land as the unit (for a ship, of water), joined to where it stands without crossing ground of another kind. A destination that isn't one is pulled back along the straight line towards the unit, a tile (2) at a time, until it is. At each spot on the way that falls on a thing, the spot one tile out from that thing along its facing axis, on the unit's side, is tried as well. On a move to a thing, that thing is left out, here and in planning the route: the tiles it blocks count as open unless something else blocks them too, and the route may run over its shape. Driving still keeps out of it ([driving-keeps-clear](#driving-keeps-clear)).'''
 
 [[topic.rule]]
 id = "destination-pulled-back"
@@ -1207,11 +1240,6 @@ text = '''When the truck faces a new way at once (a snap, above), its hitch poin
 
 [[open]]
 q = '''Does `IN_PLACE` differ from `WHILE_MOVING` in anything shown (animation, tracks)? In movement they're the same.'''
-by = "analysis"
-asked = 2026-11-09
-
-[[open]]
-q = '''Where does the route planner put its points, and are a leader's legs always straight from point to point?'''
 by = "analysis"
 asked = 2026-11-09
 

@@ -94,8 +94,13 @@ title = "Going to the site"
 
 [[topic.rule]]
 id = "walk-to-site"
+tags = ["code", "data"]
+text = '''The regiment walks to the place as on a move to that spot (there's no thing there yet to move to). At each of its looks at the order it checks the place's tile, and it starts building ([arrival-checks](#arrival-checks)) as soon as that tile lies inside its control zone ([objects](objects.toml#zones)), wherever it is on its route. It never has to reach the place: with the stock `control_range` of 18 every AA regiment has (modifiers can change it), it starts once the place is within about 18 of the regiment's own position, which trails its leader, by the zone's walk over tiles, which buildings don't block. So builders sent past buildings start as soon as they're near enough, whichever side they come from, and close in from there as the work has it ([closing-in](#closing-in)).'''
+
+[[topic.rule]]
+id = "walk-given-up"
 tags = ["code"]
-text = '''The regiment walks to the place as on a move. It starts building as soon as the site's tile lies inside its control zone ([objects](objects.toml#zones)), not when it stands on it.'''
+text = '''If the walk fails before the place comes inside the control zone (no route to be had, or the move given up after its tries, as any regiment's move is: [movement](movement.toml#regiment-move-failure), [regiment-arrival](movement.toml#regiment-arrival)), the build order ends there. No site is made, nothing is paid and no message is posted. The regiment rests where it stopped, its members going to their places round it, and its next queued order, if any, starts.'''
 
 [[topic.rule]]
 id = "engagement-on-way"
@@ -229,10 +234,15 @@ id = "closing-in"
 tags = ["code", "game", "data"]
 text = '''
 When a regiment works on a building:
-- it closes in as on an attack order, until its centre is within `CAITargetInRangeZOCMultiplier` (0.6) times its control range of the building ([combat](combat.toml#attack-orders));
+- it closes in as on an attack order, until it's within reach of the building ([closing-in-reach](#closing-in-reach));
 - then every member with the regiment ([supply](supply.toml#member-with-regiment)) that can work on it does, each moving until it's within its ability's range ([movement](movement.toml#stopping-in-range)) and using it again as each use ends; members that can't (an engineer regiment's captain) move up to the building and stop against it, never on it ([movement](movement.toml#driving-keeps-clear)). The members are given their work afresh each time the regiment looks at the building, so an engineer that joins while it builds, or comes back from straying, walks to the building and joins in once it's with the regiment; one still away from it doesn't help;
 - stacking is plain addition: every member of every regiment on the building heals it; the captain doesn't. An engineer regiment has six engineers (its layout's first slot, `front`, holds 3, then three more single slots) and its captain, so it adds 30 health a second, 48 with Construction Battalions: a bunker takes about 42 seconds from 1 health, or 26.
 '''
+
+[[topic.rule]]
+id = "closing-in-reach"
+tags = ["code", "data"]
+text = '''A regiment is within reach of a building it works on when its position (its own, which trails its leader, [movement](movement.toml#regiment-position), not its members' average) is within `CAITargetInRangeZOCMultiplier` (0.6) times its control range of the building's centre (10.8 at AA's stock range of 18), and the building is inside its control zone, as for an attack ([combat](combat.toml#attack-thing)). It's tested at each of the regiment's looks before it moves, so a regiment already that near starts work at once, wherever its members stand. Further off, it moves towards the building's centre (the building is no obstacle to its planning, [movement](movement.toml#destination-made-standable)) and starts as soon as it's within reach on the way; it never starts work out of reach. If that move is given up first, as any regiment's move to a thing can be ([movement](movement.toml#regiment-arrival)), the work ends with it and the regiment rests where it stopped.'''
 
 [[topic.rule]]
 id = "building-ends"

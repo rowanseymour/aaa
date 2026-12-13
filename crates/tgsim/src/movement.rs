@@ -41,7 +41,7 @@ const AT_AIM: f32 = 0.01;
 
 /// How near two points have to be to be taken as the same one: a route's
 /// corners, or a spot and where a unit stands.
-const SAME_POINT: f32 = 0.0002;
+pub(crate) const SAME_POINT: f32 = 0.0002;
 
 /// The least speed a regiment hands its members that has them move.
 const REGIMENT_SPEED_MIN: f32 = 0.1;
@@ -69,9 +69,9 @@ const CORNER_REACH: f32 = 6.0;
 /// go flat out.
 const DETOUR_CATCHING_UP: f32 = 4.0;
 
-/// How far at a time a member pulls a point of its route it can't stand
+/// How far at a time a member pulls a point of its route it has no room
 /// on back towards its leader's.
-const PULL_BACK: f32 = 0.5;
+pub(crate) const PULL_BACK: f32 = 0.5;
 
 /// Something a tick moves, drawn between where it was and where it is.
 pub trait Moved {
@@ -344,11 +344,7 @@ impl Unit {
             self.from = next;
         }
         self.course.sources.truncate(self.course.path.len());
-        // Bumps count against the route's own point, however it goes round.
-        match self.course.detours {
-            0 => self.course.bumps = 0,
-            n => self.course.detours = n - 1,
-        }
+        self.course.detours = self.course.detours.saturating_sub(1);
     }
 
     /// Drops the use it has under way: a shot not yet gone off never
@@ -558,29 +554,19 @@ impl Unit {
     }
 }
 
-/// `point`, then spots back towards `towards` a step at a time, ending
-/// at `towards`: where a point a unit can't drive to straight is pulled
-/// back to.
-pub(crate) fn pulled_back(point: [f32; 2], towards: [f32; 2]) -> impl Iterator<Item = [f32; 2]> {
-    let apart = crate::distance(point, towards);
-    let steps = (apart / PULL_BACK).ceil() as u32;
-    (0..=steps).map(move |s| match s < steps {
-        true => crate::lerp(point, towards, s as f32 * PULL_BACK / apart),
-        false => towards,
-    })
-}
-
-/// `point`, or failing that the first spot back towards `towards` that
-/// a unit on `domain` can drive to straight from `from` over `pathing`;
-/// `None` if not even `towards` is.
-fn reachable(
-    pathing: &Pathing,
-    domain: tgmap::Domain,
-    from: [f32; 2],
+/// `point`, then spots back towards `towards` `step` at a time, ending
+/// at `towards`: where a point a unit has no room on is pulled back to.
+pub(crate) fn pulled_back(
     point: [f32; 2],
     towards: [f32; 2],
-) -> Option<[f32; 2]> {
-    pulled_back(point, towards).find(|&p| path::clear(pathing, domain, from, p))
+    step: f32,
+) -> impl Iterator<Item = [f32; 2]> {
+    let apart = crate::distance(point, towards);
+    let steps = (apart / step).ceil() as u32;
+    (0..=steps).map(move |s| match s < steps {
+        true => crate::lerp(point, towards, s as f32 * step / apart),
+        false => towards,
+    })
 }
 
 impl Moved for Unit {
@@ -1350,10 +1336,12 @@ impl World {
     /// moved bodily by where the member stands from the leader, or, for
     /// one `joining` on the way, by where it last stood from the leader,
     /// and one away from the regiment is sent on its own to the route's
-    /// first point, moved by where it last stood from the leader. A point
-    /// it can't drive to straight it pulls back towards the leader's at
-    /// its looks.
-    fn take_copy(
+    /// first point, moved by where it last stood from the leader. Nothing
+    /// tests the points until a step is blocked
+    /// ([movement#member-blocked-point]).
+    ///
+    /// [movement#member-blocked-point]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/movement.toml
+    pub(crate) fn take_copy(
         &mut self,
         r: usize,
         l: usize,
@@ -1532,53 +1520,6 @@ impl World {
                 }
                 None => self.take_copy(r, l, u, &route.points, (place, exact), false),
             }
-        }
-    }
-
-    /// Has the member at `u`, on a copy of its leader's route, look at the
-    /// way to its next point: one it can't drive to straight it pulls
-    /// back towards the leader's point it was made from, and goes to the
-    /// first spot back that it can. With none, the point counts as passed
-    /// at once, or for its last, unless it's there, its move fails.
-    pub(crate) fn check_point(&mut self, u: usize) {
-        let unit = &self.units[u];
-        let (Some(&next), Some(&source)) = (unit.course.path.last(), unit.course.sources.last())
-        else {
-            return;
-        };
-        // A point of its own on its way round something isn't the
-        // leader's.
-        if unit.course.detours > 0 {
-            return;
-        }
-        let at = unit.position;
-        // What it stands in is no obstacle to it.
-        let pathing = self.pathing_for(u);
-        if path::clear(&pathing, unit.domain, at, next) {
-            // Held to a heading alongside its line, it makes for the
-            // point itself where that heading runs into something.
-            if let Some(leg) = unit.course.leg {
-                let left = left_to(at, leg.aim, leg.heading).max(0.0);
-                let end = ahead(at, leg.heading, left);
-                if !path::clear(&pathing, unit.domain, at, end) {
-                    let unit = &mut self.units[u];
-                    (unit.from, unit.course.leg) = (at, None);
-                }
-            }
-            return;
-        }
-        let reached = reachable(&pathing, unit.domain, at, next, source);
-        drop(pathing);
-        let unit = &mut self.units[u];
-        if let Some(p) = reached {
-            let last = unit.course.path.len() - 1;
-            unit.course.path[last] = p;
-            (unit.from, unit.course.leg) = (at, None);
-            return;
-        }
-        // On to the next, which it looks at as it turns to it.
-        if self.give_up_next(u) {
-            self.check_point(u);
         }
     }
 
@@ -2107,9 +2048,6 @@ impl World {
                     continue;
                 }
             }
-            if beat {
-                self.check_point(u);
-            }
         }
     }
 
@@ -2491,8 +2429,7 @@ mod tests {
     use tgmap::{Domain, Obstacle, Pathing, Tile};
 
     use crate::{
-        ARRIVAL_REACH, Command, EXACT_REACH, Sides, TICK, Unit, World, distance, heading, path,
-        within,
+        ARRIVAL_REACH, Command, EXACT_REACH, Sides, TICK, Unit, World, distance, heading, within,
     };
 
     #[test]
@@ -3003,60 +2940,25 @@ mod tests {
     }
 
     #[test]
-    fn a_member_pulls_back_a_point_it_cant_reach_towards_its_leaders() {
-        let mut pathing = Pathing::uniform(20, Domain::Land);
-        // A wall across the member's line north, but not the leader's.
-        for x in 5..8 {
-            pathing.set_blocked(Tile::new(x, 12));
-        }
-        let mut w = world(pathing);
-        w.organizations[0].travelling = true;
-        let route = vec![[9.0, 50.0], [9.0, 30.0]];
-        w.take_copy(0, 0, 1, &route, ([11.0, 50.0], false), false);
-        // Nothing tests its points as the copy is made.
-        assert_eq!(w.units[1].course.path[1], [10.0, 30.0]);
-        // Its first point, 1 right of the leader's at 9,30, is behind the
-        // wall: at its look it goes for the first spot back that it can
-        // reach.
-        w.check_point(1);
-        let unit = &w.units[1];
-        let next = unit.course.path[1];
-        assert!(
-            next[0] < 10.0 && next[0] >= 9.0 && next[1] == 30.0,
-            "{next:?}"
-        );
-        assert!(path::clear(&w.pathing, Domain::Land, unit.position, next));
-    }
-
-    #[test]
-    fn a_member_standing_in_a_building_keeps_the_points_beyond_it() {
-        let mut w = world(Pathing::uniform(20, Domain::Land));
-        // A building over the member, made inside it as a replacement is.
-        let at = w.units[1].position;
-        let house = building(5, 7, at);
-        w.pathing.block(house.obstacle.as_ref().unwrap());
-        w.add_buildings(&[house]);
-        w.organizations[0].travelling = true;
-        let route = vec![[9.0, 50.0], [9.0, 30.0]];
-        w.take_copy(0, 0, 1, &route, ([11.0, 50.0], false), false);
-        let next = w.units[1].course.path[1];
-        // What it stands in is no obstacle to its way out.
-        w.check_point(1);
-        assert_eq!(w.units[1].course.path.len(), 2);
-        assert_eq!(w.units[1].course.path[1], next);
-    }
-
-    #[test]
-    fn a_member_walled_off_from_its_place_gets_there_once_its_regiment_has() {
-        let mut pathing = Pathing::uniform(20, Domain::Land);
+    fn a_member_walled_off_from_its_place_goes_round_to_it() {
         // A wall right across the member's line north, but not the leader's.
-        for x in 5..8 {
-            pathing.set_blocked(Tile::new(x, 10));
-        }
+        let wall = Obstacle::new(
+            [13.0, 21.0],
+            [0.0, 1.0],
+            Shape::Rect {
+                width: 6.0,
+                height: 2.0,
+            },
+        );
+        let mut pathing = Pathing::uniform(20, Domain::Land);
+        pathing.block(&wall);
         let mut w = world(pathing.clone());
+        w.scenery.push(wall);
+        for unit in &mut w.units {
+            unit.shape = Some(Shape::Circle { radius: 0.5 });
+        }
         move_to(&mut w, 7, 0, [9.0, 30.0]);
-        // It stands, trying, then gives its place up while the leader goes
-        // on; once the leader's there it's sent round on its own.
+        // Its place has room, so it goes round the wall to it.
         for _ in 0..(20.0 / crate::TICK) as usize {
             w.tick();
             let tile = Tile::at(w.units[1].position);
@@ -3168,6 +3070,7 @@ mod tests {
         let mut w = world(pathing);
         w.scenery.push(wall);
         w.units[0].shape = Some(Shape::Circle { radius: 2.5 });
+        w.units[1].shape = Some(Shape::Circle { radius: 0.5 });
         move_to(&mut w, 7, 0, [10.0, 30.0]);
         w.plan_pending();
         run(&mut w, 10.0);
@@ -3744,29 +3647,6 @@ mod tests {
             .engaged
             .push(crate::Piece::Organization(0));
         assert!(!w.unorganized(0));
-    }
-
-    #[test]
-    fn a_member_finding_no_way_to_its_points_gives_them_up_at_once() {
-        let mut pathing = Pathing::uniform(20, Domain::Land);
-        // A wall right across the member's line, reaching to the leader's.
-        for x in 4..6 {
-            pathing.set_blocked(Tile::new(x, 10));
-        }
-        let mut w = world(pathing);
-        w.organizations[0].travelling = true;
-        w.units[0].position = [9.0, 25.0];
-        let route = vec![[9.0, 30.0], [9.0, 24.0]];
-        w.units[1].position = [11.0, 16.0];
-        w.take_copy(0, 0, 1, &route, ([11.0, 30.0], false), false);
-        assert!(w.units[1].course.goal.is_some());
-        // At its look, nothing back towards the leader's point is clear,
-        // so it's passed at once, and its last, out of reach too, ends its
-        // move where it stands, as it faces.
-        w.check_point(1);
-        let unit = &w.units[1];
-        assert!(unit.course.goal.is_none() && !unit.moving());
-        assert_eq!(unit.facing, [0.0, 1.0]);
     }
 
     #[test]

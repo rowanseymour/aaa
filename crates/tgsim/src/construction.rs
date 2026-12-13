@@ -265,32 +265,60 @@ impl World {
         }
     }
 
-    /// Moves the organization at `r` in on `piece`, which it's mending;
-    /// whether it still is.
+    /// Moves the organization at `r` in on `piece`, which it's mending,
+    /// until it's [within reach](Self::within_work_reach) and in its
+    /// control zone, stopping there; whether it still is
+    /// ([construction#closing-in-reach]).
+    ///
+    /// [construction#closing-in-reach]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/construction.toml
     fn closes_on_mend(&mut self, r: usize, piece: Piece) -> bool {
         if !self.still_mending(r, piece) {
             return false;
         }
-        let (here, there) = (self.centre(r), self.middle(piece));
-        if within(here, there, self.reach_of(r)) || !self.on_beat(r) {
+        !self.on_beat(r) || self.close_on_work(r, piece)
+    }
+
+    /// Has the organization at `r` look at how near it is to `piece`,
+    /// stopping once it's in reach or moving in on it; whether it's still
+    /// mending it.
+    fn close_on_work(&mut self, r: usize, piece: Piece) -> bool {
+        let zone = self.control_zone(r);
+        let in_zone = self.targets_of(piece).any(|t| self.in_zone(&zone, t));
+        if self.within_work_reach(r, piece) && in_zone {
+            // It stops as soon as it's in reach, short of where it was
+            // headed.
+            if self.underway(r) {
+                let (here, facing) = (self.standing_point(r), self.organizations[r].facing);
+                self.send(r, here, facing);
+            }
             return true;
         }
         // What's still flying in goes where its delivery takes it.
         if self.flown(r) {
             return true;
         }
-        let (to, facing) = self.near(r, piece);
-        if self.underway(r) && !drifted(self.organizations[r].position, to, here) {
+        let (here, there) = (self.organizations[r].banner.at, self.middle(piece));
+        // Where it's headed is pulled back off a building's ground, so only
+        // a regiment it's mending, which moves, is followed afresh.
+        let building = matches!(piece, Piece::Building(_));
+        if self.underway(r) && (building || !drifted(self.sent_to(r), there, here)) {
             return true;
         }
         // With no way there, or sent off and going nowhere, it can't get
         // any nearer.
         let leader = self.pacer_unit(r);
-        if leader.is_some_and(|l| self.no_route(l, to)) {
+        if leader.is_some_and(|l| self.no_route(l, there)) {
             return false;
         }
-        self.send(r, to, facing);
+        self.send_along(r, there);
         self.underway(r)
+    }
+
+    /// Whether the organization at `r`'s own position, trailing its
+    /// leader, not its members' average, is within its reach of `piece`.
+    fn within_work_reach(&self, r: usize, piece: Piece) -> bool {
+        let here = self.organizations[r].banner.at;
+        within(here, self.middle(piece), self.reach_of(r))
     }
 
     /// Whether the organization at `r` still has work on `piece`: it's
@@ -365,9 +393,10 @@ impl World {
         );
         let site = Piece::Building(b);
         self.organizations[r].task.mending = Some(site);
-        // It was headed for where the site now stands.
-        let (to, facing) = self.near(r, site);
-        self.send(r, to, facing);
+        // It looks at once at how near it stands.
+        if !self.close_on_work(r, site) {
+            self.organizations[r].task.mending = None;
+        }
     }
 
     /// Has the unit at `u`, with no enemy to take on, work on what its
@@ -385,9 +414,7 @@ impl World {
         else {
             return false;
         };
-        if !within(self.centre(r), self.middle(piece), self.reach_of(r))
-            || !self.with_organization(u)
-        {
+        if !self.within_work_reach(r, piece) || !self.with_organization(u) {
             return false;
         }
         let Some(t) = self.mend_target(r, piece) else {
@@ -710,6 +737,20 @@ pub(crate) mod tests {
         w.apply(1, build([10.0, 20.0])).unwrap();
         run_until(&mut w, 20.0, |w| !w.buildings.is_empty());
         run_until(&mut w, 30.0, |w| w.units[0].mended.is_some());
+    }
+
+    #[test]
+    fn reach_for_work_is_from_the_regiments_own_position_not_its_members() {
+        let mut w = engineers();
+        let reach = w.reach_of(0);
+        // The regiment's own position is just in reach of the site, about
+        // where it would close in to; its engineer, and so its members'
+        // average, stands beyond it, still inside its control zone.
+        w.units[0].position = [10.0, 20.0 + reach + 2.0];
+        put_organization(&mut w, 0, [10.0, 20.0 + reach - 0.05]);
+        w.apply(1, build([10.0, 20.0])).unwrap();
+        run_until(&mut w, 5.0, |w| !w.buildings.is_empty());
+        run_until(&mut w, 20.0, |w| w.units[0].mended.is_some());
     }
 
     #[test]
