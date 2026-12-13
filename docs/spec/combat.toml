@@ -1354,7 +1354,7 @@ title = "Attack orders"
 [[topic.rule]]
 id = "attack-thing"
 tags = ["code"]
-text = '''Attacking a unit or building: the regiment moves toward the target (in the formation its order gives it, [above](#formation-aggressiveness)), re-pathing whenever the target has drifted more than about 38% (sin 22.5°) of the remaining distance. Once its centre is within `CAITargetInRangeZOCMultiplier` (0.6) times `control_range` of the target's centre (10.8 for ground regiments; the boundary counts) and the target is inside the regiment's control zone ([objects](objects.toml), Zones), it engages that target. Buildings are measured the same way, to their centre. Mostly the target has been engaged before that, as it came into the control zone ([engagement-triggers](#engagement-triggers)).'''
+text = '''Attacking a unit or building: the regiment moves toward the target (in the formation its order gives it, [above](#formation-aggressiveness)), re-pathing whenever the target has drifted more than about 38% (sin 22.5°) of the remaining distance. Once its position (the regiment's own, which trails its leader, [movement](movement.toml#regiment-position); not the average of its members') is within `CAITargetInRangeZOCMultiplier` (0.6) times `control_range` of the target's centre (10.8 for ground regiments; the boundary counts) and the target is inside the regiment's control zone ([objects](objects.toml), Zones), it engages that target. Buildings are measured the same way, to their centre. Mostly the target has been engaged before that, as it came into the control zone ([engagement-triggers](#engagement-triggers)).'''
 
 [[topic.rule]]
 id = "move-onto-enemy"
