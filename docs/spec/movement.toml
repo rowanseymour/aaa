@@ -265,7 +265,12 @@ text = '''A member that joins the regiment, or comes back to it (back inside its
 [[topic.rule]]
 id = "unorganized-regiment-routes"
 tags = ["code"]
-text = '''A regiment with no `organized` formation (one routing or exhausted has no formation at all) doesn't keep place. Each member with the regiment is handed the route moved bodily by where the member stands from the leader, unturned and with no corner fitting, and drives it at the regiment's speed like the leader. A member away from the regiment is sent on a move of its own to the route's first point, shifted by where it last stood from the leader while it was with the regiment; only for a route of one point is that the move's destination. `herding` formations (AA's ambient herds, and Kohan II's) aren't covered.'''
+text = '''A regiment with no `organized` formation (one routing or exhausted has no formation at all) doesn't keep place. Each member with the regiment is handed the route moved bodily by where the member stands from the leader, unturned and with no corner fitting, and drives it at the regiment's speed like the leader. A member away from the regiment is sent on a move of its own to the route's first point, shifted by where it last stood from the leader while it was with the regiment; only for a route of one point is that the move's destination.'''
+
+[[topic.rule]]
+id = "herding-formation-routes"
+tags = ["code", "data"]
+text = '''A `herding` formation (one that isn't `organized`; AA's `regiment_herding`, which every `herd_ambient` layout uses) is handed out as for no `organized` formation ([unorganized-regiment-routes](#unorganized-regiment-routes)), with one difference: each member with the regiment, other than the leader, first walks to a random spot of its own within 5 of where it stands (a random direction, a distance from 0 to 5), moved to the nearest spot it can stand on, and from there takes up the route moved bodily by where it stood from the leader. So a herd keeps its spread but mills about at each set-off. A one-member herd (`herd_ambient_single`, which `herd_camel` uses) is its leader alone, so for it this is just the leader's route. Nobody keeps place: every member drives at the regiment's speed, and the leader is chosen as for any layout with no `PrimarySlot` ([regiment-leader](#regiment-leader)).'''
 
 [[topic.rule]]
 id = "getting-onto-route"

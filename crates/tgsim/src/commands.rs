@@ -778,7 +778,7 @@ impl World {
 
     /// Sends an organization after `enemy`, or its `unit`, approached as a
     /// plain move where it's `onto_enemy`.
-    fn begin_pursuit(
+    pub(crate) fn begin_pursuit(
         &mut self,
         organization: usize,
         enemy: Piece,

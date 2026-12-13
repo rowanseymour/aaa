@@ -42,6 +42,12 @@ impl World {
             let given =
                 (o.current.iter().map(|c| (c, false))).chain(o.queued.iter().map(|c| (c, true)));
             for (carried, queued) in given {
+                // A rampage is no order: it goes on where it was, its leg's
+                // route given back with the rest of what it was doing.
+                if let Carried::Rampage { leg, gathering, .. } = *carried {
+                    self.resume_rampage(r, leg, gathering);
+                    continue;
+                }
                 let Some(commands) = self.commands_for(&named, r, carried) else {
                     log::debug!("organization {id} can't carry on {carried:?}");
                     continue;
@@ -322,6 +328,7 @@ impl World {
                 at,
                 facing,
             }],
+            Carried::Rampage { .. } => Vec::new(),
         })
     }
 
@@ -502,6 +509,13 @@ impl World {
     fn current_order(&self, r: usize) -> Option<Carried> {
         let o = &self.organizations[r];
         let t = &o.task;
+        if let Some((leg, gathering)) = self.rampaging(r) {
+            return Some(Carried::Rampage {
+                leg,
+                speed: o.speed,
+                gathering,
+            });
+        }
         if let Some((at, facing)) = t.unpack_at {
             return Some(Carried::Unpack { at, facing });
         }

@@ -585,12 +585,23 @@ text = '''`sleep_unknown3` (version 12 on): when set, the group first moves itse
 [[topic.rule]]
 id = "rampage-gathering"
 tags = ["code"]
-text = '''`rampage_unknown`: set while a rampaging group is gathering in its strays. Once more than `rampage_max_detached_ratio` of its members are off on their own, it rests and calls them back, and goes on rampaging when all are back.'''
+text = '''`rampage_unknown`: 1 while a rampaging group is gathering in its strays ([rampaging](rampaging.toml#rampage-gathering)), otherwise 0.'''
+
+[[topic.rule]]
+id = "rampage-saved-states"
+tags = ["code"]
+text = '''
+A rampaging group's list of states is `cai_rampage` alone, whatever it's doing at the moment; what it's doing shows in the blocks' activities instead (the `rampage` block's is 2 throughout):
+- walking a leg: `move` 2, `sleep` and `kill` 0;
+- resting (gathering included): `sleep` 2, `move` and `kill` 0;
+- attacking (an aggressive rampage only): `kill` 2 and `move` 2, `sleep` 0.
+A block left behind is cleared to 0 when the group moves on to the next activity. The state it shows ([triggers](triggers.toml#actor-has-state)) is `mind_resting` while resting, otherwise `mind_rampaging`. While walking, `move_unknown1` holds the group's full speed, and each member's own move holds that speed too ([group-move-speed](#group-move-speed)).
+'''
 
 [[topic.rule]]
 id = "group-move-speed"
 tags = ["code"]
-text = '''`move_unknown1` (an f4): the speed the group moves at, at most its full speed; 0 means full speed. It comes from a move order's speed (below); moves the group makes for itself use full speed.'''
+text = '''`move_unknown1` (an f4): the speed the group moves at, at most its full speed; 0 in an order means full speed, and that's what the block then holds. It comes from a move order's speed (below); moves the group makes for itself, a rampage's legs among them, hold its full speed.'''
 
 [[topic.rule]]
 id = "group-path-plans"

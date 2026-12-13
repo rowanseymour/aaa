@@ -310,7 +310,7 @@ impl World {
             .all(|t| self.seen_with(&[owner], t.centre()) != Seen::Unexplored)
     }
 
-    fn on_the_map(&self, at: [f32; 2]) -> bool {
+    pub(crate) fn on_the_map(&self, at: [f32; 2]) -> bool {
         let size = self.pathing.size();
         at.iter().all(|c| (0.0..size).contains(c))
     }
@@ -318,7 +318,7 @@ impl World {
     /// The nearest spot to `at`, within `reach` of it, where some member
     /// of the organization at `r` could stand: on a tile its kind of
     /// ground and clear.
-    fn standing_spot(&self, r: usize, at: [f32; 2], reach: f32) -> Option<[f32; 2]> {
+    pub(crate) fn standing_spot(&self, r: usize, at: [f32; 2], reach: f32) -> Option<[f32; 2]> {
         let centre = Tile::at(at);
         let n = (reach / CELL_SIZE).ceil() as i32 + 1;
         let domains = self.domains(r);

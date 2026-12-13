@@ -379,6 +379,7 @@ impl World {
             bombarded: Vec::new(),
             properties: Vec::new(),
             queue: Vec::new(),
+            gathering: false,
             arriving: false,
             terrain: TerrainIndex::default(),
             terrain_properties: Vec::new(),

@@ -184,23 +184,30 @@ impl Underway {
             *states = vec![state.to_string()];
         }
         let has = |names: &[&str]| states.iter().any(|s| names.contains(&s.as_str()));
+        // A rampage walks its legs and rests between them by its move and
+        // sleep blocks ([saved-state#rampage-saved-states]).
+        //
+        // [saved-state#rampage-saved-states]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+        let walking = has(&["cai_rampage"]) && rest.move_activity == ACTIVE;
+        let resting = has(&["cai_rampage"]) && !walking;
         // Exhaustion rests by the sleep block.
-        rest.sleep_activity = match has(&["cai_sleep", "cai_exhausted"]) {
+        rest.sleep_activity = match resting || has(&["cai_sleep", "cai_exhausted"]) {
             true => ACTIVE,
             false => 0,
         };
-        let moves = has(&[
-            "cai_move",
-            "cai_kill",
-            "cai_bombard",
-            "cai_chasing",
-            "cai_construct",
-            "cai_repair",
-            "cai_rout",
-            "cai_explore",
-            "cai_join",
-            "cai_unpack",
-        ]);
+        let moves = walking
+            || has(&[
+                "cai_move",
+                "cai_kill",
+                "cai_bombard",
+                "cai_chasing",
+                "cai_construct",
+                "cai_repair",
+                "cai_rout",
+                "cai_explore",
+                "cai_join",
+                "cai_unpack",
+            ]);
         if moves {
             rest.move_activity = ACTIVE;
         }

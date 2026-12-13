@@ -164,6 +164,8 @@ impl World {
             _ if organization.task.bombard.is_some_and(|b| b.moving) => "mind_moving",
             _ if organization.task.bombarding => "mind_bombard",
             _ if organization.task.explore.is_some() => "mind_exploring",
+            // Resting between legs, it shows as resting.
+            _ if organization.task.rampage.is_some_and(|s| s.leg.is_some()) => "mind_rampaging",
             // Got where it was sent, it's unpacking until it has.
             _ if organization.task.unpack_at.is_some()
                 && !self.underway(r)

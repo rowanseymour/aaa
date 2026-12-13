@@ -70,6 +70,7 @@ A new spec goes under the heading it fits.
   [lighting](lighting.toml) (the sun and AA's Time of Day).
 - **Units in play**: [movement](movement.toml), [combat](combat.toml),
   [morale](morale.toml) (morale, routing and a regiment's experience),
+  [rampaging](rampaging.toml) (herds and sandstorms wandering on their own),
   [supply](supply.toml), [deliveries](deliveries.toml),
   [airfields](airfields.toml) (aircraft stock, air attacks, recon, defence),
   [stances](stances.toml) (kneeling, prone, damage and death looks,
