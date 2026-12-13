@@ -224,7 +224,10 @@ mod tests {
         assert_eq!((after.text.as_str(), after.selected), ("", false));
         // A key that types nothing leaves it selected.
         let after = typed(selected, &[(KeyCode::ShiftLeft, Key::Shift)]);
-        assert_eq!((after.text.as_str(), after.selected), ("Tutorial: Mission 2", true));
+        assert_eq!(
+            (after.text.as_str(), after.selected),
+            ("Tutorial: Mission 2", true)
+        );
         let after = typed(Field::new("ab", 20), &[a]);
         assert_eq!(after.text, "aba");
     }
