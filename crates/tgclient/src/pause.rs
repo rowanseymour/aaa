@@ -51,13 +51,14 @@ impl Words {
     }
 
     /// What the entry that leaves for the debriefing reads, if there's one:
-    /// a player with others to play on against resigns instead.
-    fn leaving(&self, over: bool, shared: bool, side: bool) -> Option<&str> {
-        match (over, shared, side) {
+    /// a player who can't abort the match, with people to play on
+    /// against, resigns instead.
+    fn leaving(&self, over: bool, abort: bool, side: bool) -> Option<&str> {
+        match (over, abort, side) {
             (true, _, _) => Some(&self.end),
-            (false, false, _) => Some(&self.abort),
-            (false, true, false) => Some(&self.leave),
-            (false, true, true) => None,
+            (false, true, _) => Some(&self.abort),
+            (false, false, false) => Some(&self.leave),
+            (false, false, true) => None,
         }
     }
 }
@@ -185,8 +186,12 @@ fn toggle(
         let playing = |&side: &u32| sim.as_ref().is_some_and(|s| !s.0.over && s.0.held(side));
         let side = local.and_then(|l| l.0).filter(playing);
         let over = sim.as_ref().is_some_and(|s| s.0.over);
-        let shared = orders.players().is_some();
-        let leaving = words.leaving(over, shared, side.is_some());
+        // It may end the match only where no person is left to play on.
+        let abort = orders.players().is_none()
+            || (sim.as_ref()).is_some_and(|s| {
+                side.is_some_and(|side| crate::leaving::aborts(&s.0, side, &orders))
+            });
+        let leaving = words.leaving(over, abort, side.is_some());
         let leaving = leaving.map(str::to_string);
         let side = side.filter(|&side| orders.may(&Action::Resign(side)));
         open(&mut commands, &words, menu, orders, side, leaving);
@@ -528,6 +533,48 @@ mod tests {
         app
     }
 
+    /// [`app`] with a match hosted here for others, side 1 played here
+    /// and side 2 by a person who joined, and that person's end of their
+    /// link.
+    fn hosting_for_others() -> (App, crate::orders::Line) {
+        let mut app = app();
+        let mut host = tghost::Host::new(Default::default(), crate::orders::testing::fresh());
+        let mut join = |players: Vec<u32>, name: &str| {
+            let (ours, mut theirs) = tghost::pair();
+            tghost::join(&mut theirs, players, name.into(), Default::default()).unwrap();
+            host.greet(Box::new(ours) as crate::orders::Line);
+            assert!(matches!(host.seat()[..], [Ok(_)]));
+            let welcome = tghost::welcome(&mut theirs).unwrap().unwrap();
+            (Box::new(theirs) as crate::orders::Line, welcome)
+        };
+        let (own, welcome) = join(vec![1], "Hosty");
+        let (theirs, _) = join(vec![2], "Ann");
+        let orders = Orders::sharing(host, own, welcome);
+        let mut world = crate::orders::testing::fresh();
+        for (side, name) in [(1, "Hosty"), (2, "Ann")] {
+            world.sides.names.insert(side, name.into());
+        }
+        app.insert_resource(orders)
+            .insert_resource(Sim(world))
+            .insert_resource(Local(Some(1)));
+        (app, theirs)
+    }
+
+    #[test]
+    fn a_host_aborts_a_shared_match_once_only_computer_players_are_against_it() {
+        let (mut app, _theirs) = hosting_for_others();
+        escape(&mut app);
+        let texts = labels(&mut app);
+        assert!(!texts.contains(&"Abort Mission".to_string()));
+        assert!(!texts.contains(&"Leave Game".to_string()));
+        escape(&mut app);
+        // Ann leaves, and a computer player takes her side over.
+        let mut sim = app.world_mut().resource_mut::<Sim>();
+        sim.0.take_over(2, "Ann AI".into(), "Rommel AI".into());
+        escape(&mut app);
+        assert!(labels(&mut app).contains(&"Abort Mission".to_string()));
+    }
+
     fn labels(app: &mut App) -> Vec<String> {
         let world = app.world_mut();
         let mut texts = world.query::<&Text>();
@@ -553,11 +600,11 @@ mod tests {
     #[test]
     fn the_entry_that_leaves_suits_how_the_match_stands() {
         let words = Words::default();
-        // Over, alone, shared: with a side, then without.
-        assert_eq!(words.leaving(true, true, true), Some("End Mission"));
-        assert_eq!(words.leaving(false, false, true), Some("Abort Mission"));
-        assert_eq!(words.leaving(false, true, false), Some("Leave Game"));
-        assert_eq!(words.leaving(false, true, true), None);
+        // Over; able to abort; neither, without a side, then with one.
+        assert_eq!(words.leaving(true, false, true), Some("End Mission"));
+        assert_eq!(words.leaving(false, true, true), Some("Abort Mission"));
+        assert_eq!(words.leaving(false, false, false), Some("Leave Game"));
+        assert_eq!(words.leaving(false, false, true), None);
     }
 
     #[test]

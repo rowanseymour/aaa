@@ -57,6 +57,17 @@ impl World {
         self.sides.names.contains_key(&player) && !self.resigned(player)
     }
 
+    /// Whether every side still playing against `player`, not on its team,
+    /// is a computer player's, as for a host to abort the match
+    /// ([outcome#end-mission]); also where none is left.
+    ///
+    /// [outcome#end-mission]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/outcome.toml
+    pub fn only_computers_against(&self, player: u32) -> bool {
+        let against = (self.contenders().into_iter()).filter(|&p| !self.team_mates(p, player));
+        let left = against.filter(|&p| self.outcome(p) == Outcome::Playing);
+        left.into_iter().all(|p| !self.held(p))
+    }
+
     /// Has a new computer player going by `name`, playing by the profile
     /// called `by`, take over side `player` from whoever played it, as
     /// when they leave; nothing for a side the match doesn't have.
@@ -469,6 +480,22 @@ mod tests {
         for &side in sides {
             w.sides.names.insert(side, format!("Person {side}"));
         }
+    }
+
+    #[test]
+    fn a_side_faces_only_computers_once_no_person_plays_against_it() {
+        let mut w = teams();
+        played(&mut w, &[1, 2, 3]);
+        // A person on its own team doesn't count, one against it does.
+        assert!(!w.only_computers_against(1));
+        assert!(!w.only_computers_against(3));
+        // Nor one who's left and been taken over, or who's lost.
+        w.take_over(3, "Person 3 AI".into(), "Kesselring AI".into());
+        assert!(w.only_computers_against(1));
+        played(&mut w, &[4]);
+        assert!(!w.only_computers_against(1));
+        w.lose(4);
+        assert!(w.only_computers_against(1));
     }
 
     #[test]
