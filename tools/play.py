@@ -28,8 +28,9 @@ Actions are limited to what a player could do and to reading the match:
 verbs that change the match outright, give orders without the press a
 player makes, or change how time passes are refused, since the file
 couldn't then show the map can be played. `advance` plays on as a player
-waiting would. Waits play on a chunk of game time at a time, then look
-again.
+waiting would, and `wait` lets real time go by with the match paused, for
+what runs on real time. Waits play on a chunk of game time at a time, then
+look again.
 """
 
 import argparse
@@ -52,7 +53,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ALLOWED = {
     "ui", "click", "drag", "slide", "hover", "pointer", "mouse", "press", "ask",
     "skipcutscene", "lookat", "camera", "zoom", "yaw", "pitch", "defaultangles",
-    "screenshot", "echo",
+    "screenshot", "echo", "wait",
     "outcome", "objectives", "heroes", "settlements", "triggers", "objects",
     "perf", "record", "save", "advance",
 }
