@@ -752,7 +752,13 @@ impl Orders {
         }
         let played = match &mut self.host {
             Hosted::Here(host) => {
-                said(host.tick());
+                {
+                    #[cfg(feature = "tracy")]
+                    let _span = info_span!("host's copy").entered();
+                    said(host.tick());
+                }
+                #[cfg(feature = "tracy")]
+                let _span = info_span!("game's copy").entered();
                 self.client.advance(world, usize::MAX)
             }
             Hosted::Shared { host, .. } => {
@@ -762,12 +768,16 @@ impl Orders {
                     None => {}
                 }
                 let ticks = self.client.behind().clamp(1, CAUGHT_UP);
+                #[cfg(feature = "tracy")]
+                let _span = info_span!("game's copy").entered();
                 self.client.play(world, ticks)
             }
         };
         let lost = self.lost(played.is_err());
         self.hand_over(Some(world));
         let refused = self.played(lost);
+        #[cfg(feature = "tracy")]
+        let _span = info_span!("computer players").entered();
         let began = std::time::Instant::now();
         self.think(world);
         world.timings.thought(began);

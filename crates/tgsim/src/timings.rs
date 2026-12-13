@@ -79,6 +79,8 @@ impl Timings {
 /// Plays `world.part(args)`, a part of a tick, timing it.
 macro_rules! timed {
     ($world:ident . $part:ident ( $($arg:expr),* )) => {{
+        #[cfg(feature = "trace")]
+        let _span = tracing::info_span!(stringify!($part)).entered();
         let began = std::time::Instant::now();
         let out = $world.$part($($arg),*);
         $world.timings.part(stringify!($part), began);
