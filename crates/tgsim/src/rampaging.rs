@@ -19,8 +19,8 @@ const AFTER_GIVING_UP: f32 = 1.0;
 /// be kept, moved to the nearest such spot.
 const STANDING: f32 = 2.0;
 
-/// How near the end of a leg it has to have got to have arrived, rather
-/// than given up.
+/// How near the end of a leg its leader has to have got to have arrived,
+/// rather than given up.
 const ARRIVED: f32 = 3.0;
 
 /// A rampage under way, until something else takes the regiment over.
@@ -67,7 +67,8 @@ impl World {
                     if self.underway(r) || self.organizations[r].arriving {
                         continue;
                     }
-                    match distance(self.centre(r), to) <= ARRIVED {
+                    let leader = self.pacer_unit(r).map(|u| self.units[u].position);
+                    match distance(leader.unwrap_or(self.centre(r)), to) <= ARRIVED {
                         true => self.decide_rampage(r, &rampage),
                         false => self.rest_for(r, AFTER_GIVING_UP),
                     }
