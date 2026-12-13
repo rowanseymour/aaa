@@ -649,6 +649,12 @@ impl<L: Link> Host<L> {
         &self.world
     }
 
+    /// How long the host's copy of the match, and its computer players,
+    /// have taken.
+    pub fn timings(&mut self) -> &mut tgsim::timings::Timings {
+        &mut self.world.timings
+    }
+
     pub fn schedule(&self) -> &Schedule {
         &self.schedule
     }
@@ -1235,7 +1241,9 @@ impl<L: Link> Host<L> {
         // decided for a match standing still, which would only have them
         // pile up or land on a stale match once it goes on.
         if tick == Some(true) {
+            let began = std::time::Instant::now();
             let orders = self.think();
+            self.world.timings.thought(began);
             for order in &orders {
                 self.schedule.act(order.clone());
             }

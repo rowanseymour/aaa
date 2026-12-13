@@ -706,6 +706,15 @@ impl Orders {
         self.client.schedule().record()
     }
 
+    /// How long the host's own copy of the match has taken, where it runs
+    /// here.
+    pub(crate) fn host_timings(&mut self) -> Option<&mut tgsim::timings::Timings> {
+        match &mut self.host {
+            Hosted::Here(host) => Some(host.timings()),
+            Hosted::Shared { host, .. } => host.as_deref_mut().map(|h| h.timings()),
+        }
+    }
+
     /// Has what's been asked carried out in `world`, the game's copy of
     /// the match, without a tick going by, returning the orders refused.
     /// A host elsewhere carries it out when it hears of it, and so in
@@ -759,7 +768,9 @@ impl Orders {
         let lost = self.lost(played.is_err());
         self.hand_over(Some(world));
         let refused = self.played(lost);
+        let began = std::time::Instant::now();
         self.think(world);
+        world.timings.thought(began);
         refused
     }
 

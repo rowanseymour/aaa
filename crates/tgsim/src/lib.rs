@@ -71,6 +71,8 @@ mod targets;
 mod terrain;
 #[cfg(test)]
 mod testing;
+pub mod timings;
+use timings::timed;
 mod told;
 mod triggers;
 mod value;
@@ -354,6 +356,8 @@ pub struct World {
     pub(crate) dealt_before: u64,
     /// What each side sees of the map.
     pub fog: Fog,
+    /// How long its ticks have taken, for finding what's slow.
+    pub timings: timings::Timings,
     /// Steps played: ticks, paused or not.
     pub steps: u64,
     /// Game seconds since the match began.
@@ -2008,64 +2012,66 @@ impl World {
 
     /// Plays one step, moving game time on by [`World::step`].
     pub fn tick(&mut self) {
-        self.forget_deaths();
-        self.forget_dealt();
-        self.keep_pacers();
-        self.keep_targeted();
-        self.travel();
-        self.keep_banners();
-        self.keep_routes();
-        self.keep_astray();
-        self.keep_errands();
-        self.keep_with_regiments();
-        self.stand();
-        self.notice();
-        let fired_on = self.fight();
-        self.engage(&fired_on);
-        self.keep_morale();
-        self.keep_efficiency();
-        self.keep_experience();
-        self.keep_health();
-        self.keep_guard();
-        self.keep_flares();
-        self.keep_bombarding();
-        self.keep_exploring();
-        self.take_queued();
-        self.keep_idling();
-        self.keep_stances();
-        self.keep_entrenchment();
-        self.keep_groups();
-        self.keep_company();
-        self.construct();
-        self.close_in();
-        self.occupy();
-        self.decay();
-        self.keep_enchantments();
-        self.lift_sieges();
-        self.supply();
-        self.keep_stored_states();
-        self.resupply();
-        self.keep_badges();
-        self.tend_heroes();
-        self.produce();
-        self.produce_from_units();
-        self.set_off_played_deaths();
-        self.deliver();
-        self.sail();
-        self.fly_sorties();
-        self.rebuild_planes();
-        self.rally();
-        self.unpack();
-        self.grant_from_buildings();
-        self.earn();
-        self.lead_sides();
-        self.look();
+        let began = std::time::Instant::now();
+        timed!(self.forget_deaths());
+        timed!(self.forget_dealt());
+        timed!(self.keep_pacers());
+        timed!(self.keep_targeted());
+        timed!(self.travel());
+        timed!(self.keep_banners());
+        timed!(self.keep_routes());
+        timed!(self.keep_astray());
+        timed!(self.keep_errands());
+        timed!(self.keep_with_regiments());
+        timed!(self.stand());
+        timed!(self.notice());
+        let fired_on = timed!(self.fight());
+        timed!(self.engage(&fired_on));
+        timed!(self.keep_morale());
+        timed!(self.keep_efficiency());
+        timed!(self.keep_experience());
+        timed!(self.keep_health());
+        timed!(self.keep_guard());
+        timed!(self.keep_flares());
+        timed!(self.keep_bombarding());
+        timed!(self.keep_exploring());
+        timed!(self.take_queued());
+        timed!(self.keep_idling());
+        timed!(self.keep_stances());
+        timed!(self.keep_entrenchment());
+        timed!(self.keep_groups());
+        timed!(self.keep_company());
+        timed!(self.construct());
+        timed!(self.close_in());
+        timed!(self.occupy());
+        timed!(self.decay());
+        timed!(self.keep_enchantments());
+        timed!(self.lift_sieges());
+        timed!(self.supply());
+        timed!(self.keep_stored_states());
+        timed!(self.resupply());
+        timed!(self.keep_badges());
+        timed!(self.tend_heroes());
+        timed!(self.produce());
+        timed!(self.produce_from_units());
+        timed!(self.set_off_played_deaths());
+        timed!(self.deliver());
+        timed!(self.sail());
+        timed!(self.fly_sorties());
+        timed!(self.rebuild_planes());
+        timed!(self.rally());
+        timed!(self.unpack());
+        timed!(self.grant_from_buildings());
+        timed!(self.earn());
+        timed!(self.lead_sides());
+        timed!(self.look());
         self.steps += 1;
         self.time += self.step();
-        self.check_areas();
-        self.run_triggers();
-        self.settle_outcomes();
-        self.clear_out_resigned();
+        timed!(self.check_areas());
+        timed!(self.run_triggers());
+        timed!(self.settle_outcomes());
+        timed!(self.clear_out_resigned());
+        self.timings.tick(began);
     }
 }
 
@@ -2138,6 +2144,8 @@ digest!(World {
     deaths, deaths_before,
     // Only shown, and follows from the health hashed already.
     dealt, dealt_before,
+    // How long this copy took to play, which others needn't share.
+    timings,
 });
 
 digest!(Sides { names, computers, people } skip {
