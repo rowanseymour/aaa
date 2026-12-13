@@ -1055,75 +1055,13 @@ pub(super) fn advance(world: &mut World, args: &[&str]) -> Reply {
     let [seconds] = args else {
         return Err(usage("advance"));
     };
-    play_on(world, seconds, |_| false)?;
-    Ok(String::new())
-}
-
-/// Plays the game on at once until a condition holds, up to `seconds`.
-pub(super) fn until(world: &mut World, args: &[&str]) -> Reply {
-    let [seconds, condition @ ..] = args else {
-        return Err(usage("until"));
-    };
-    let holds = condition_of(world, condition)?;
-    let start = world.resource::<Sim>().0.time;
-    match play_on(world, seconds, holds)? {
-        Some(at) => Ok(format!("after {:.1} seconds, at {at:.1}", at - start)),
-        None => Err(format!("not within {seconds} seconds")),
-    }
-}
-
-/// A test of the match, which [`until`] makes after each step.
-type Holds = Box<dyn FnMut(&tgsim::World) -> bool>;
-
-/// What a condition `until` is given tests, from where the match stands
-/// now.
-fn condition_of(world: &World, words: &[&str]) -> Result<Holds, String> {
-    let sim = &world.resource::<Sim>().0;
-    Ok(match words {
-        ["trigger", id] => {
-            let t = (sim.triggers.list().iter())
-                .position(|t| t.id.to_string() == *id)
-                .ok_or_else(|| format!("no trigger {id}"))?;
-            let runs = sim.triggers.switches[t].runs;
-            Box::new(move |sim| sim.triggers.switches[t].runs > runs)
-        }
-        ["objective", name, standing, rest @ ..] => {
-            let standing = match standing.to_ascii_lowercase().as_str() {
-                "active" => tgsim::Standing::Active,
-                "completed" => tgsim::Standing::Completed,
-                "failed" => tgsim::Standing::Failed,
-                _ => return Err("an objective is active, completed or failed".into()),
-            };
-            let player = match rest {
-                [] => playing(world)?,
-                [word] => kingdom(sim, word)?,
-                _ => return Err(usage("until")),
-            };
-            let name = name.to_string();
-            Box::new(move |sim| {
-                (sim.objectives.get(&player)).is_some_and(|o| o.stands(&name, standing))
-            })
-        }
-        ["objects", words @ ..] if !words.is_empty() => {
-            let words: Vec<String> = words.iter().map(|w| w.to_string()).collect();
-            Box::new(move |sim| {
-                let words: Vec<&str> = words.iter().map(String::as_str).collect();
-                !listed(sim, &words).is_empty()
-            })
-        }
-        ["over"] => Box::new(|sim| sim.over),
-        _ => return Err(usage("until")),
-    })
+    play_on(world, seconds)?;
+    Ok(format!("at {:.3}", world.resource::<Sim>().0.time))
 }
 
 /// Plays the game on at once for `seconds` of game time, however far the
-/// match's speed has each step go, or until `holds` does, as it may before
-/// the first step; returns the game time it held at.
-fn play_on(
-    world: &mut World,
-    seconds: &str,
-    mut holds: impl FnMut(&tgsim::World) -> bool,
-) -> Result<Option<f32>, String> {
+/// match's speed has each step go.
+fn play_on(world: &mut World, seconds: &str) -> Result<(), String> {
     let seconds = number(seconds)?;
     if !(0.0..=600.0).contains(&seconds) {
         return Err("takes 0 to 600 seconds".into());
@@ -1132,22 +1070,17 @@ fn play_on(
     let mut selection = world.resource::<Selection>().clone();
     let sim = &mut world.resource_mut::<Sim>().0;
     let until = sim.time + seconds - sim.step() / 2.0;
-    let mut held = holds(sim).then_some(sim.time);
-    while held.is_none() && sim.time < until {
+    while sim.time < until {
         let steps = sim.steps;
         crate::ticking::step_world(sim, &mut orders, &mut selection);
         // A host elsewhere that's sent no step holds it.
         if sim.steps == steps {
             break;
         }
-        if holds(sim) {
-            held = Some(sim.time);
-            break;
-        }
     }
     world.insert_resource(orders);
     world.resource_mut::<Selection>().set_if_neq(selection);
-    Ok(held)
+    Ok(())
 }
 
 pub(super) fn destroy_selected(world: &mut World, args: &[&str]) -> Reply {
@@ -1269,46 +1202,11 @@ mod tests {
     }
 
     #[test]
-    fn until_plays_on_until_a_trigger_next_runs() {
+    fn advance_plays_on_and_says_when_it_has_got_to() {
         let mut world = playing_on();
-        assert_eq!(
-            until(&mut world, &["20", "trigger", "7"]).unwrap(),
-            "after 5.0 seconds, at 5.0"
-        );
-        // Not the run just heard of, but the next.
-        assert_eq!(
-            until(&mut world, &["20", "trigger", "7"]).unwrap(),
-            "after 5.0 seconds, at 10.0"
-        );
-        assert_eq!(
-            until(&mut world, &["2", "trigger", "7"]).unwrap_err(),
-            "not within 2 seconds"
-        );
-        assert_eq!(
-            until(&mut world, &["2", "trigger", "6"]).unwrap_err(),
-            "no trigger 6"
-        );
-    }
-
-    #[test]
-    fn until_waits_on_objectives_objects_and_the_end() {
-        let mut world = playing_on();
-        let objective = ["5", "objective", "goal", "completed"];
-        assert!(until(&mut world, &objective).is_err());
-        let sim = &mut world.resource_mut::<Sim>().0;
-        let held = sim.objectives.entry(1).or_default();
-        held.give("goal", "1. Win", true, true);
-        held.settle("goal", tgsim::Standing::Completed);
-        assert!(until(&mut world, &objective).is_ok());
-        assert!(until(&mut world, &["5", "objective", "goal", "completed", "2"]).is_err());
-        assert_eq!(
-            until(&mut world, &["0", "objects", "squad"]).unwrap(),
-            "after 0.0 seconds, at 10.0"
-        );
-        assert!(until(&mut world, &["1", "objects", "tank"]).is_err());
-        assert!(until(&mut world, &["1", "over"]).is_err());
-        world.resource_mut::<Sim>().0.over = true;
-        assert!(until(&mut world, &["1", "over"]).is_ok());
+        assert_eq!(advance(&mut world, &["5"]).unwrap(), "at 5.000");
+        assert_eq!(advance(&mut world, &["0"]).unwrap(), "at 5.000");
+        assert!(advance(&mut world, &["601"]).is_err());
     }
 
     #[test]

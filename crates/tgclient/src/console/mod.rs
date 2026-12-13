@@ -252,11 +252,14 @@ pub(crate) fn run(world: &mut World) {
             console.queued.push_back(Step::Line(line, Some(answer)));
         }
     }
-    // A frame after they went down, so they were seen held together.
-    let held = std::mem::take(&mut world.resource_mut::<Console>().held);
-    crate::drive::release(world, &held);
+    // A frame after they went down, so they were seen held together. A
+    // click is answered as its button comes up, so the keys held with it
+    // stay down a frame longer.
     if let Some(button) = world.resource_mut::<Console>().held_mouse.take() {
         crate::drive::mouse(world, button, bevy::input::ButtonState::Released);
+    } else {
+        let held = std::mem::take(&mut world.resource_mut::<Console>().held);
+        crate::drive::release(world, &held);
     }
     let now = world.resource::<Time<Real>>().elapsed_secs_f64();
     let loading = world

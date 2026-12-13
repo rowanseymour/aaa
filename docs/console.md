@@ -88,8 +88,7 @@ These run only with --dev, in a match no other machine shares.
 | `triggers [id]` | lists the map's triggers, each with its id, its name, whether it's active or repeats and when it last ran; given an id, that one with its events, conditions and effects |  | ✓ |
 | `stranded` | lists the units standing where they'd have no room if the match were saved and loaded: off the map or on ground they can't cross |  | ✓ |
 | `destroyselected` | destroys the selected organizations | ✓ | ✓ |
-| `advance seconds` | plays that much of the game at once, paused or not |  | ✓ |
-| `until seconds (trigger id \| objective name active\|completed\|failed [kingdom] \| objects (kingdom \| template) ... \| over)` | plays the game on at once, as advance does, until a trigger next runs, an objective stands so for a kingdom (without one, the kingdom played), something objects would list is on the map, or the match is over, and says when; for that many seconds at most |  | ✓ |
+| `advance seconds` | plays that much of the game at once, paused or not, and says the game time it's reached |  | ✓ |
 | `perf [clear]` | says how long the match's frames have taken and how many ticks each played, then how long ticks have taken and their slowest parts, in the game's copy of the match and any host's here, since the match began; clear starts again |  | ✓ |
 | `fog` | lifts the fog of war from the screen, or lays it again | ✓ | ✓ |
 | `sun [preset]` | lights the map with a lighting preset's colours at once, by its id, e.g. sun_dusk, as a trigger setting the sun's colours would; without one, lists them |  | ✓ |

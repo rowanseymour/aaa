@@ -51,21 +51,27 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
 
 ## Playing it out
 
-- **Time**: `advance` plays game time at once, however long, so a script needn't wait for it.
-  `until` plays on the same way but stops as soon as something happens, such as a trigger
-  running or an objective being completed, and says when, so a script can wait on what a mission
-  does rather than guess how long it takes.
+- **Time**: `advance` plays game time at once, however long, so a script needn't wait for it,
+  and says the game time it got to. To wait for something a mission does, play on a little at
+  a time and ask again, with `triggers` or `objectives`.
 - **Pausing**: the game plays on in real time between lines too, so something can happen after
-  one line and before the next: a trigger that runs then has already run when `until` starts
-  waiting for it, and `until` waits for the run after. Send `gamepause 1` first, and the match
-  moves only when `advance` or `until` plays it on.
+  one line and before the next. Send `gamepause 1` first, and the match moves only when
+  `advance` plays it on.
 - **Pressing what a player presses**: a mission's triggers often wait for the player to press a
   button. `click`, with a button's id from `ui`, and `ask`, with the command a hotkey would run,
   are heard as a player's presses. Verbs that give an order directly, such as `commission`, are
   not, so a trigger waiting on the button won't run. They also skip the interface itself, so
   playtesting a mission means pressing every step as a player would: `click` the buttons, then
-  `pointer` and `mouse` for where on the map.
+  `pointer` and `mouse` for where on the map, once `lookat` has it in view.
 - **Shortcuts**: developing verbs such as `create` and `playerkingdom` make things and change who
   plays whom, which gets to a situation quickly but skips whatever a mission's triggers would have
   done on the way there. Use them to test a game rule, not a mission's flow.
 - **Seeing it**: `screenshot` saves what the window would show, even with no window open.
+
+## Playthroughs
+
+[`tools/play.py`](../tools/play.py) plays a map from start to finish from a file of console lines
+and waits, with no one watching, and fails at the first step that doesn't come out as the file
+expects. It's for checking a map can still be played through, and how long that takes. The
+files are in [`tools/playthroughs`](../tools/playthroughs), one folder per game; the script's
+own help says how they're written.
