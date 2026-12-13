@@ -132,6 +132,16 @@ pub(crate) fn heroes(world: &World, args: &[&str]) -> Reply {
     })
 }
 
+pub(crate) fn save(world: &World, args: &[&str]) -> Reply {
+    let [file] = args else {
+        return Err(usage("save"));
+    };
+    let file = std::path::Path::new(file);
+    crate::saves::game_menu::save_as(world, file)
+        .map(|()| format!("saved {}", file.display()))
+        .map_err(|e| format!("{}: {e}", file.display()))
+}
+
 /// The objectives a side holds, in the order they show, each with where it
 /// stands.
 pub(crate) fn objectives(world: &World, args: &[&str]) -> Reply {
@@ -1288,6 +1298,18 @@ mod tests {
         assert!(until(&mut world, &["1", "over"]).is_err());
         world.resource_mut::<Sim>().0.over = true;
         assert!(until(&mut world, &["1", "over"]).is_ok());
+    }
+
+    #[test]
+    fn save_names_one_file_and_says_why_it_cant_write_it() {
+        let world = playing_on();
+        assert!(save(&world, &[]).is_err());
+        assert!(save(&world, &["a.RSG", "b.RSG"]).is_err());
+        let dir = std::env::temp_dir().join("tgclient-console-save");
+        let file = dir.join("a.RSG");
+        let said = save(&world, &[file.to_str().unwrap()]).unwrap_err();
+        assert!(said.starts_with(&format!("{}: ", file.display())), "{said}");
+        assert!(!file.exists());
     }
 
     #[test]
