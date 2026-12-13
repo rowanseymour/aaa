@@ -62,7 +62,9 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
 - **Pressing what a player presses**: a mission's triggers often wait for the player to press a
   button. `click`, with a button's id from `ui`, and `ask`, with the command a hotkey would run,
   are heard as a player's presses. Verbs that give an order directly, such as `commission`, are
-  not, so a trigger waiting on the button won't run.
+  not, so a trigger waiting on the button won't run. They also skip the interface itself, so
+  playtesting a mission means pressing every step as a player would: `click` the buttons, then
+  `pointer` and `mouse` for where on the map.
 - **Shortcuts**: developing verbs such as `create` and `playerkingdom` make things and change who
   plays whom, which gets to a situation quickly but skips whatever a mission's triggers would have
   done on the way there. Use them to test a game rule, not a mission's flow.
