@@ -196,8 +196,8 @@ fn pick(campaigns: &Campaigns, progress: &Progress, campaign: usize) -> Picked {
     }
 }
 
-/// Everything on the screen, which is laid out again as what's picked
-/// changes.
+/// Everything on the screen, which is laid out again as the campaign
+/// picked or its progress changes.
 #[derive(Component)]
 struct CampaignScreen;
 
@@ -516,18 +516,30 @@ fn choose_campaign(
     }
 }
 
+/// Picks a mission, marking it chosen where it's listed rather than
+/// laying the screen out again, which would draw the screen's buttons
+/// unhovered for a frame. Only the first mission picked adds Play.
 fn choose_mission(
     activate: On<Activate>,
-    choices: Query<&MissionChoice>,
+    mut choices: Query<(Entity, &MissionChoice, &mut crate::ui::Chosen)>,
     campaigns: Res<Campaigns>,
     mut progress: ResMut<Progress>,
     mut picked: ResMut<Picked>,
 ) {
-    if let Ok(MissionChoice(i)) = choices.get(activate.entity) {
-        picked.mission = Some(*i);
-        if let Some(c) = campaigns.list.get(picked.campaign) {
-            progress.select(&c.id, *i);
-        }
+    let Ok((_, &MissionChoice(i), _)) = choices.get(activate.entity) else {
+        return;
+    };
+    if picked.mission.is_none() {
+        picked.mission = Some(i);
+    } else {
+        picked.bypass_change_detection().mission = Some(i);
+    }
+    if let Some(c) = campaigns.list.get(picked.campaign) {
+        // Where the screen opens next time, which nothing on it shows.
+        progress.bypass_change_detection().select(&c.id, i);
+    }
+    for (entity, _, mut chosen) in &mut choices {
+        chosen.set_if_neq(crate::ui::Chosen(entity == activate.entity));
     }
 }
 

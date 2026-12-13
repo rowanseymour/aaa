@@ -32,7 +32,7 @@ impl Plugin for UiPlugin {
             .init_resource::<Hinted>()
             .init_resource::<Tooltips>()
             .add_systems(Startup, (faces, spawn_hint))
-            .add_systems(Update, (highlight, hint))
+            .add_systems(Update, hint)
             // Before layout, which a meter's fill width and a slider's
             // thumb feed, so that what's spawned in Update is drawn right
             // from its first frame.
@@ -42,6 +42,9 @@ impl Plugin for UiPlugin {
                     // After Update, where switches are set, so a box is
                     // ticked from the frame its switch is.
                     tick.before(paint).before(ink).before(edge),
+                    // So a button laid out again is drawn as chosen from
+                    // its first frame, not as idle for one.
+                    highlight.before(tick).before(paint).before(edge),
                     paint,
                     ink,
                     edge,
@@ -1124,13 +1127,15 @@ pub fn arrow(open: bool) -> impl Bundle {
 }
 
 /// A choice in a [`dropdown`], laid out as `node`, which shows its ground
-/// only as it's hovered or chosen, so the list reads as one surface.
+/// only while chosen and its frame only while chosen or hovered, so the
+/// list reads as one surface.
 pub fn list_item(node: Node) -> impl Bundle {
     let rounded = Node {
+        border: UiRect::all(px(1)),
         border_radius: BorderRadius::all(px(4)),
         ..node
     };
-    (clickable(rounded), ListItem)
+    (clickable(rounded), ListItem, Edge::Clear)
 }
 
 /// A [`list_item`].
@@ -1643,20 +1648,30 @@ type Lighting<'a> = (
     Has<ListItem>,
 );
 
-/// Lights buttons, and the frames of [`Card`]s only, leaving any other
-/// button's frame to whatever sets it.
+/// Lights buttons, and the frames of [`Card`]s and [`ListItem`]s only,
+/// leaving any other button's frame to whatever sets it.
 fn highlight(mut buttons: Query<Lighting, With<MenuButton>>) {
     for (hovered, chosen, mut surface, edge, card, disabled, checkbox, item) in &mut buttons {
+        let idle = match item {
+            true => (Surface::Clear, Edge::Clear),
+            false => (Surface::Button, Edge::Card),
+        };
         let (fill, frame) = match (hovered.get(), chosen.0) {
             _ if checkbox && (disabled || !hovered.get()) => (Surface::Clear, Edge::Card),
-            (false, false) if item && !disabled => (Surface::Clear, Edge::Card),
-            _ if disabled => (Surface::Inert, Edge::Card),
+            _ if disabled => (Surface::Inert, idle.1),
+            // One of a set to choose from is filled only while it's the
+            // current choice, and hovering only frames it, so the pointer
+            // passing over is never taken for a choice.
+            (hovered, true) if card || item => {
+                (Surface::Chosen, Edge::lit(false, hovered, Edge::Accent))
+            }
+            (true, false) if card || item => (idle.0, Edge::Hovered),
             (true, _) => (Surface::Hovered, Edge::Hovered),
             (false, true) => (Surface::Chosen, Edge::Accent),
-            (false, false) => (Surface::Button, Edge::Card),
+            (false, false) => idle,
         };
         surface.set_if_neq(fill);
-        if let (Some(mut edge), true) = (edge, card) {
+        if let (Some(mut edge), true) = (edge, card || item) {
             edge.set_if_neq(frame);
         }
     }
@@ -2077,8 +2092,8 @@ mod tests {
     }
 
     #[test]
-    fn a_list_item_shows_its_ground_only_while_hovered_or_chosen() {
-        let ground = |hovered: bool, chosen: bool| {
+    fn a_list_item_is_filled_only_while_chosen_and_framed_while_hovered() {
+        let seen = |hovered: bool, chosen: bool| {
             let mut app = App::new();
             app.add_systems(Update, highlight);
             let world = app.world_mut();
@@ -2087,11 +2102,16 @@ mod tests {
                 .entity_mut(item)
                 .insert((Hovered(hovered), Chosen(chosen)));
             app.update();
-            *app.world().get::<Surface>(item).unwrap()
+            let world = app.world();
+            (
+                *world.get::<Surface>(item).unwrap(),
+                *world.get::<Edge>(item).unwrap(),
+            )
         };
-        assert_eq!(ground(false, false), Surface::Clear);
-        assert_eq!(ground(true, false), Surface::Hovered);
-        assert_eq!(ground(false, true), Surface::Chosen);
+        assert_eq!(seen(false, false), (Surface::Clear, Edge::Clear));
+        assert_eq!(seen(true, false), (Surface::Clear, Edge::Hovered));
+        assert_eq!(seen(false, true), (Surface::Chosen, Edge::Accent));
+        assert_eq!(seen(true, true), (Surface::Chosen, Edge::Hovered));
     }
 
     #[test]
@@ -2099,6 +2119,17 @@ mod tests {
         assert_eq!(lit(true, false, true), Edge::Hovered);
         assert_eq!(lit(false, true, true), Edge::Accent);
         assert_eq!(lit(false, false, true), Edge::Card);
+    }
+
+    #[test]
+    fn hovering_a_card_only_frames_it() {
+        let mut app = App::new();
+        app.add_systems(Update, highlight);
+        let world = app.world_mut();
+        let card = world.spawn(toggle("Tutorial", Font::Large)).id();
+        world.entity_mut(card).insert(Hovered(true));
+        app.update();
+        assert_eq!(app.world().get::<Surface>(card), Some(&Surface::Button));
     }
 
     #[test]
