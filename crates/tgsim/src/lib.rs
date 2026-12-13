@@ -69,9 +69,9 @@ mod sunlight;
 mod supply;
 mod targets;
 mod terrain;
-pub mod timings;
 #[cfg(test)]
 mod testing;
+pub mod timings;
 use timings::timed;
 mod told;
 mod triggers;

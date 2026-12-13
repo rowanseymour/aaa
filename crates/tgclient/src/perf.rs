@@ -84,8 +84,8 @@ pub(crate) fn report(world: &mut World) -> String {
         );
     }
     copy(&mut out, "game's copy", &world.resource::<Sim>().0.timings);
-    let host = (world.get_resource_mut::<Orders>())
-        .and_then(|mut o| o.host_timings().map(|t| t.clone()));
+    let host =
+        (world.get_resource_mut::<Orders>()).and_then(|mut o| o.host_timings().map(|t| t.clone()));
     if let Some(host) = host {
         copy(&mut out, "host's copy", &host);
     }
