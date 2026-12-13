@@ -32,8 +32,8 @@ text = '''Which bar: the thing's `[BodyComponent]` `health_bar_vfx_IDS` names a 
 
 [[topic.rule]]
 id = "health-bar-models"
-tags = ["data"]
-text = '''The three VFX (`Effects/game_vfx.tgi`) are status bars showing `HEALTH`, with models `HealthBar.nif`, `HealthBarMedium.nif` and `HealthBarLarge.nif`. Each model is one flat quad 0.16 high and 1.12, 3.35 or 4.48 long, centred on its origin, turned to face the camera (`billboardRigid`) and drawn without depth testing (`zMode00`), so it's never hidden behind anything.'''
+tags = ["game", "data"]
+text = '''The three VFX (`Effects/game_vfx.tgi`) are status bars showing `HEALTH`, with models `HealthBar.nif`, `HealthBarMedium.nif` and `HealthBarLarge.nif`. Each model is one flat quad 1.12, 3.35 or 4.48 long and 0.16 wide, centred on its origin and drawn without depth testing, so it's never hidden behind anything, nor by the ground. On screen a bar always reads as a level strip, whichever way its thing faces.'''
 
 [[topic.rule]]
 id = "health-bar-size"
@@ -43,12 +43,12 @@ text = '''Size is fixed by the model: it isn't scaled by the thing's size (`atta
 [[topic.rule]]
 id = "health-bar-placement"
 tags = ["code", "game"]
-text = '''Placement: the bar's centre sits on the thing's own position, where its model stands, with no offset: on the ground at its centre for a thing on land, at the waterline for a ship ([terrain](terrain.toml#snapping-to-ground)). From the usual camera angle a unit's bar reads as under it and a building's as on the ground in front of its middle. Being drawn without depth testing, a ship's bar shows over the water, while its selection and focus marks lie on the bed below ([effects](effects.toml#decal-under-water)), so the bar can sit apart from the mark where the water is deep.'''
+text = '''Placement: the bar hangs straight down from the thing's own position (on the ground at its centre for a thing on land, at the waterline for a ship, [terrain](terrain.toml#snapping-to-ground)) by the larger of its two half-sizes: the numbers of its current look's `ground_size`, or where one is 0, the model's reach that the selection marks are sized from ([effects](effects.toml#decal-oval)). The drop is fixed when the bar is made and doesn't follow later changes of look. A relay's supply stockpile bar ([supply](supply.toml)) hangs from the same point by the same drop. The bar's centre is that far below the ground, and shows there since nothing hides it. So from the usual camera a unit's bar sits just under its selection or focus ring, touching the ring's near edge, and a building's well in front of its middle, towards its near side. A ship's drop is long: the USA battleship (reach 7.79 along) shows its bar about 7.8 below the waterline, which on screen puts it well down from the ship, near its mark on the sea bed.'''
 
 [[topic.rule]]
 id = "health-bar-fill"
-tags = ["game", "guess"]
-text = '''The model carries a texture animation of the bar's fill (green through yellow to orange, the lost part dark); the frame follows the health fraction.'''
+tags = ["code", "game", "data"]
+text = '''The model carries a texture animation of the bar's fill (green through yellow to orange, the lost part dark); the frame shown follows the health fraction, checked every frame.'''
 
 [[topic]]
 title = "Property icons"
@@ -1630,9 +1630,9 @@ tags = ["code"]
 text = '''`FormationIconTargeted.tga` (the `TARGETED` child) draws only while the button is flashing for a trigger's `flash_ui_button` effect, on and off as a command button flashes ([commands](commands.toml)). The game never flashes them otherwise. The effect names a formation button by its command, `FormationChange <n> %i` ([commands](commands.toml#flash-targets)).'''
 
 [[open]]
-q = '''Tutorial 2's battleship, seen in the real game, shows its health bar in the middle of its dim mark on the sea bed, apart from the ship, where [Health bars](#health-bar-placement) puts the bar at the waterline with the ship. Is the bar at the ship or at the mark, and how deep is the water there?'''
-by = "implementer"
-asked = 2026-12-12
+q = '''What keeps a health bar square to the screen? The model is a flat quad and nothing marks it to turn, yet bars read as level strips of one width whichever way their things face. Does it turn with the camera's heading only, or tilt to face the camera too (which sets its height on screen)?'''
+by = "analysis"
+asked = 2026-12-13
 
 [[open]]
 q = '''The formation buttons' tooltip for Aggressive and Column: their `ATTACK_EFFICIENCY_DESIRED` modifier has no `modifier_desc_multiply_attack_efficiency_desired` string, so is its line blank, the bare key, or left out? None of the formation buttons' behaviour has been watched in the game.'''

@@ -24,9 +24,14 @@ pub struct Switch {
     pub active: bool,
     /// The game time it was last switched on or, repeating, last fired.
     pub activated: f32,
+    /// How many times it has run since the match was started or loaded,
+    /// and the game time it last did. Neither is saved: they're for
+    /// watching a match, not part of it.
+    pub runs: u32,
+    pub last_ran: Option<f32>,
 }
 
-crate::hash::digest!(Switch { active, activated });
+crate::hash::digest!(Switch { active, activated } skip { runs, last_ran });
 
 /// The map's triggers and where each stands, with the trigger variables.
 #[derive(Debug, Clone, Default)]
@@ -258,6 +263,8 @@ impl Triggers {
         let switch = |t: &Trigger| Switch {
             active: t.active,
             activated: t.activation_time.max(0.0),
+            runs: 0,
+            last_ran: None,
         };
         let kinds: Vec<Kinds> = t.triggers.iter().map(Kinds::of).collect();
         Triggers {
@@ -277,6 +284,12 @@ impl Triggers {
 }
 
 impl Triggers {
+    /// The map's triggers, in its order, each standing as [`Self::switches`]'
+    /// entry at the same place says.
+    pub fn list(&self) -> &[Trigger] {
+        &self.list
+    }
+
     /// The lines of speech the triggers play that aren't among `sounds`.
     pub(crate) fn unheard_speech(&self, sounds: &HashSet<Id>) -> Vec<String> {
         let speech = (self.list.iter())
@@ -520,6 +533,8 @@ impl World {
         }
         let now = self.time;
         let switch = &mut self.triggers.switches[t];
+        switch.runs += 1;
+        switch.last_ran = Some(now);
         match trigger.repeats {
             true => switch.activated = now,
             false => switch.active = false,
@@ -1951,6 +1966,22 @@ mod tests {
     }
 
     #[test]
+    fn a_trigger_counts_its_runs_and_when_it_last_ran() {
+        let every = trigger(1, true, true, vec![after(5)], vec![incr("n")]);
+        let mut w = with(pool(), vec![every], &[("n", 0.0)]);
+        run(&mut w, 4.9);
+        assert_eq!(w.triggers.switches[0].runs, 0);
+        assert_eq!(w.triggers.switches[0].last_ran, None);
+        run(&mut w, 5.1);
+        let ran = w.triggers.switches[0];
+        assert_eq!(ran.runs, 2);
+        assert!(
+            ran.last_ran.is_some_and(|at| (at - 10.0).abs() < 0.1),
+            "{ran:?}"
+        );
+    }
+
+    #[test]
     fn conditions_hold_all_or_any_and_compare_variables() {
         let small = element(
             "value_compare_value",
@@ -2998,7 +3029,9 @@ mod tests {
         w.triggers.switches = vec![
             super::Switch {
                 active: true,
-                activated: 0.0
+                activated: 0.0,
+                runs: 0,
+                last_ran: None,
             };
             2
         ];

@@ -15,7 +15,7 @@ use super::play::{
     advance, air_attack, air_recon, attach, attach_hero, build, building_order, commission, create,
     decide, destroy_selected, detach_hero, disband, escort, heroes, objects, order, outcome,
     placement_kingdom, player_kingdom, record, repair, research, select, settlements, stranded,
-    sun, tell_ability, unpack, use_faction_ability,
+    sun, tell_ability, triggers, unpack, use_faction_ability,
 };
 use super::world_war::world_war;
 use super::{Console, MAX_DEPTH, Step};
@@ -343,6 +343,14 @@ pub(crate) const VERBS: &[Verb] = &[
         "[kingdom | template ...]",
         "lists the buildings, organizations and flares on the map, each with its template, id, kingdom and place; given kingdoms, by name or id, or templates, only those, a word that names a kingdom taken as one",
         |world, args, _| Ok(objects(&world.resource::<Sim>().0, args)),
+    )
+    .dev()
+    .in_match(),
+    verb(
+        "triggers",
+        "[id]",
+        "lists the map's triggers, each with its id, its name, whether it's active or repeats and when it last ran; given an id, that one with its events, conditions and effects",
+        |world, args, _| triggers(&world.resource::<Sim>().0, args),
     )
     .dev()
     .in_match(),

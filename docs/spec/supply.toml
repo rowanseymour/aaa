@@ -1003,7 +1003,7 @@ text = '''The tint starts only when a building goes out of supply in play. One a
 [[topic.rule]]
 id = "stockpile-bar"
 tags = ["code", "data"]
-text = '''A relay shows a supply stockpile bar over the building and in its panel. Hovering the panel's bar gives the relay's whole tooltip, whose "Supply Stockpile" line is the stockpile over `stockpile_max` in whole numbers; the bar's own "Supply N/M" string isn't what shows (see [object display](object-display.toml#object-display-tooltips-and-clicks)).'''
+text = '''A relay shows a supply stockpile bar on the map, placed as its health bar is ([object display](object-display.toml#health-bar-placement)), and in its panel. Hovering the panel's bar gives the relay's whole tooltip, whose "Supply Stockpile" line is the stockpile over `stockpile_max` in whole numbers; the bar's own "Supply N/M" string isn't what shows (see [object display](object-display.toml#object-display-tooltips-and-clicks)).'''
 
 [[topic.rule]]
 id = "paused-queue-display"

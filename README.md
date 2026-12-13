@@ -95,10 +95,13 @@ cargo build --release
 cargo test
 ```
 
+Scripts and agents can play a match through the console with no window open: see
+[driving the game](docs/driving.md).
+
 For finding what's slow: the console's `perf` verb says how long frames and the
-sim's ticks take, [`tools/bench.sh`](tools/bench.sh) times the sim through a
-battle, and `run.sh` can build the games for the [Tracy](https://github.com/wolfpld/tracy)
-profiler to record, every system and each part of a tick.
+sim's ticks take, `run.sh` can build the games for the [Tracy](https://github.com/wolfpld/tracy)
+profiler to record, every system and each part of a tick, and
+[`tools/bench.sh`](tools/bench.sh) times a battle, the sim alone or recorded with Tracy.
 
 ## Contributing
 
