@@ -52,7 +52,9 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
 ## Playing it out
 
 - **Time**: `advance` plays game time at once, however long, so a script needn't wait for it.
-  Check with a reporting verb after, and advance again if what was expected hasn't happened yet.
+  `until` plays on the same way but stops as soon as something happens, such as a trigger
+  running or an objective being completed, and says when, so a script can wait on what a mission
+  does rather than guess how long it takes.
 - **Pressing what a player presses**: a mission's triggers often wait for the player to press a
   button. `click`, with a button's id from `ui`, and `ask`, with the command a hotkey would run,
   are heard as a player's presses. Verbs that give an order directly, such as `commission`, are
