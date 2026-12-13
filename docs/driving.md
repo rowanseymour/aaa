@@ -55,6 +55,10 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
   `until` plays on the same way but stops as soon as something happens, such as a trigger
   running or an objective being completed, and says when, so a script can wait on what a mission
   does rather than guess how long it takes.
+- **Pausing**: the game plays on in real time between lines too, so something can happen after
+  one line and before the next: a trigger that runs then has already run when `until` starts
+  waiting for it, and `until` waits for the run after. Send `gamepause 1` first, and the match
+  moves only when `advance` or `until` plays it on.
 - **Pressing what a player presses**: a mission's triggers often wait for the player to press a
   button. `click`, with a button's id from `ui`, and `ask`, with the command a hotkey would run,
   are heard as a player's presses. Verbs that give an order directly, such as `commission`, are
