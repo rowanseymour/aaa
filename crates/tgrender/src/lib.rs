@@ -125,8 +125,10 @@ impl Plugin for MapRenderPlugin {
                 (
                     portrait::layer
                         .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility),
+                    // Once lights have marked what casts shadows in view as seen too.
                     models::paint
-                        .after(bevy::camera::visibility::VisibilitySystems::CheckVisibility),
+                        .after(bevy::camera::visibility::VisibilitySystems::CheckVisibility)
+                        .after(bevy::light::SimulationLightSystems::CheckLightVisibility),
                     rig::face_camera.before(bevy::transform::TransformSystems::Propagate),
                     rig::turn_to_camera.before(bevy::transform::TransformSystems::Propagate),
                     rig::carry_skins
