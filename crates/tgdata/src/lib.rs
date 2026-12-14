@@ -2448,6 +2448,12 @@ mod tests {
     }
 
     #[test]
+    fn this_projects_own_data_keeps_tutorial_lines_off_screen() {
+        let off = own_data().off_screen_message_kinds();
+        assert_eq!(off, HashSet::from([Id::from("TUTORIAL")]));
+    }
+
+    #[test]
     fn this_projects_own_icon_stand_ins_are_there() {
         let game = own_data();
         let stand_ins = game.icon_stand_ins();

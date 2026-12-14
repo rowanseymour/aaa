@@ -136,6 +136,16 @@ impl GameData {
         })
     }
 
+    /// The kinds of message whose lines stay off the log on screen: from
+    /// the `[MessageTypeOffScreen]` blocks of this project's own files.
+    pub fn off_screen_message_kinds(&self) -> HashSet<Id> {
+        let files = self.modern_files();
+        (crate::scoped(&files).iter())
+            .flat_map(|f| f.read::<defs::MessageTypeOffScreen>("MessageTypeOffScreen"))
+            .filter_map(|k| not_null(k.message_type_ids))
+            .collect()
+    }
+
     /// The game events, by id, with their lines in the game's language.
     pub fn game_events(&self) -> HashMap<Id, GameEvent> {
         let strings = self.strings();

@@ -1,0 +1,7 @@
+;; Kinds of message whose lines are kept for the Message Log page but never
+;; shown in the log on screen.
+
+[MessageTypeOffScreen]
+{
+	message_type_ids = TUTORIAL
+}
