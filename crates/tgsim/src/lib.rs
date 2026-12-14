@@ -1965,6 +1965,15 @@ impl World {
         !to_come && self.survivors(organization).next().is_none()
     }
 
+    /// Whether an organization is [destroyed](Self::destroyed) with none
+    /// of its members to come back, as those unpacked into a building do
+    /// when it packs.
+    pub fn gone_for_good(&self, organization: usize) -> bool {
+        let units = &self.organizations[organization].units;
+        let back = |u: &Unit| u.alive() || u.awaited || matches!(u.left, Some(Left::Unpacked(_)));
+        !units.iter().any(|&u| back(&self.units[u]))
+    }
+
     /// The organizations not [destroyed](Self::destroyed), by index.
     pub fn remaining_organizations(&self) -> impl Iterator<Item = usize> + '_ {
         (0..self.organizations.len()).filter(|&r| !self.destroyed(r))
@@ -2411,6 +2420,25 @@ fn friendly(relation: Relation) -> bool {
 mod tests {
     use super::*;
     use crate::testing::*;
+
+    #[test]
+    fn only_members_unpacked_or_still_to_come_can_return() {
+        let mut w = skirmish();
+        let units = w.organizations[0].units.clone();
+        for &u in &units {
+            w.units[u].left = Some(Left::Unpacked(0.0));
+        }
+        assert!(w.destroyed(0) && !w.gone_for_good(0), "packing brings them back");
+        for &u in &units {
+            w.units[u].left = Some(Left::Disbanded(0.0));
+        }
+        w.units[units[0]].awaited = true;
+        assert!(!w.gone_for_good(0), "one is still to be let go");
+        w.units[units[0]].awaited = false;
+        w.units[units[0]].left = None;
+        w.units[units[0]].died = Some(0.0);
+        assert!(w.gone_for_good(0));
+    }
 
     #[test]
     fn picks_fall_evenly_over_the_items() {
