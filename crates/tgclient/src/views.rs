@@ -25,11 +25,20 @@ use crate::{Drawn, Loaded, Local, Screen, Sim, effects, fog, sound, ui};
 #[derive(Resource, Default)]
 pub(crate) struct Viewed {
     units: usize,
-    buildings: usize,
+    /// Each of the sim's buildings' views, by index: `None` for one with no
+    /// model.
+    buildings: Vec<Option<Entity>>,
     cleared: usize,
     props: usize,
     /// The map's objects by id, for clearing scenery without searching.
     objects: HashMap<u32, Entity>,
+}
+
+impl Viewed {
+    /// The view of the sim's building at this index, if it has one.
+    pub(crate) fn building(&self, b: usize) -> Option<Entity> {
+        self.buildings.get(b).copied().flatten()
+    }
 }
 
 /// Draws one of the simulation's units.
@@ -244,16 +253,19 @@ pub(crate) fn setup(
         sim.0.units.len()
     );
     let mut missing = 0;
+    let mut buildings = Vec::with_capacity(map.buildings.len());
     for (i, b) in map.buildings.iter().enumerate() {
         debug_assert_eq!(sim.0.buildings[i].id, b.id);
         let thing = stored[&b.id];
         let (models, parts) = (&mut models, &mut assets.models());
         let owner = tgmap::owner(thing);
         let clock = ModelClock::default();
-        if spawn_building_view(&mut commands, models, parts, thing, owner, i, clock).is_none() {
-            missing += 1;
-        }
+        let view = spawn_building_view(&mut commands, models, parts, thing, owner, i, clock);
+        missing += usize::from(view.is_none());
+        buildings.push(view);
     }
+    // Any the sim has beyond the map's go without a view.
+    buildings.resize(sim.0.buildings.len().max(buildings.len()), None);
     info!(
         "{} buildings, {missing} without a model",
         sim.0.buildings.len()
@@ -295,7 +307,7 @@ pub(crate) fn setup(
         .insert(crate::scripted_camera::Scripted::default());
     commands.insert_resource(Viewed {
         units: sim.0.units.len(),
-        buildings: sim.0.buildings.len(),
+        buildings,
         cleared: sim.0.cleared.len(),
         // The map's own are drawn with its scenery.
         props: sim.0.props.len(),
@@ -421,7 +433,13 @@ pub(crate) fn spawn_views(
         );
     }
     viewed.units = sim.0.units.len();
-    for (b, building) in sim.0.buildings.iter().enumerate().skip(viewed.buildings) {
+    for (b, building) in sim
+        .0
+        .buildings
+        .iter()
+        .enumerate()
+        .skip(viewed.buildings.len())
+    {
         let (template, at) = (building.template.as_str(), building.position);
         let thing = standing(
             &drawn.0,
@@ -434,12 +452,12 @@ pub(crate) fn spawn_views(
         let (models, parts) = (&mut drawn.0, &mut assets.models());
         let owner = Some(building.owner);
         let clock = made_at(building.created, now);
-        if let Some(e) = spawn_building_view(&mut commands, models, parts, &thing, owner, b, clock)
-        {
+        let view = spawn_building_view(&mut commands, models, parts, &thing, owner, b, clock);
+        if let Some(e) = view {
             commands.entity(e).insert(DespawnOnExit(Screen::Match));
         }
+        viewed.buildings.push(view);
     }
-    viewed.buildings = sim.0.buildings.len();
     // Drawn as scenery is, so each plays its effects as it's first seen.
     for prop in &sim.0.props[viewed.props..] {
         let (template, at) = (prop.template.as_str(), prop.position);
@@ -497,6 +515,10 @@ pub(crate) fn clear_scenery(
         }
     }
     viewed.cleared = sim.0.cleared.len();
+    // A prop goes only as the sim steps, but may be drawn after it went.
+    if !sim.is_changed() && added.is_empty() {
+        return;
+    }
     for prop in sim.0.props.iter().filter(|p| p.gone) {
         if let Some(e) = viewed.objects.remove(&prop.id) {
             commands.entity(e).despawn();

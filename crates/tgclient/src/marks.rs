@@ -13,7 +13,7 @@ use tgrender::space::world;
 use tgsim::{Moved, Relation, World};
 
 use crate::ui_scale::{OnMap, overlaps_view, place_on_map, within_view};
-use crate::views::{BuildingView, UnitView};
+use crate::views::{BuildingView, UnitView, Viewed};
 use crate::{Focus, Loaded, Local, Screen, Selection, Sim, ui};
 
 /// The flat square marks are drawn on and their materials, one per
@@ -235,6 +235,7 @@ pub(crate) fn show_focus(
     (fixed, real): (Res<Time<Fixed>>, Res<Time<Real>>),
     (flashes, fog): (Res<Flashes>, Res<crate::fog::Fog>),
     units: Query<(&UnitView, Option<&GroundSize>)>,
+    viewed: Res<Viewed>,
     buildings: Query<(&BuildingView, &MapObject, Option<&Footprint>)>,
     mut shown: Query<ShownMark, (With<Mark>, Without<DrapedMark>)>,
     mut draped: Query<(Entity, &DrapedMark, &mut MeshMaterial3d<DecalMaterial>)>,
@@ -316,7 +317,8 @@ pub(crate) fn show_focus(
         }
         let building = &sim.0.buildings[b];
         let material = &marks.squares[tint(&sim.0, local.0, building.owner)];
-        if let Some((_, object, footprint)) = buildings.iter().find(|(v, ..)| v.building == b) {
+        let view = viewed.building(b).and_then(|e| buildings.get(e).ok());
+        if let Some((_, object, footprint)) = view {
             let [fx, fy, _] = object.0.head.facing;
             let size = claimed_size(building, footprint) / (1.0 - 2.0 * SQUARE_INSET);
             squares.push((b, size, [fx, fy], material.clone()));
