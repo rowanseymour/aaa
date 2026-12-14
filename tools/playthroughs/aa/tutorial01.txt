@@ -55,7 +55,7 @@ until 5 trigger 141
 click action.1                # Infantry Division HQ
 until 5 trigger 156
 until 120 trigger 154         # deployed
-advance 10                    # it drives out of the corps HQ
+until 30 still regiment_rus_hq_infantry   # out of the corps HQ
 pointer regiment_rus_hq_infantry
 mouse left
 until 30 trigger 155
@@ -75,7 +75,7 @@ until 5 trigger 129
 click action.10               # Ammo depot truck
 until 5 trigger 164
 until 120 trigger 163         # deployed
-advance 10                    # it drives out of the corps HQ
+until 30 still rus_truck_ammo   # out of the corps HQ
 pointer rus_truck_ammo
 mouse left
 until 10 trigger 183

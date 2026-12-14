@@ -21,6 +21,15 @@ pub(crate) struct Scripted {
     cutscene: bool,
 }
 
+impl Scripted {
+    /// Whether the map's script is moving the view, or has made a move for
+    /// `player` not yet started.
+    pub(crate) fn panning(&self, triggers: &tgsim::Triggers, player: Option<u32>) -> bool {
+        let new = triggers.views.get(self.seen..).unwrap_or_default();
+        self.moving.is_some() || new.iter().any(|m| Some(m.player) == player)
+    }
+}
+
 /// A view move under way.
 struct Move {
     from: Pose,

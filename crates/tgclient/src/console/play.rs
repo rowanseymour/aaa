@@ -310,13 +310,17 @@ fn listed(sim: &tgsim::World, args: &[&str]) -> Vec<String> {
         })
         .map(|r| {
             let o = &sim.organizations[r];
-            line(
+            let line = line(
                 "organization",
                 o.template.as_str(),
                 o.id,
                 o.owner,
                 sim.centre(r),
-            )
+            );
+            match sim.survivors(r).any(|u| sim.units[u].moving()) {
+                true => line + ", moving",
+                false => line,
+            }
         });
     let flares = (sim.flares.iter())
         .filter(|f| wanted(f.owner, f.template.as_str()))
@@ -1302,6 +1306,26 @@ mod tests {
         );
         assert_eq!(objects(&sim, &["SQUAD"]), all);
         assert_eq!(objects(&sim, &["3"]), "nothing on the map");
+    }
+
+    #[test]
+    fn objects_says_which_organizations_are_moving() {
+        let mut sim = crate::orders::testing::fresh();
+        let command = tgsim::Command::Move {
+            organization: 0,
+            to: [40.0, 10.0],
+            facing: None,
+        };
+        sim.apply(1, command).unwrap();
+        for _ in 0..4 {
+            sim.tick();
+        }
+        assert_eq!(
+            objects(&sim, &["1"]).split(" at ").next(),
+            Some("organization squad 1 of kingdom 1")
+        );
+        assert!(objects(&sim, &["1"]).ends_with(", moving"));
+        assert!(!objects(&sim, &["2"]).ends_with(", moving"));
     }
 
     #[test]

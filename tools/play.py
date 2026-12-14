@@ -16,7 +16,7 @@ A playthrough file is lines of these, with # starting a comment:
     seed <n>                      what the match's chances are drawn from
                                   (default 1)
     <console line>                an action, sent to the console as is
-    advance <s>                   waits until s more game seconds have gone
+    wait <s>                      waits until s more game seconds have gone
     until <s> trigger <id> [n]    waits until the trigger has run, or run n
                                   times, for at most s game seconds
     until <s> objective <name> active|completed|failed
@@ -25,6 +25,10 @@ A playthrough file is lines of these, with # starting a comment:
     until <s> exists <what>...    ... until `objects <what>...` lists
                                   something, e.g. a template and a kingdom
     until <s> gone <what>...      ... until it lists nothing
+    until <s> still <what>...     ... until it lists something, none of it
+                                  moving
+    until <s> still camera        ... until the map's script isn't moving
+                                  the view
     until <s> over                ... until the match is over
     expect <kingdom> won|lost     fails unless the kingdom, by name, has
 
@@ -56,9 +60,9 @@ ROOT = Path(__file__).resolve().parent.parent
 ALLOWED = {
     "ui", "click", "drag", "slide", "hover", "pointer", "mouse", "press", "ask",
     "skipcutscene", "lookat", "camera", "zoom", "yaw", "pitch", "defaultangles",
-    "screenshot", "echo", "wait",
+    "screenshot", "echo",
     "outcome", "objectives", "heroes", "settlements", "triggers", "objects",
-    "perf", "record", "save",
+    "perf", "record", "save", "time",
 }
 
 
@@ -121,6 +125,14 @@ def listed(console, what):
     return console.say("objects " + " ".join(what)) != "nothing on the map"
 
 
+def still(console, what):
+    """Whether what's named stands still: the view, or things `objects` lists."""
+    if what == ["camera"]:
+        return not console.say("lookat").endswith(", panning")
+    lines = console.say("objects " + " ".join(what)).splitlines()
+    return lines != ["nothing on the map"] and not any(l.endswith(", moving") for l in lines)
+
+
 def over(console):
     return console.say("outcome").startswith("match over")
 
@@ -159,11 +171,12 @@ class Run:
                 and w[4] in ("active", "completed", "failed"),
                 "exists": lambda w: len(w) > 3,
                 "gone": lambda w: len(w) > 3,
+                "still": lambda w: len(w) > 3,
                 "over": lambda w: len(w) == 3,
             }
             ok = (len(words) >= 3 and is_number(words[1])
                   and words[2] in shapes and shapes[words[2]](words))
-        elif verb == "advance":
+        elif verb == "wait":
             ok = len(words) == 2 and is_number(words[1])
         elif verb == "expect":
             ok = len(words) == 3 and words[2] in ("won", "lost")
@@ -203,9 +216,8 @@ class Run:
                         self.until(console, words)
                     elif words[0] == "expect":
                         self.expect(console, words)
-                    elif words[0] == "advance":
-                        self.advance(console, float(words[1]))
-                        self.clock(console)
+                    elif words[0] == "wait":
+                        self.wait(console, float(words[1]))
                     else:
                         answer = console.say(line)
                         if self.args.verbose and answer:
@@ -246,10 +258,10 @@ class Run:
 
     def clock(self, console):
         """Reads the game time, playing none."""
-        self.now = float(console.say("advance 0").removeprefix("at "))
+        self.now = float(console.say("time").removeprefix("at "))
         return self.now
 
-    def advance(self, console, seconds):
+    def wait(self, console, seconds):
         """Waits for the match to play `seconds` on."""
         self.until(console, [None, str(seconds), None], lambda: False, quiet=True)
 
@@ -268,6 +280,8 @@ class Run:
             met = lambda: listed(console, words[3:])
         elif kind == "gone":
             met = lambda: not listed(console, words[3:])
+        elif kind == "still":
+            met = lambda: still(console, words[3:])
         else:
             met = lambda: over(console)
         until = self.clock(console) + limit

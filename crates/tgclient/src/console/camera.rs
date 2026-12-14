@@ -40,10 +40,12 @@ pub(crate) fn place(ground: &tgmap::Ground, x: &str, y: &str) -> Result<[f32; 2]
 
 pub(crate) fn look_at(world: &mut World, args: &[&str]) -> Reply {
     let thing = thing(world, args);
+    let panning = panning(world);
     with_camera(world, |cam, ground| match args {
         [] => {
             let [x, y] = map_point(cam.focus);
-            Ok(format!("{x:.1} {y:.1}"))
+            let panning = if panning { ", panning" } else { "" };
+            Ok(format!("{x:.1} {y:.1}{panning}"))
         }
         [x, y] => {
             let [x, y] = place(ground, x, y)?;
@@ -57,6 +59,20 @@ pub(crate) fn look_at(world: &mut World, args: &[&str]) -> Reply {
         }
         _ => Err(usage("lookat")),
     })
+}
+
+/// Whether the map's script is moving the view.
+fn panning(world: &World) -> bool {
+    let player = world.get_resource::<crate::Local>().and_then(|l| l.0);
+    let (Some(sim), Some(mut scripted)) = (
+        world.get_resource::<crate::Sim>(),
+        world.try_query::<&crate::scripted_camera::Scripted>(),
+    ) else {
+        return false;
+    };
+    scripted
+        .iter(world)
+        .any(|s| s.panning(&sim.0.triggers, player))
 }
 
 /// Where the thing a lone word names is, by id or template, for pointing

@@ -184,7 +184,7 @@ pub(crate) const VERBS: &[Verb] = &[
     verb(
         "lookat",
         "[x y | thing]",
-        "points the camera at a place on the map, in metres, or at a thing, by id or template; without one, says where it points",
+        "points the camera at a place on the map, in metres, or at a thing, by id or template; without one, says where it points, and whether the map's script is moving it",
         |world, args, _| look_at(world, args),
     )
     .original()
@@ -355,7 +355,7 @@ pub(crate) const VERBS: &[Verb] = &[
     verb(
         "objects",
         "[kingdom | template ...]",
-        "lists the buildings, organizations and flares on the map, each with its template, id, kingdom and place; given kingdoms, by name or id, or templates, only those, a word that names a kingdom taken as one",
+        "lists the buildings, organizations and flares on the map, each with its template, id, kingdom and place, and whether it's moving; given kingdoms, by name or id, or templates, only those, a word that names a kingdom taken as one",
         |world, args, _| Ok(objects(&world.resource::<Sim>().0, args)),
     )
     .dev()
@@ -532,6 +532,13 @@ pub(crate) const VERBS: &[Verb] = &[
         |world, args, _| advance(world, args),
     )
     .dev()
+    .in_match(),
+    verb(
+        "time",
+        "",
+        "says how far into the match it is, in seconds of game time",
+        |world, _, _| Ok(format!("at {:.3}", world.resource::<Sim>().0.time)),
+    )
     .in_match(),
     verb(
         "perf",

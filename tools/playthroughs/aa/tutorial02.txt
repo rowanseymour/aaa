@@ -5,7 +5,7 @@ map tutorial02
 # corps HQ and the stranded infantry division HQ.
 until 60 trigger 29
 until 30 trigger 30
-advance 3                     # the camera pans to the corps HQ
+until 10 still camera         # it pans to the corps HQ
 lookat 4097
 pointer 4097
 mouse left
@@ -15,6 +15,7 @@ until 5 trigger 33
 click action.9                # Supply depot truck
 until 5 trigger 36
 until 60 exists usa_truck_supply kingdom_0
+until 30 still usa_truck_supply   # out of the corps HQ
 lookat usa_truck_supply
 pointer usa_truck_supply
 mouse left
@@ -26,7 +27,7 @@ until 120 trigger 37
 # Send a plane from the airfield to recon the city, then an air strike on
 # the bunker it finds.
 until 60 trigger 41
-wait 12                       # the camera pans for 10 real seconds
+until 20 still camera         # it pans for 10 real seconds
 lookat 7742
 pointer 7742
 mouse left
@@ -37,7 +38,7 @@ lookat 77 138
 pointer 77 138
 mouse left
 until 120 trigger 46
-advance 6                     # the camera pans to the bunker
+until 10 still camera         # it pans to the bunker
 lookat 7742
 pointer 7742
 mouse left
@@ -94,7 +95,7 @@ lookat 4397
 pointer 4397
 mouse left
 until 20 trigger 73
-advance 4                     # the camera pans to the shore
+until 10 still camera         # it pans to the shore
 click action.10               # Bombard
 until 5 trigger 75
 lookat 8140
@@ -137,7 +138,7 @@ pointer 142 242
 mouse left
 until 30 trigger 104
 until 60 exists usa_truck_corps_amphibious kingdom_0
-advance 10                    # it drives off the boat
+until 30 still usa_truck_corps_amphibious   # off the boat
 lookat usa_truck_corps_amphibious
 pointer usa_truck_corps_amphibious
 mouse left

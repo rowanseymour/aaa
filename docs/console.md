@@ -27,7 +27,7 @@ How lines are written, and how scripts and a port feed them in, is in [the conso
 | `ask intent` | asks for what a hotkey file names, as its key would, e.g. ActorCommand stop |  |  |
 | `wait seconds` | lets that long go by before the next command | ✓ |  |
 | `skipcutscene` | hurries on the scripted scene playing, as Escape does, and lets it end before the next command |  | ✓ |
-| `lookat [x y \| thing]` | points the camera at a place on the map, in metres, or at a thing, by id or template; without one, says where it points | ✓ | ✓ |
+| `lookat [x y \| thing]` | points the camera at a place on the map, in metres, or at a thing, by id or template; without one, says where it points, and whether the map's script is moving it | ✓ | ✓ |
 | `camera x y [height] [pitch]` | points the camera at x y from a height above the ground in metres, looking a pitch in degrees down | ✓ | ✓ |
 | `zoom [0-1]` | zooms from 0, all the way out, to 1, all the way in; without a level, says it | ✓ | ✓ |
 | `yaw [degrees]` | turns the camera to look that far counter-clockwise from the map's x axis; without, back to the game's | ✓ | ✓ |
@@ -62,6 +62,7 @@ How lines are written, and how scripts and a port feed them in, is in [the conso
 | `build organization template x y [degrees]` | sends an organization, by its id, to put up a building of template at x y, facing that far counter-clockwise from the map's x axis |  | ✓ |
 | `repair organization building` | sends an organization, by its id, to repair a building, by its id |  | ✓ |
 | `cancelsite` | calls off the selected building site |  | ✓ |
+| `time` | says how far into the match it is, in seconds of game time |  | ✓ |
 | `record [file]` | says how many steps the match has played, how many orders it's carried out and its hash, which copies of a match share while they've played out the same way; given a file, keeps the match so far there as a film, for tgserver to play again |  | ✓ |
 | `gamespeed [speed]` | runs the game that many times as fast, 0.05 to 16; without, says how fast | ✓ |  |
 | `gamepause [1/0]` | pauses or resumes the game; without, switches | ✓ |  |
@@ -84,7 +85,7 @@ These run only with --dev, in a match no other machine shares.
 | `playerkingdom [kingdom]` | plays as a kingdom, by name or id; without one, lists them | ✓ | ✓ |
 | `missionwon kingdom` | has a kingdom, by name or id, win the match |  | ✓ |
 | `missionlost kingdom` | has a kingdom, by name or id, lose the match |  | ✓ |
-| `objects [kingdom \| template ...]` | lists the buildings, organizations and flares on the map, each with its template, id, kingdom and place; given kingdoms, by name or id, or templates, only those, a word that names a kingdom taken as one |  | ✓ |
+| `objects [kingdom \| template ...]` | lists the buildings, organizations and flares on the map, each with its template, id, kingdom and place, and whether it's moving; given kingdoms, by name or id, or templates, only those, a word that names a kingdom taken as one |  | ✓ |
 | `triggers [id]` | lists the map's triggers, each with its id, its name, whether it's active or repeats and when it last ran; given an id, that one with its events, conditions and effects |  | ✓ |
 | `stranded` | lists the units standing where they'd have no room if the match were saved and loaded: off the map or on ground they can't cross |  | ✓ |
 | `destroyselected` | destroys the selected organizations | ✓ | ✓ |
