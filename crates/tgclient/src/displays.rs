@@ -383,23 +383,13 @@ impl Icons {
         images: &mut Assets<Image>,
         formats: CompressedImageFormats,
     ) -> Handle<Image> {
-        let svg = path.to_ascii_lowercase().ends_with(".svg");
-        let height = if svg { height } else { 0 };
+        let height = if textures::is_svg(path) { height } else { 0 };
         if let Some((drawn, image)) = self.0.get(path)
             && *drawn == height
         {
             return image.clone();
         }
-        let image = match game.read(path) {
-            None => {
-                warn!("no {path} in the data");
-                None
-            }
-            Some(bytes) if svg => (textures::svg(&bytes, Some(height), true))
-                .map_err(|e| warn!("{path}: {e}"))
-                .ok(),
-            Some(bytes) => textures::decode(&bytes, path, formats, true),
-        };
+        let image = textures::read_at(game, path, Some(height), formats, true);
         let image = image.map_or(TRANSPARENT_IMAGE_HANDLE, |i| images.add(i));
         self.0.insert(path.to_string(), (height, image.clone()));
         image

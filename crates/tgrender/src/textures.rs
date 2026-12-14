@@ -22,6 +22,28 @@ pub fn read(
     decode(&game.read(path)?, path, formats, srgb)
 }
 
+/// Reads the image file at archive path `path` as [`decode_at`] decodes
+/// it, warning if it isn't there or can't be decoded.
+pub fn read_at(
+    game: &GameData,
+    path: &str,
+    height: Option<u32>,
+    formats: CompressedImageFormats,
+    srgb: bool,
+) -> Option<Image> {
+    let Some(bytes) = game.read(path) else {
+        warn!("no {path} in the data");
+        return None;
+    };
+    decode_at(&bytes, path, height, formats, srgb)
+}
+
+/// Whether the image file named `name` is an SVG, drawn at whatever size
+/// it's asked for rather than its own.
+pub fn is_svg(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".svg")
+}
+
 /// Decodes an image file by its name's extension, warning if it can't:
 /// `srgb` for one the interface draws, not the world (see [`crate::stored`]).
 /// An SVG is drawn at the size it gives itself.
@@ -31,12 +53,24 @@ pub fn decode(
     formats: CompressedImageFormats,
     srgb: bool,
 ) -> Option<Image> {
-    let ext = name.rsplit('.').next()?.to_ascii_lowercase();
-    if ext == "svg" {
-        return svg(bytes, None, srgb)
+    decode_at(bytes, name, None, formats, srgb)
+}
+
+/// Decodes an image file as [`decode`] does, but an SVG `height` texels
+/// down, if given, as [`svg`] draws it.
+pub fn decode_at(
+    bytes: &[u8],
+    name: &str,
+    height: Option<u32>,
+    formats: CompressedImageFormats,
+    srgb: bool,
+) -> Option<Image> {
+    if is_svg(name) {
+        return svg(bytes, height, srgb)
             .map_err(|e| warn!("{name}: {e}"))
             .ok();
     }
+    let ext = name.rsplit('.').next()?.to_ascii_lowercase();
     Image::from_buffer(
         bytes,
         ImageType::Extension(&ext),
@@ -368,6 +402,9 @@ mod tests {
         assert!(decode(b"<svg", "b.svg", CompressedImageFormats::NONE, true).is_none());
         let image = svg(bytes, Some(8), true).unwrap();
         assert_eq!(image.size(), UVec2::new(16, 8));
+        let image = decode_at(bytes, "a.svg", Some(8), CompressedImageFormats::NONE, true);
+        assert_eq!(image.unwrap().size(), UVec2::new(16, 8));
+        assert!(is_svg("a.SVG") && !is_svg("a.tga"));
         let huge = br#"<svg xmlns="http://www.w3.org/2000/svg" width="20000" height="1"/>"#;
         assert!(decode(huge, "c.svg", CompressedImageFormats::NONE, true).is_none());
     }
