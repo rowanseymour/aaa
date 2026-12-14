@@ -147,6 +147,14 @@ impl Console {
 }
 
 impl Console {
+    /// Whether it has lines to run, or frames to let go by before the next,
+    /// and isn't waiting on the clock, so nothing needs frames to take their
+    /// time.
+    pub(crate) fn busy(&self) -> bool {
+        let clocked = self.until.is_some() || self.scene_since.is_some();
+        !clocked && (self.settling > 0 || !self.queued.is_empty())
+    }
+
     /// Whether the command that last ran is still at work.
     fn waiting(&self) -> bool {
         self.shots > 0 || self.settling > 0 || self.until.is_some() || self.scene_since.is_some()
@@ -429,6 +437,19 @@ mod tests {
 
     use super::verbs::{DEV_ONLY, VERBS, developing};
     use super::*;
+
+    #[test]
+    fn busy_with_work_to_run_but_not_while_waiting_on_the_clock() {
+        let mut console = Console::default();
+        assert!(!console.busy());
+        console.settling = 1;
+        assert!(console.busy());
+        console.settling = 0;
+        console.queued.push_back(Step::Line("echo a".into(), None));
+        assert!(console.busy());
+        console.until = Some(1.0);
+        assert!(!console.busy());
+    }
 
     /// A world the console can run in, and what it has said since.
     fn console() -> World {

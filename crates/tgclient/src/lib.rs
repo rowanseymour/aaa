@@ -607,13 +607,23 @@ pub fn run(program: Program) -> ExitCode {
             // match catches the same moment however fast the machine draws.
             true => _ = app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(frame)),
             // Nothing else holds a run without a window to the speed one is
-            // drawn at, and so the match to the speed it's played at.
+            // drawn at, and so the match to the speed it's played at. The
+            // console's work cuts the wait short, as the match's time keeps
+            // to the clock whatever the frames take, so a script driving it
+            // isn't held a frame for each line.
             false => {
                 _ = app.add_systems(
                     Last,
-                    move |mut drawn: bevy::ecs::system::Local<Option<Instant>>| {
+                    move |mut drawn: bevy::ecs::system::Local<Option<Instant>>,
+                          remote: Option<Res<console::Remote>>,
+                          console: Option<Res<console::Console>>| {
                         let left = drawn.and_then(|at| frame.checked_sub(at.elapsed()));
-                        std::thread::sleep(left.unwrap_or_default());
+                        let left = left.unwrap_or_default();
+                        match remote {
+                            _ if console.is_some_and(|c| c.busy()) => {}
+                            Some(remote) => remote.wait(left),
+                            None => std::thread::sleep(left),
+                        }
                         *drawn = Some(Instant::now());
                     },
                 )
