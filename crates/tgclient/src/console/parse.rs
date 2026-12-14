@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use crate::{Raising, Selection, Sim};
 
 use super::Console;
-use super::verbs::VERBS;
+use super::verbs::{VERBS, find};
 
 /// A line's commands, each split into words.
 pub(crate) fn commands(line: &str) -> Vec<Vec<String>> {
@@ -55,49 +55,59 @@ pub(crate) fn commands(line: &str) -> Vec<Vec<String>> {
     out
 }
 
-/// What tab offers after `before` on the line: verbs first, then the
-/// templates `create` can raise or the kingdoms.
-fn completions(world: &mut World, before: &str) -> Vec<String> {
+/// What tab offers after `before` on the line: the verbs, or what the verb
+/// being given its first word says it takes.
+fn completions(world: &World, before: &str) -> Vec<String> {
     // A line's last command is the one being typed.
     let last = before.rsplit(';').next().unwrap_or("");
     let words = commands(last).pop().unwrap_or_default();
-    let in_match = world.contains_resource::<Sim>();
     match words.as_slice() {
-        [] => VERBS.iter().map(|v| v.name.to_string()).collect(),
-        [verb] if verb.eq_ignore_ascii_case("help") => {
-            VERBS.iter().map(|v| v.name.to_string()).collect()
-        }
-        [verb] if verb.eq_ignore_ascii_case("create") && in_match => world
-            .resource::<Raising>()
-            .0
-            .templates()
-            .iter()
-            .map(|t| t.to_string())
-            .collect(),
-        [verb] if verb.eq_ignore_ascii_case("commission") && in_match => {
-            let sim = &world.resource::<Sim>().0;
-            let building = world.resource::<Selection>().building();
-            let template = building.map_or("", |b| sim.buildings[b].template.as_str());
-            let raising = &world.resource::<Raising>().0;
-            raising
-                .list(template)
-                .iter()
-                .map(|t| t.to_string())
-                .collect()
-        }
-        [verb] if verb.eq_ignore_ascii_case("research") && in_match => {
-            let sim = &world.resource::<Sim>().0;
-            let building = world.resource::<Selection>().building();
-            (building.map_or(&[][..], |b| sim.research_list(b)).iter())
-                .map(|r| r.technology.to_string())
-                .collect()
-        }
-        [verb] if verb.to_ascii_lowercase().ends_with("kingdom") && in_match => {
-            let players = &world.resource::<Sim>().0.sides.players;
-            players.iter().map(|p| quote(&p.name)).collect()
-        }
+        [] => verb_names(world),
+        [name] => match find(name) {
+            Some(verb) if !verb.in_match || world.contains_resource::<Sim>() => {
+                verb.completes.map_or_else(Vec::new, |with| with(world))
+            }
+            _ => Vec::new(),
+        },
         _ => Vec::new(),
     }
+}
+
+pub(super) fn verb_names(_: &World) -> Vec<String> {
+    VERBS.iter().map(|v| v.name.to_string()).collect()
+}
+
+/// The templates `create` can raise.
+pub(super) fn raisable(world: &World) -> Vec<String> {
+    let templates = world.resource::<Raising>().0.templates();
+    templates.iter().map(|t| t.to_string()).collect()
+}
+
+/// The templates the selected building lists.
+pub(super) fn listed_templates(world: &World) -> Vec<String> {
+    let sim = &world.resource::<Sim>().0;
+    let building = world.resource::<Selection>().building();
+    let template = building.map_or("", |b| sim.buildings[b].template.as_str());
+    let raising = &world.resource::<Raising>().0;
+    raising
+        .list(template)
+        .iter()
+        .map(|t| t.to_string())
+        .collect()
+}
+
+/// The technologies the selected building lists.
+pub(super) fn listed_research(world: &World) -> Vec<String> {
+    let sim = &world.resource::<Sim>().0;
+    let building = world.resource::<Selection>().building();
+    (building.map_or(&[][..], |b| sim.research_list(b)).iter())
+        .map(|r| r.technology.to_string())
+        .collect()
+}
+
+pub(super) fn kingdoms(world: &World) -> Vec<String> {
+    let players = &world.resource::<Sim>().0.sides.players;
+    players.iter().map(|p| quote(&p.name)).collect()
 }
 
 pub(crate) fn quote(word: &str) -> String {
@@ -182,5 +192,18 @@ mod tests {
         assert!(words("#changeres 640 480 1").is_empty());
         assert_eq!(words("zoom 1; // the rest"), [["zoom", "1"]]);
         assert_eq!(words("echo a#b"), [["echo", "a#b"]]);
+    }
+
+    #[test]
+    fn completes_from_the_verb_table() {
+        let world = World::new();
+        let verbs = completions(&world, "");
+        assert!(verbs.iter().any(|v| v == "help"));
+        assert_eq!(completions(&world, "zoom 1; Help "), verbs);
+        assert_eq!(completions(&world, "? "), verbs);
+        assert!(completions(&world, "echo ").is_empty());
+        assert!(completions(&world, "help zoom ").is_empty());
+        // Its choices come from the match, so there are none outside one.
+        assert!(completions(&world, "create ").is_empty());
     }
 }

@@ -10,7 +10,7 @@ use super::interface::{
     ask, click, drag, game_pause, game_speed, hover, mouse, pointer, press, resolution, screenshot,
     set, skip_cutscene, slide, toggle_uvar, ui, ui_scale, ui_tint, wait,
 };
-use super::parse::commands;
+use super::parse::{commands, kingdoms, listed_research, listed_templates, raisable, verb_names};
 use super::play::{
     advance, air_attack, air_recon, attach, attach_hero, build, building_order, commission, create,
     decide, destroy_selected, detach_hero, disband, escort, heroes, objectives, objects, order,
@@ -27,6 +27,8 @@ pub(crate) struct Verb {
     pub(crate) does: &'static str,
     /// Carries it out, given its words and how deep in files it's run.
     run: fn(&mut World, &[&str], usize) -> Reply,
+    /// What tab offers for its first word, if anything.
+    pub(crate) completes: Option<fn(&World) -> Vec<String>>,
     /// It's for developing the game, so runs only where [`developing`] lets it.
     pub(crate) dev: bool,
     /// It runs only during a match.
@@ -47,6 +49,7 @@ pub(super) const fn verb(
         args,
         does,
         run,
+        completes: None,
         dev: false,
         in_match: false,
         original: false,
@@ -61,6 +64,13 @@ impl Verb {
     const fn original(self) -> Verb {
         Verb {
             original: true,
+            ..self
+        }
+    }
+
+    const fn completes(self, with: fn(&World) -> Vec<String>) -> Verb {
+        Verb {
+            completes: Some(with),
             ..self
         }
     }
@@ -80,7 +90,8 @@ pub(crate) const VERBS: &[Verb] = &[
         "lists the verbs, or says how to use one; also ?",
         |_, args, _| help(args),
     )
-    .original(),
+    .original()
+    .completes(verb_names),
     verb(
         "echo",
         "text",
@@ -242,7 +253,8 @@ pub(crate) const VERBS: &[Verb] = &[
     )
     .original()
     .dev()
-    .in_match(),
+    .in_match()
+    .completes(raisable),
     verb(
         "placementkingdom",
         "[kingdom]",
@@ -251,7 +263,8 @@ pub(crate) const VERBS: &[Verb] = &[
     )
     .original()
     .dev()
-    .in_match(),
+    .in_match()
+    .completes(kingdoms),
     verb(
         "playerkingdom",
         "[kingdom]",
@@ -260,7 +273,8 @@ pub(crate) const VERBS: &[Verb] = &[
     )
     .original()
     .dev()
-    .in_match(),
+    .in_match()
+    .completes(kingdoms),
     verb(
         "outcome",
         "",
@@ -396,14 +410,16 @@ pub(crate) const VERBS: &[Verb] = &[
         "asks the selected building to commission a template it lists, or with x y, one that's flown or shipped in, to deliver it there, as the selected units that recruit, such as battleships, do; a settlement's company can be led by a hero from the pool",
         |world, args, _| commission(world, args),
     )
-    .in_match(),
+    .in_match()
+    .completes(listed_templates),
     verb(
         "research",
         "technology",
         "asks the selected building to research a technology it lists",
         |world, args, _| research(world, args),
     )
-    .in_match(),
+    .in_match()
+    .completes(listed_research),
     verb(
         "usefactionability",
         "n x y",
