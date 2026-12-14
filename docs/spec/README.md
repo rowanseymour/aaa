@@ -58,58 +58,12 @@ asked = <date asked>
 - A link's `#fragment` names a topic (its title in kebab case) or a
   rule ID.
 
-## Index
+## Finding a rule
 
 Each subject lives in one spec; others link to it rather than repeat it.
-A new spec goes under the heading it fits.
-
-- **The map**: [terrain](terrain.toml) (ground height and terrain
-  properties), [objects](objects.toml) (shapes, blocking, zones),
-  [scenery](scenery.toml), [fog](fog.toml), [minimap](minimap.toml) (its
-  ground colours, fog shading and things' marks),
-  [lighting](lighting.toml) (the sun and AA's Time of Day).
-- **Units in play**: [movement](movement.toml), [combat](combat.toml),
-  [morale](morale.toml) (morale, routing and a regiment's experience),
-  [rampaging](rampaging.toml) (herds and sandstorms wandering on their own),
-  [supply](supply.toml), [deliveries](deliveries.toml),
-  [airfields](airfields.toml) (aircraft stock, air attacks, recon, defence),
-  [stances](stances.toml) (kneeling, prone, damage and death looks,
-  entrenchment).
-- **Sides and their economy**: [players](players.toml) (how sides stand
-  towards each other, handicaps), [economy](economy.toml),
-  [recruiting](recruiting.toml) (what's offered, cost and limits, where
-  recruits appear), [buildings](buildings.toml) (packing, cities, siege,
-  capture, selling), [construction](construction.toml) (building sites
-  and repair), [research](research.toml), [special
-  operations](special-ops.toml), [settlements](settlements.toml) (Kohan II's
-  centres, settlements and denizens), [companies](companies.toml) (Kohan
-  II's company make-up and heroes).
-- **The match**: [match start](match-start.toml) (placeholders, random
-  things, start locations, what a side starts with), [random
-  maps](random-maps.toml) (the generator and its settings),
-  [objectives](objectives.toml), [triggers](triggers.toml) (how a map's
-  triggers run), [outcome](outcome.toml),
-  [game events](game-events.toml), [multiplayer](multiplayer.toml),
-  [computer players](computer-players.toml) (how the AI plays: profiles,
-  moods, goals and what it knows),
-  [campaigns](campaigns.toml) (the campaign screen, mission order,
-  debriefing and progress), [World War II campaign](world-war.toml) (the
-  campaign map: territories, turns, armies, buying),
-  [World War II battles](world-war-battles.toml) (its battles, quick
-  resolve and the matches that play them), [World War II computer
-  player](world-war-ai.toml).
-- **Interface**: [interface](interface.toml) (the in-match screen's
-  layout, scaling and skins), [selection](selection.toml),
-  [commands](commands.toml), [team commands](team-commands.toml) (the ally
-  page, flares, giving and asking, report),
-  [object display](object-display.toml), [messages](messages.toml),
-  [politics](politics.toml) (the list of sides and how they stand).
-- **Sound and look**: [sounds](sounds.toml), [music](music.toml),
-  [effects](effects.toml), [particles](particles.toml), [models](models.toml).
-- **Data**: [data files](data.toml) (loading, textures, string
-  tables), [saved state](saved-state.toml), [saved games](saved-games.toml)
-  (the files, and the Save and Load dialogs), [games](games.toml) (what the
-  engine fixes and what each game's data decides, across AA and Kohan II).
+[`tools/spec.py`](../../tools/spec.py) lists the specs with what each
+covers, finds rules by their words, shows one rule or topic, and says
+which rules the code cites.
 
 ## What goes in
 
