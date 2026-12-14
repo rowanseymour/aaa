@@ -144,8 +144,8 @@ pub(crate) const VERBS: &[Verb] = &[
     ),
     verb(
         "pointer",
-        "[x y | off]",
-        "puts the cursor on the map at x y, in metres, in place of the window's; off gives it back; without, says where it is",
+        "[x y | thing | off]",
+        "puts the cursor on the map at x y, in metres, or on a thing, by id or template (one of the player's first), in place of the window's; off gives it back; without, says where it is",
         |world, args, _| pointer(world, args),
     )
     .in_match(),
@@ -183,8 +183,8 @@ pub(crate) const VERBS: &[Verb] = &[
     .in_match(),
     verb(
         "lookat",
-        "[x y]",
-        "points the camera at a place on the map, in metres; without one, says where it points",
+        "[x y | thing]",
+        "points the camera at a place on the map, in metres, or at a thing, by id or template; without one, says where it points",
         |world, args, _| look_at(world, args),
     )
     .original()

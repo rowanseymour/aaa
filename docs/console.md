@@ -21,13 +21,13 @@ How lines are written, and how scripts and a port feed them in, is in [the conso
 | `drag from to` | drags a part of the interface onto another, by their ids, e.g. lobby.side1 (a lobby's first slot) onto lobby.team.team-2 (a team's header) |  |  |
 | `slide slider share` | moves a slider, by its id, e.g. random.terrain.1 (a random map's first terrain), from 0 at its start to 1 at its end |  |  |
 | `hover [button]` | holds the pointer over a button, or a part that says something when hovered, by its id, as the mouse would be; without one, takes it off |  |  |
-| `pointer [x y \| off]` | puts the cursor on the map at x y, in metres, in place of the window's; off gives it back; without, says where it is |  | ✓ |
+| `pointer [x y \| thing \| off]` | puts the cursor on the map at x y, in metres, or on a thing, by id or template (one of the player's first), in place of the window's; off gives it back; without, says where it is |  | ✓ |
 | `mouse [shift-\|ctrl-\|alt-]left \| right` | clicks a mouse button where the cursor is, with those keys held |  |  |
 | `press key` | presses a key as a hotkey file writes it, e.g. esc, f1 or ctrl-s |  |  |
 | `ask intent` | asks for what a hotkey file names, as its key would, e.g. ActorCommand stop |  |  |
 | `wait seconds` | lets that long go by before the next command | ✓ |  |
 | `skipcutscene` | hurries on the scripted scene playing, as Escape does, and lets it end before the next command |  | ✓ |
-| `lookat [x y]` | points the camera at a place on the map, in metres; without one, says where it points | ✓ | ✓ |
+| `lookat [x y \| thing]` | points the camera at a place on the map, in metres, or at a thing, by id or template; without one, says where it points | ✓ | ✓ |
 | `camera x y [height] [pitch]` | points the camera at x y from a height above the ground in metres, looking a pitch in degrees down | ✓ | ✓ |
 | `zoom [0-1]` | zooms from 0, all the way out, to 1, all the way in; without a level, says it | ✓ | ✓ |
 | `yaw [degrees]` | turns the camera to look that far counter-clockwise from the map's x axis; without, back to the game's | ✓ | ✓ |

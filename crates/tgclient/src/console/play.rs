@@ -239,6 +239,48 @@ pub(crate) fn objects(sim: &tgsim::World, args: &[&str]) -> String {
     }
 }
 
+/// Where to point at the thing `word` names, by id or by template, for a
+/// click on it to land on it: a building's place, or for an organization
+/// the place of its member nearest its centre. Of several with a template,
+/// one of `player`'s.
+pub(crate) fn thing_at(
+    sim: &tgsim::World,
+    player: Option<u32>,
+    word: &str,
+) -> Result<[f32; 2], String> {
+    let id: Option<u32> = word.parse().ok();
+    let named = |thing_id: u32, template: &str| match id {
+        Some(id) => thing_id == id,
+        None => template.eq_ignore_ascii_case(word),
+    };
+    let buildings = (sim.buildings.iter())
+        .filter(|b| !b.gone() && named(b.id, b.template.as_str()))
+        .map(|b| (b.owner, b.position));
+    let organizations = (0..sim.organizations.len())
+        .filter(|&r| !sim.destroyed(r))
+        .filter(|&r| {
+            named(
+                sim.organizations[r].id,
+                sim.organizations[r].template.as_str(),
+            )
+        })
+        .map(|r| {
+            let centre = sim.centre(r);
+            let away = |u: &usize| {
+                let [x, y] = sim.units[*u].position;
+                (x - centre[0]).powi(2) + (y - centre[1]).powi(2)
+            };
+            let nearest = sim.survivors(r).min_by(|a, b| away(a).total_cmp(&away(b)));
+            let at = nearest.map_or(centre, |u| sim.units[u].position);
+            (sim.organizations[r].owner, at)
+        });
+    let found: Vec<(u32, [f32; 2])> = buildings.chain(organizations).collect();
+    let own = found.iter().find(|(owner, _)| Some(*owner) == player);
+    own.or(found.first())
+        .map(|&(_, at)| at)
+        .ok_or_else(|| format!("nothing on the map is {word}"))
+}
+
 /// [`objects`]' lines.
 fn listed(sim: &tgsim::World, args: &[&str]) -> Vec<String> {
     let (mut kingdoms, mut templates) = (Vec::new(), Vec::new());
@@ -1260,6 +1302,15 @@ mod tests {
         );
         assert_eq!(objects(&sim, &["SQUAD"]), all);
         assert_eq!(objects(&sim, &["3"]), "nothing on the map");
+    }
+
+    #[test]
+    fn thing_at_finds_a_member_by_id_or_template_preferring_the_players() {
+        let sim = crate::orders::testing::fresh();
+        assert_eq!(thing_at(&sim, None, "3"), Ok([10.0, 20.0]));
+        assert_eq!(thing_at(&sim, Some(2), "squad"), Ok([10.0, 20.0]));
+        assert_eq!(thing_at(&sim, Some(1), "SQUAD"), Ok([10.0, 10.0]));
+        assert!(thing_at(&sim, None, "tank").is_err());
     }
 
     #[test]

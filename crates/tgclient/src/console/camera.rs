@@ -39,6 +39,7 @@ pub(crate) fn place(ground: &tgmap::Ground, x: &str, y: &str) -> Result<[f32; 2]
 }
 
 pub(crate) fn look_at(world: &mut World, args: &[&str]) -> Reply {
+    let thing = thing(world, args);
     with_camera(world, |cam, ground| match args {
         [] => {
             let [x, y] = map_point(cam.focus);
@@ -49,8 +50,22 @@ pub(crate) fn look_at(world: &mut World, args: &[&str]) -> Reply {
             cam.focus = point(x, y, ground.height_at([x, y]));
             Ok(String::new())
         }
+        [_] => {
+            let [x, y] = thing.ok_or_else(|| usage("lookat"))??;
+            cam.focus = point(x, y, ground.height_at([x, y]));
+            Ok(String::new())
+        }
         _ => Err(usage("lookat")),
     })
+}
+
+/// Where the thing a lone word names is, by id or template, for pointing
+/// at it.
+pub(crate) fn thing(world: &World, args: &[&str]) -> Option<Result<[f32; 2], String>> {
+    let [word] = args else { return None };
+    let sim = world.get_resource::<crate::Sim>()?;
+    let player = world.get_resource::<crate::Local>().and_then(|l| l.0);
+    Some(super::play::thing_at(&sim.0, player, word))
 }
 
 pub(crate) fn camera(world: &mut World, args: &[&str]) -> Reply {

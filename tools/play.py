@@ -2,11 +2,11 @@
 """Plays a map through from a playthrough file, pressing what a player
 presses, and says whether it came out as the file expects.
 
-    tools/play.py [--data DIR] [--chunk SECONDS] [--perf] [-v] FILE...
+    tools/play.py [--data DIR] [--poll SECONDS] [--perf] [-v] FILE...
 
 The game folder comes from --data, else AA_INSTALL (or K2_INSTALL for K2).
-Each file runs in a game of its own, started with no window, paused, and
-moved on only by the waits below. Exits non-zero at the first step that
+Each file runs in a game of its own, started with no window and played in
+real time, as a player plays it. Exits non-zero at the first step that
 fails, with a screenshot of the moment.
 
 A playthrough file is lines of these, with # starting a comment:
@@ -14,27 +14,30 @@ A playthrough file is lines of these, with # starting a comment:
     game aa                       which program plays it (default aa)
     map tutorial01                the map to play, before any other step
     seed <n>                      what the match's chances are drawn from
-                                  (default 1), so it plays out the same way
+                                  (default 1)
     <console line>                an action, sent to the console as is
-    until <s> trigger <id> [n]    plays on until the trigger has run, or
-                                  run n times, for at most s game seconds
+    advance <s>                   waits until s more game seconds have gone
+    until <s> trigger <id> [n]    waits until the trigger has run, or run n
+                                  times, for at most s game seconds
     until <s> objective <name> active|completed|failed
                                   ... until the played kingdom's objective
                                   stands so
+    until <s> exists <what>...    ... until `objects <what>...` lists
+                                  something, e.g. a template and a kingdom
+    until <s> gone <what>...      ... until it lists nothing
     until <s> over                ... until the match is over
     expect <kingdom> won|lost     fails unless the kingdom, by name, has
 
 Actions are limited to what a player could do and to reading the match:
 verbs that change the match outright, give orders without the press a
 player makes, or change how time passes are refused, since the file
-couldn't then show the map can be played. `advance` plays on as a player
-waiting would, and `wait` lets real time go by with the match paused, for
-what runs on real time. Waits play on a chunk of game time at a time, then
-look again.
+couldn't then show the map can be played. Point at things by id or
+template where they move or appear in play (`lookat` and `pointer` take
+either), rather than at places. Waits look again every --poll real
+seconds, so a run takes as long as the match does.
 """
 
 import argparse
-import math
 import os
 import re
 import shlex
@@ -55,12 +58,8 @@ ALLOWED = {
     "skipcutscene", "lookat", "camera", "zoom", "yaw", "pitch", "defaultangles",
     "screenshot", "echo", "wait",
     "outcome", "objectives", "heroes", "settlements", "triggers", "objects",
-    "perf", "record", "save", "advance",
+    "perf", "record", "save",
 }
-
-
-# The game time every playthrough starts from.
-ALIGN = 1.0
 
 
 class Failed(Exception):
@@ -117,6 +116,11 @@ def objective(console, name):
     return None
 
 
+def listed(console, what):
+    """Whether `objects` lists anything of what's named."""
+    return console.say("objects " + " ".join(what)) != "nothing on the map"
+
+
 def over(console):
     return console.say("outcome").startswith("match over")
 
@@ -153,6 +157,8 @@ class Run:
                 "trigger": lambda w: len(w) in (4, 5) and all(x.isdigit() for x in w[3:]),
                 "objective": lambda w: len(w) == 5
                 and w[4] in ("active", "completed", "failed"),
+                "exists": lambda w: len(w) > 3,
+                "gone": lambda w: len(w) > 3,
                 "over": lambda w: len(w) == 3,
             }
             ok = (len(words) >= 3 and is_number(words[1])
@@ -177,15 +183,11 @@ class Run:
         subprocess.run(
             ["cargo", "build", "--release", "--quiet", "-p", self.game], cwd=ROOT, check=True
         )
-        # Paused as the match starts, though a few steps may have played by
-        # then, as many as loading took long.
-        start = scratch / "start.txt"
-        start.write_text("gamepause 1\n")
         log = open(scratch / "game.log", "w")
         game = subprocess.Popen(
             [ROOT / "target/release" / self.game, os.path.expanduser(data), self.map,
              "--headless", "--dev", "--console", str(port),
-             "--options", scratch / "options.toml", "--exec", start, "--seed", self.seed],
+             "--options", scratch / "options.toml", "--seed", self.seed],
             cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
         )
         began = time.monotonic()
@@ -193,13 +195,7 @@ class Run:
         passed = False
         try:
             console = connect(port, game)
-            # The file starts at the same game time whenever it runs, and
-            # waits stop only on whole chunks of it, so its clicks land on
-            # the same steps every time.
-            self.now = self.advance(console, 0)
-            if self.now > ALIGN:
-                raise Failed(f"the match was {self.now:.2f}s in before it paused")
-            self.advance(console, ALIGN - self.now)
+            self.clock(console)
             for number, line, words in self.steps:
                 started, real = self.now, time.monotonic()
                 try:
@@ -209,6 +205,7 @@ class Run:
                         self.expect(console, words)
                     elif words[0] == "advance":
                         self.advance(console, float(words[1]))
+                        self.clock(console)
                     else:
                         answer = console.say(line)
                         if self.args.verbose and answer:
@@ -227,10 +224,9 @@ class Run:
                 if words[0] == "until":
                     print(f"  {line}: after {self.now - started:.1f}s"
                           f" ({time.monotonic() - real:.1f}s real)")
-            # Runs that played out the same way share it.
-            hash_ = console.say("record").rsplit("hash ", 1)[-1]
+            self.clock(console)
             print(f"{self.path}: passed, {self.now:.0f} game seconds in"
-                  f" {time.monotonic() - began:.0f}s, hash {hash_}")
+                  f" {time.monotonic() - began:.0f}s")
             if self.args.perf:
                 print(console.say("perf"))
             passed = True
@@ -248,32 +244,44 @@ class Run:
             if passed:
                 shutil.rmtree(scratch, ignore_errors=True)
 
-    def advance(self, console, seconds):
-        """Plays on, and returns the game time reached."""
-        answer = console.say(f"advance {seconds:.4f}")
-        self.now = float(answer.removeprefix("at "))
+    def clock(self, console):
+        """Reads the game time, playing none."""
+        self.now = float(console.say("advance 0").removeprefix("at "))
         return self.now
 
-    def until(self, console, words):
+    def advance(self, console, seconds):
+        """Waits for the match to play `seconds` on."""
+        self.until(console, [None, str(seconds), None], lambda: False, quiet=True)
+
+    def until(self, console, words, met=None, quiet=False):
         limit = float(words[1])
         kind = words[2]
-        if kind == "trigger":
+        if met:
+            pass
+        elif kind == "trigger":
             trigger, times = words[3], int(words[4]) if len(words) > 4 else 1
             met = lambda: runs(console, trigger) >= times
         elif kind == "objective":
             name, state = words[3], words[4]
             met = lambda: objective(console, name) == state
+        elif kind == "exists":
+            met = lambda: listed(console, words[3:])
+        elif kind == "gone":
+            met = lambda: not listed(console, words[3:])
         else:
             met = lambda: over(console)
-        chunk = self.args.chunk
-        until = self.now + limit
+        until = self.clock(console) + limit
+        moved = time.monotonic()
         while not met():
             if self.now >= until:
+                if quiet:
+                    return
                 raise Failed(f"not within {limit:g} game seconds")
-            # On to the next whole chunk of the match's time.
+            time.sleep(self.args.poll)
             was = self.now
-            self.advance(console, (math.floor(self.now / chunk + 1e-6) + 1) * chunk - self.now)
-            if self.now <= was:
+            if self.clock(console) > was:
+                moved = time.monotonic()
+            elif time.monotonic() - moved > 30:
                 raise Failed(f"the match stopped moving at {self.now:.1f} game seconds")
 
     def expect(self, console, words):
@@ -322,8 +330,8 @@ def main():
     )
     parser.add_argument("files", nargs="+", type=Path)
     parser.add_argument("--data", help="the game's folder")
-    parser.add_argument("--chunk", type=float, default=0.5,
-                        help="game seconds a wait plays before looking again")
+    parser.add_argument("--poll", type=float, default=0.1,
+                        help="real seconds a wait lets go by before looking again")
     parser.add_argument("-v", "--verbose", action="store_true",
                         help="print what the console answers to each action")
     parser.add_argument("--perf", action="store_true", help="print the game's perf report")
