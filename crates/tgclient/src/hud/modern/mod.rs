@@ -52,6 +52,7 @@ impl Plugin for ModernHudPlugin {
                 // The panel's tooltips share the strip's box.
                 (groups::spawn, special_ops::spawn).chain(),
                 messages::place,
+                crate::messages::spawn_window,
                 crate::hud::original::load_cards,
                 crate::object_display::redraw,
                 politics::take_over,
