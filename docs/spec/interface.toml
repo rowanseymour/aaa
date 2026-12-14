@@ -107,7 +107,7 @@ text = '''Every lookup of a widget or part by name ignores ASCII letter case, wh
 [[topic.rule]]
 id = "names-differing-in-case"
 tags = ["code"]
-text = '''So two sibling sections in a widget file whose names differ only in case are one name written twice: writing the second is the error of [a repeated section](data.toml#repeated-section) that isn't a list, found as the file is read, and it [rejects the whole file](data.toml#rejected-file-defines-nothing). So the game uses neither: no widget that file defines is there.'''
+text = '''So two sibling sections in a widget file whose names differ only in case are one name written twice, and the [repeated-section rule](data.toml#repeated-section) settles them like any other repeat: an error that [rejects the whole file](data.toml#rejected-file-defines-nothing) only where the enclosing block's template has a section of that name. Widget templates (`Widget`, `PanelWidget`, `Interface` and the like) have sections for a widget's own parts, such as `[View]`, but none for the children written under it, so `[Values Template=LabelWidget]` and `[values Template=LabelWidget]` under `[Game Inherit=Interface]` load as two children of one name. A widget writing `[View]` and `[view]` fails, since `Widget` has a `[View]`.'''
 
 [[topic]]
 title = "The map view"

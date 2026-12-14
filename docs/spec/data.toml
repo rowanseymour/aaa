@@ -162,7 +162,7 @@ text = '''Whether a section is an entry of a list is settled where it's written,
 [[topic.rule]]
 id = "repeated-section"
 tags = ["code"]
-text = '''Writing a section more than once where the template has that section but doesn't mark it `list` is a load error.'''
+text = '''Writing a section a second time in one block is a load error only when the block's template has a section of that name that it doesn't mark `list`. Names are compared ignoring case, so `[Values]` and `[values]` are one name written twice. The block's template is the one it names (`Template=` or `Inherit=`, with all that template inherits); a block naming none takes the section of its own name in its enclosing block's template, as for [list entries](#list-entry-or-section), and a block with neither has no template, so nothing it holds is checked. Whether the repeated sections name templates, or the same template, makes no difference. Anywhere else the block keeps every copy ([read in order](#thing-field-sets)). So `MetaGame/mg_maptable.tgi` loads: its top-level `[MGMapTable]` names no template, so its 150 `[Prop Template=MGMapTablePropTemplate]` sections are all kept, and the World War map's table has every prop. A widget writing its `[View]` twice fails, since its `Widget` template has a plain `[View]` ([widget names](interface.toml#names-differing-in-case)).'''
 
 [[topic.rule]]
 id = "nested-section-templates"
