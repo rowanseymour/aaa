@@ -1,6 +1,9 @@
 //! The Objectives window: the side's primary and secondary objectives,
 //! each behind a box showing how it stands, one of the [display
 //! panels](crate::displays). `docs/spec/objectives.toml` is what it's built to.
+//! What it lists is [`Listed`], shared by both interfaces; this is our
+//! interface's drawing of it, and the original's is
+//! [its own](crate::hud::original).
 
 use bevy::image::CompressedImageFormatSupport;
 use bevy::prelude::*;
@@ -16,44 +19,71 @@ const BOX: f32 = 20.0;
 const BOX_GAP: f32 = 3.0;
 const LINE_GAP: f32 = 2.0;
 
-/// What the window's lines are made from, read as the match starts.
+/// The lines the window lists for the side being viewed, brought up to
+/// date while it's open, and changed only when they do.
 #[derive(Resource)]
-struct Look {
-    /// Each state's text colour and box, in [`State`] order.
-    states: [(Color, Handle<Image>); 4],
+pub(crate) struct Listed {
+    pub lines: Vec<Objective>,
     /// The line a side with no objectives is shown.
     defeat_all: String,
-    /// The lists the window's two halves show, primary then secondary.
-    lists: [Entity; 2],
 }
 
-/// When the lists were last brought up to date, and what they showed, to
-/// rebuild them only when that changes.
-#[derive(Resource, Default)]
-struct Shown {
-    refreshed: Option<f64>,
-    objectives: Option<Vec<Objective>>,
+#[cfg(test)]
+impl Listed {
+    pub(crate) fn of(lines: Vec<Objective>) -> Self {
+        Listed {
+            lines,
+            defeat_all: String::new(),
+        }
+    }
 }
+
+/// One of our window's two lists, primary or not.
+#[derive(Component)]
+struct List(bool);
+
+/// What our window's lines are drawn with: each state's text colour and
+/// box, in [`State`] order.
+#[derive(Resource)]
+struct Look([(Color, Handle<Image>); 4]);
 
 pub struct ObjectivesPlugin;
 
 impl Plugin for ObjectivesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(Screen::Match), spawn).add_systems(
-            Update,
-            refresh
-                .after(displays::Keys)
-                .run_if(in_state(Screen::Match))
-                .run_if(resource_exists::<Look>),
-        );
+        app.add_systems(OnEnter(Screen::Match), start)
+            .add_systems(OnEnter(crate::hud::modern::DRAWN), spawn)
+            .add_systems(
+                Update,
+                (
+                    refresh
+                        .after(displays::Keys)
+                        .run_if(in_state(Screen::Match))
+                        .run_if(resource_exists::<Listed>),
+                    draw.after(refresh)
+                        .run_if(in_state(crate::hud::modern::DRAWN))
+                        .run_if(resource_exists::<Look>),
+                ),
+            );
     }
 }
 
+fn start(mut commands: Commands, loaded: Res<Loaded>) {
+    let strings = loaded.game.strings();
+    let said = crate::ui::said(&strings);
+    commands.insert_resource(Listed {
+        lines: Vec::new(),
+        defeat_all: said("objective_defeat_all_enemies", "Defeat all enemies"),
+    });
+}
+
+/// Our interface's window, its two lists to be drawn.
 fn spawn(
     mut commands: Commands,
     loaded: Res<Loaded>,
     mut images: ResMut<Assets<Image>>,
     formats: Res<CompressedImageFormatSupport>,
+    displays: Res<Displays>,
 ) {
     let game = &loaded.game;
     let strings = game.strings();
@@ -73,7 +103,8 @@ fn spawn(
             image.map(|i| images.add(i)).unwrap_or_default(),
         )
     });
-    let (_, contents) = displays::spawn_window(
+    let open = crate::ui::display(displays.is_open(Panel::Objectives));
+    let (window, contents) = displays::spawn_window(
         &mut commands,
         Window {
             panel: Panel::Objectives,
@@ -83,11 +114,17 @@ fn spawn(
             pane: false,
         },
     );
+    commands
+        .entity(window)
+        .insert(DespawnOnExit(crate::hud::modern::DRAWN))
+        // Up already where it was open in the interface before.
+        .entry::<Node>()
+        .and_modify(move |mut node| node.display = open);
     let headings = [
-        said("objectives_display_Child_text_2", "Primary"),
-        said("objectives_display_Child_text_3", "Secondary"),
+        (said("objectives_display_Child_text_2", "Primary"), true),
+        (said("objectives_display_Child_text_3", "Secondary"), false),
     ];
-    let lists = headings.map(|heading| {
+    for (heading, primary) in headings {
         let half = commands
             .spawn((
                 Node {
@@ -102,28 +139,22 @@ fn spawn(
             ))
             .id();
         commands.spawn((label(heading, Font::Hud, Ink::Body), ChildOf(half)));
-        commands
-            .spawn((
-                ScrollArea,
-                displays::pane(Node {
-                    flex_direction: FlexDirection::Column,
-                    flex_grow: 1.0,
-                    min_height: px(0),
-                    row_gap: px(LINE_GAP),
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                }),
-                ScrollPosition::default(),
-                ChildOf(half),
-            ))
-            .id()
-    });
-    commands.insert_resource(Look {
-        states,
-        defeat_all: said("objective_defeat_all_enemies", "Defeat all enemies"),
-        lists,
-    });
-    commands.insert_resource(Shown::default());
+        commands.spawn((
+            List(primary),
+            ScrollArea,
+            displays::pane(Node {
+                flex_direction: FlexDirection::Column,
+                flex_grow: 1.0,
+                min_height: px(0),
+                row_gap: px(LINE_GAP),
+                overflow: Overflow::scroll_y(),
+                ..default()
+            }),
+            ScrollPosition::default(),
+            ChildOf(half),
+        ));
+    }
+    commands.insert_resource(Look(states));
 }
 
 /// What the window lists for a side holding `held`: those, or the line a
@@ -142,14 +173,14 @@ fn listed(held: &[Objective], defeat_all: &str) -> Vec<Objective> {
 
 /// The states an objective is drawn in, as the layout names them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum State {
+pub(crate) enum State {
     Required,
     Optional,
     Completed,
     Failed,
 }
 
-fn state(objective: &Objective) -> State {
+pub(crate) fn state(objective: &Objective) -> State {
     match objective.standing {
         Standing::Active if objective.primary => State::Required,
         Standing::Active => State::Optional,
@@ -158,32 +189,44 @@ fn state(objective: &Objective) -> State {
     }
 }
 
-/// Brings the open window's lists up to date: at once on opening, then
-/// once a second.
-fn refresh(
-    mut commands: Commands,
+/// Brings the [`Listed`] lines up to date while the window's open: at
+/// once on opening, then once a second.
+pub(crate) fn refresh(
     displays: Res<Displays>,
-    mut shown: ResMut<Shown>,
-    look: Res<Look>,
+    mut refreshed: bevy::ecs::system::Local<Option<f64>>,
+    mut shown: ResMut<Listed>,
     real: Res<Time<Real>>,
     sim: Res<Sim>,
     local: Res<Local>,
 ) {
     let now = real.elapsed_secs_f64();
-    if !displays.due(Panel::Objectives, &mut shown.refreshed, now) {
+    if !displays.due(Panel::Objectives, &mut refreshed, now) {
         return;
     }
     let held = local.0.and_then(|p| sim.0.objectives.get(&p));
-    let objectives = listed(held.map_or(&[][..], |h| &h.0[..]), &look.defeat_all);
-    if shown.objectives.as_ref() == Some(&objectives) {
-        return;
+    let lines = listed(held.map_or(&[][..], |h| &h.0[..]), &shown.defeat_all);
+    if shown.lines != lines {
+        shown.lines = lines;
     }
-    for (list, primary) in look.lists.into_iter().zip([true, false]) {
+}
+
+/// Draws our window's lists afresh whenever the lines change.
+fn draw(
+    mut commands: Commands,
+    listed: Res<Listed>,
+    look: Res<Look>,
+    lists: Query<(Entity, Ref<List>)>,
+) {
+    for (list, added) in &lists {
+        if !listed.is_changed() && !added.is_added() {
+            continue;
+        }
+        let primary = added.0;
         let mut list = commands.entity(list);
         list.despawn_children();
         list.with_children(|list| {
-            for objective in objectives.iter().filter(|o| o.primary == primary) {
-                let (colour, boxed) = look.states[state(objective) as usize].clone();
+            for objective in listed.lines.iter().filter(|o| o.primary == primary) {
+                let (colour, boxed) = look.0[state(objective) as usize].clone();
                 list.spawn(Node {
                     column_gap: px(BOX_GAP),
                     align_items: AlignItems::FlexStart,
@@ -212,7 +255,6 @@ fn refresh(
             }
         });
     }
-    shown.objectives = Some(objectives);
 }
 
 #[cfg(test)]

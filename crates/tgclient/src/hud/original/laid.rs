@@ -1,0 +1,809 @@
+//! Screens and windows drawn from the original's layouts in the layouts'
+//! own pixels, over a [`Stage`] standing for the layouts' screen: their
+//! tiled frames, strips, pictures, labels, scrolling boxes and buttons,
+//! each node placed and sized by [`Laid`] and kept to the [`LayoutScale`].
+
+use bevy::picking::hover::Hovered;
+use bevy::prelude::*;
+use bevy::text::Font as Face;
+use bevy::ui::{InteractionDisabled, RelativeCursorPosition, ScrollPosition};
+use bevy::ui_widgets::{Activate, Button, ScrollArea};
+use tgdata::widgets::{Rect, Tiles, ViewElement, Widget};
+
+use super::Pictures;
+use super::lettering::{LayoutScale, Letters, PLAIN};
+
+/// How far one press of a scroll bar's arrow scrolls, a row's height, and
+/// the least a row of a list is.
+pub(crate) const ROW: f32 = 20.0;
+
+const ITEMS: &str = "ItemPanel";
+const SCROLL_BAR: &str = "ScrollBar";
+
+/// A node standing for the layouts' screen, fitted to the window's
+/// largest rectangle of its shape, what's drawn by its layout within it.
+#[derive(Component)]
+pub(crate) struct Stage;
+
+/// A node's place and size in the layouts' pixels, within its parent,
+/// kept to the [`LayoutScale`].
+#[derive(Component, Clone, Copy, Default)]
+pub(crate) struct Laid {
+    pub at: Option<Vec2>,
+    pub width: Option<f32>,
+    pub height: Option<f32>,
+    pub min_height: Option<f32>,
+    /// Space before it across and down.
+    pub margin: Vec2,
+}
+
+impl Laid {
+    /// Covering `at`, placed from the corner `from`.
+    pub fn over(at: Rect, from: Vec2) -> Laid {
+        Laid {
+            at: Some(Vec2::new(at.left, at.top) - from),
+            width: Some(at.width()),
+            height: Some(at.height()),
+            ..default()
+        }
+    }
+}
+
+/// A picture repeated across its node at the layouts' size.
+#[derive(Component)]
+pub(crate) struct Tiling;
+
+/// One of a button's pictures, drawn while all the states its elements
+/// name hold.
+#[derive(Component)]
+pub(crate) struct Look(Vec<ViewElement>);
+
+/// A button's words, and their colour normally and while it's disabled.
+#[derive(Component)]
+pub(crate) struct Words {
+    colour: Color,
+    disabled: Color,
+}
+
+/// A box that scrolls, its bar and how far the bar's grip can travel.
+#[derive(Component)]
+pub(crate) struct Scrolled {
+    bar: Entity,
+    grip: Entity,
+    /// The grip's top at either end of its travel, in layout pixels.
+    travel: [f32; 2],
+}
+
+/// A scroll bar's arrow, scrolling its box by `by` layout pixels.
+#[derive(Component)]
+pub(crate) struct Arrow {
+    area: Entity,
+    by: f32,
+}
+
+/// What drawing a layout reads from: its pictures, its fonts and its
+/// words.
+pub(crate) struct Kit<'k, 'g> {
+    pub pictures: &'k mut Pictures<'g>,
+    pub letters: &'k mut Letters,
+    pub faces: &'k mut Assets<Face>,
+    pub strings: &'k tgdata::Strings,
+}
+
+impl Kit<'_, '_> {
+    /// The font `part` is lettered in, read if it hasn't been.
+    pub fn font(&mut self, part: &ViewElement) -> String {
+        let font = part.font.as_deref().unwrap_or(PLAIN);
+        self.letters.read(self.pictures.game, self.faces, font);
+        font.to_string()
+    }
+}
+
+/// Draws `element`, its bounds placed `within`, and its children, in the
+/// order written: tiled frames, strips, pictures and labels' words, those
+/// it's only drawn in some states aside.
+pub(crate) fn elements(
+    commands: &mut Commands,
+    parent: Entity,
+    element: &ViewElement,
+    within: Rect,
+    kit: &mut Kit,
+) {
+    if !element.shown(&tgdata::widgets::RESTING) {
+        return;
+    }
+    let at = element.bounds.place(within);
+    if let Some(tiles) = &element.tiles {
+        tiled(commands, parent, at, tiles, kit.pictures);
+    } else if element.kind.as_deref() == Some("DECAL_TILED_DIRECTIONAL") {
+        strip(commands, parent, at, element, kit.pictures);
+    } else if let Some((image, _)) =
+        (element.texture.as_deref()).and_then(|t| kit.pictures.sized(t))
+    {
+        commands.spawn((
+            Laid::over(at, Vec2::ZERO),
+            Node::default(),
+            ImageNode::new(image).with_mode(NodeImageMode::Stretch),
+            Pickable::IGNORE,
+            ChildOf(parent),
+        ));
+    } else if element.kind.as_deref() == Some("LABEL")
+        && let Some(text) = &element.text
+    {
+        let words = kit.strings.localized(text);
+        label(
+            commands,
+            parent,
+            Laid::over(at, Vec2::ZERO),
+            element,
+            words,
+            kit,
+        );
+    }
+    for child in &element.children {
+        elements(commands, parent, child, at, kit);
+    }
+}
+
+/// A label's `words`, laid as `at`, in its font and colour and lined up as
+/// it says, wrapping within its width. Gives the node holding them.
+pub(crate) fn label(
+    commands: &mut Commands,
+    parent: Entity,
+    at: Laid,
+    part: &ViewElement,
+    words: String,
+    kit: &mut Kit,
+) -> Entity {
+    let font = kit.font(part);
+    let (justify, along) = match part.justify.as_deref().map(str::to_ascii_lowercase) {
+        Some(j) if j.starts_with("center") => (Justify::Center, JustifyContent::Center),
+        Some(j) if j.starts_with("right") => (Justify::Right, JustifyContent::End),
+        _ => (Justify::Left, JustifyContent::Start),
+    };
+    let holder = commands
+        .spawn((
+            at,
+            Node {
+                justify_content: along,
+                ..default()
+            },
+            Pickable::IGNORE,
+            ChildOf(parent),
+        ))
+        .id();
+    commands.spawn((
+        kit.letters
+            .text(&font, &words, Color::srgb_from_array(part.colour)),
+        TextLayout::new(justify, LineBreak::WordBoundary),
+        ChildOf(holder),
+    ));
+    holder
+}
+
+/// A row of a list: an icon and words beside it, each placed in a row
+/// `ROW` tall at the top of the list, the row as tall as the words, and
+/// never under that. `icon` is where its icon goes and its picture, and
+/// `words` where they go, in what font and colour; the font's been read.
+pub(crate) fn line(
+    commands: &mut Commands,
+    list: Entity,
+    margin: f32,
+    icon: Option<(Rect, Option<Handle<Image>>)>,
+    words: Option<(Rect, &str, String, Color)>,
+    letters: &Letters,
+) {
+    let row = commands
+        .spawn((
+            Laid {
+                min_height: Some(ROW),
+                margin: Vec2::new(0.0, margin),
+                ..default()
+            },
+            Node {
+                align_items: AlignItems::Start,
+                flex_shrink: 0.0,
+                ..default()
+            },
+            Pickable::IGNORE,
+            ChildOf(list),
+        ))
+        .id();
+    let mut across = 0.0;
+    if let Some((at, image)) = icon {
+        let node = commands
+            .spawn((
+                Laid {
+                    width: Some(at.width()),
+                    height: Some(at.height()),
+                    margin: Vec2::new(at.left, at.top),
+                    ..default()
+                },
+                Node {
+                    flex_shrink: 0.0,
+                    ..default()
+                },
+                Pickable::IGNORE,
+                ChildOf(row),
+            ))
+            .id();
+        if let Some(image) = image {
+            (commands.entity(node)).insert(ImageNode::new(image).with_mode(NodeImageMode::Stretch));
+        }
+        across = at.right;
+    }
+    if let Some((at, font, words, colour)) = words {
+        let holder = commands
+            .spawn((
+                Laid {
+                    width: Some(at.width()),
+                    margin: Vec2::new(at.left - across, at.top),
+                    ..default()
+                },
+                Node::default(),
+                Pickable::IGNORE,
+                ChildOf(row),
+            ))
+            .id();
+        commands.spawn((
+            letters.text(font, &words, colour),
+            TextLayout::new(Justify::Left, LineBreak::WordBoundary),
+            ChildOf(holder),
+        ));
+    }
+}
+
+/// A panel's view: its tiled frame and fill.
+pub(crate) fn panel(
+    commands: &mut Commands,
+    stage: Entity,
+    widget: &Widget,
+    pictures: &mut Pictures,
+) {
+    let at = widget.bounds(Rect::SCREEN);
+    let Some(view) = &widget.view else {
+        return;
+    };
+    for child in &view.children {
+        if let Some(tiles) = &child.tiles {
+            tiled(commands, stage, child.bounds.place(at), tiles, pictures);
+        }
+    }
+}
+
+/// Draws a tiled decal over `at` as one picture, composed at the
+/// layouts' size, so its pieces can't come apart where the window's
+/// pixels don't fall on theirs.
+pub(crate) fn tiled(
+    commands: &mut Commands,
+    parent: Entity,
+    at: Rect,
+    tiles: &Tiles,
+    pictures: &mut Pictures,
+) {
+    let size = UVec2::new(at.width().round() as u32, at.height().round() as u32);
+    let Some(image) = compose(size, tiles, pictures) else {
+        return;
+    };
+    commands.spawn((
+        Laid::over(at, Vec2::ZERO),
+        Node::default(),
+        ImageNode::new(pictures.images.add(image)).with_mode(NodeImageMode::Stretch),
+        Pickable::IGNORE,
+        ChildOf(parent),
+    ));
+}
+
+/// Draws a strip running across `at`: half its ends' picture at either
+/// end and its centre's repeated between, at the pictures' own height,
+/// halfway down `at`.
+fn strip(
+    commands: &mut Commands,
+    parent: Entity,
+    at: Rect,
+    element: &ViewElement,
+    pictures: &mut Pictures,
+) {
+    let across = (element.fields.value("direction")).is_none_or(|d| d.starts_with("horizont"));
+    let (Some(ends), Some(centre)) = (
+        element.fields.image("ends_texture"),
+        element.fields.image("center_texture"),
+    ) else {
+        return;
+    };
+    if !across {
+        return;
+    }
+    let (Some(ends), Some(centre)) = (pixels(pictures, &ends), pixels(pictures, &centre)) else {
+        return;
+    };
+    let (w, h) = (at.width().round() as u32, ends.size.y);
+    let half = (ends.size.x / 2).min(w / 2);
+    let mut data = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let pixel = match x {
+                x if x < half => ends.at(x, y),
+                x if x >= w - half => ends.at(ends.size.x - (w - x), y),
+                x => centre.at(x - half, y),
+            };
+            data.extend_from_slice(pixel);
+        }
+    }
+    let top = at.top + (at.height() - h as f32) / 2.0;
+    let placed = Rect {
+        top,
+        bottom: top + h as f32,
+        ..at
+    };
+    commands.spawn((
+        Laid::over(placed, Vec2::ZERO),
+        Node::default(),
+        ImageNode::new(pictures.images.add(image(UVec2::new(w, h), data)))
+            .with_mode(NodeImageMode::Stretch),
+        Pickable::IGNORE,
+        ChildOf(parent),
+    ));
+}
+
+/// A picture's size and pixels, four bytes each.
+struct Pixels {
+    size: UVec2,
+    data: Vec<u8>,
+}
+
+impl Pixels {
+    /// The pixel at `x`, `y`, the picture repeated past its edges.
+    fn at(&self, x: u32, y: u32) -> &[u8] {
+        let (x, y) = (x % self.size.x.max(1), y % self.size.y.max(1));
+        let i = ((y * self.size.x + x) * 4) as usize;
+        self.data.get(i..i + 4).unwrap_or(&[0; 4])
+    }
+}
+
+fn pixels(pictures: &mut Pictures, path: &str) -> Option<Pixels> {
+    let (size, data) = pictures.rgba(path)?;
+    Some(Pixels { size, data })
+}
+
+/// An image `size` across and down of `data`'s pixels, four bytes each.
+fn image(size: UVec2, data: Vec<u8>) -> Image {
+    Image::new(
+        bevy::render::render_resource::Extent3d {
+            width: size.x,
+            height: size.y,
+            depth_or_array_layers: 1,
+        },
+        bevy::render::render_resource::TextureDimension::D2,
+        data,
+        bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+        bevy::asset::RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
+/// A tiled decal `size` across and down: the corners' quarters in the
+/// corners, each edge's picture repeated along it from its start, and the
+/// centre's repeated over the rest from its top left.
+fn compose(size: UVec2, tiles: &Tiles, pictures: &mut Pictures) -> Option<Image> {
+    let corners = pixels(pictures, &tiles.corners)?;
+    let [left, right, top, bottom, centre] = [
+        &tiles.left,
+        &tiles.right,
+        &tiles.top,
+        &tiles.bottom,
+        &tiles.center,
+    ]
+    .map(|p| pixels(pictures, p));
+    let (left, right, top, bottom, centre) = (left?, right?, top?, bottom?, centre?);
+    let c = corners.size / 2;
+    let (w, h) = (size.x, size.y);
+    let mut data = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let column = (x >= c.x) as u8 + (x >= w.saturating_sub(c.x)) as u8;
+            let row = (y >= c.y) as u8 + (y >= h.saturating_sub(c.y)) as u8;
+            // Within the corners' right or bottom quarters.
+            let (rx, ry) = (
+                (x + c.x * 2).saturating_sub(w),
+                (y + c.y * 2).saturating_sub(h),
+            );
+            let pixel = match (column, row) {
+                (0, 0) => corners.at(x, y),
+                (2, 0) => corners.at(rx, y),
+                (0, 2) => corners.at(x, ry),
+                (2, 2) => corners.at(rx, ry),
+                (1, 0) => top.at(x - c.x, y),
+                (1, 2) => bottom.at(x - c.x, (y + bottom.size.y).saturating_sub(h)),
+                (0, 1) => left.at(x, y - c.y),
+                (2, 1) => right.at((x + right.size.x).saturating_sub(w), y - c.y),
+                _ => centre.at(x - c.x, y - c.y),
+            };
+            data.extend_from_slice(pixel);
+        }
+    }
+    Some(image(size, data))
+}
+
+/// The viewport holding a panel's item panel, and the viewport's bounds,
+/// the panel being at `at`.
+pub(crate) fn viewport(panel: &Widget, at: Rect) -> (Option<&Widget>, Rect) {
+    let viewport = (panel.children.iter()).find(|c| c.child(ITEMS).is_some());
+    (viewport, viewport.map_or(at, |v| v.bounds(at)))
+}
+
+/// A panel's scrolling box, over its viewport's item panel, and its
+/// scroll bar, hidden until what's in the box is taller than it. Gives the
+/// column its items go in.
+pub(crate) fn scrolling(
+    commands: &mut Commands,
+    stage: Entity,
+    panel: &Widget,
+    at: Rect,
+    pictures: &mut Pictures,
+) -> Entity {
+    let (viewport_widget, viewport_at) = viewport(panel, at);
+    let items_at = viewport_widget
+        .and_then(|v| v.child(ITEMS))
+        .map_or(viewport_at, |i| i.bounds(viewport_at));
+    let bar = viewport_widget.and_then(|v| v.child(SCROLL_BAR));
+    let bar_at = bar.map(|b| b.bounds(viewport_at));
+    let bar_node = commands
+        .spawn((
+            Laid::over(bar_at.unwrap_or(items_at), Vec2::ZERO),
+            Node::default(),
+            Visibility::Hidden,
+            ChildOf(stage),
+        ))
+        .id();
+    let area = commands
+        .spawn((
+            Laid::over(items_at, Vec2::ZERO),
+            Node {
+                flex_direction: FlexDirection::Column,
+                overflow: Overflow::scroll_y(),
+                ..default()
+            },
+            ScrollPosition::default(),
+            ScrollArea,
+            RelativeCursorPosition::default(),
+            ChildOf(stage),
+        ))
+        .id();
+    let content = commands
+        .spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.0,
+                ..default()
+            },
+            Pickable::IGNORE,
+            ChildOf(area),
+        ))
+        .id();
+    let mut grip = Entity::PLACEHOLDER;
+    let mut travel = [0.0, 0.0];
+    if let (Some(bar), Some(bar_at)) = (bar, bar_at) {
+        for child in &bar.children {
+            let child_at = child.bounds(bar_at);
+            let rel = |r: Rect| Rect {
+                left: r.left - bar_at.left,
+                top: r.top - bar_at.top,
+                right: r.right - bar_at.left,
+                bottom: r.bottom - bar_at.top,
+            };
+            match child.kind.as_deref() {
+                Some("SLIDER") => {
+                    let background = child.parts.iter().find_map(|p| p.texture.as_deref());
+                    if let Some((image, _)) = background.and_then(|p| pictures.sized(p)) {
+                        commands.spawn((
+                            Laid::over(rel(child_at), Vec2::ZERO),
+                            Node::default(),
+                            ImageNode::new(image).with_mode(NodeImageMode::Tiled {
+                                tile_x: false,
+                                tile_y: true,
+                                stretch_value: 1.0,
+                            }),
+                            Tiling,
+                            Pickable::IGNORE,
+                            ChildOf(bar_node),
+                        ));
+                    }
+                    let picture = child
+                        .find("Grip")
+                        .and_then(|g| g.view.as_ref())
+                        .and_then(|v| {
+                            v.children
+                                .iter()
+                                .find(|c| c.shown(&tgdata::widgets::RESTING))
+                        });
+                    if let Some((image, size)) = picture
+                        .and_then(|p| p.texture.as_deref())
+                        .and_then(|p| pictures.sized(p))
+                    {
+                        let slider = rel(child_at);
+                        let height = size.y as f32;
+                        travel = [slider.top, slider.bottom - height];
+                        grip = commands
+                            .spawn((
+                                Laid {
+                                    at: Some(Vec2::new(slider.left, slider.top)),
+                                    width: Some(slider.width()),
+                                    height: Some(height),
+                                    ..default()
+                                },
+                                Node::default(),
+                                ImageNode::new(image).with_mode(NodeImageMode::Stretch),
+                                Pickable::IGNORE,
+                                ChildOf(bar_node),
+                            ))
+                            .id();
+                    }
+                }
+                Some("PUSH_BUTTON") => {
+                    let by = if child.name == "LessButton" {
+                        -ROW
+                    } else {
+                        ROW
+                    };
+                    let faces: Vec<_> = (child.view.iter().flat_map(|v| &v.children))
+                        .filter_map(|f| Some((f.clone(), pictures.sized(f.texture.as_deref()?)?.0)))
+                        .collect();
+                    let arrow = commands
+                        .spawn((
+                            Laid::over(rel(child_at), Vec2::ZERO),
+                            Node::default(),
+                            Arrow { area, by },
+                            Button,
+                            crate::ui::Click::PUSH,
+                            Hovered::default(),
+                            ChildOf(bar_node),
+                        ))
+                        .observe(scroll_by)
+                        .id();
+                    for (element, image) in faces {
+                        commands.spawn((
+                            fill(),
+                            ImageNode::new(image).with_mode(NodeImageMode::Stretch),
+                            Look(vec![element]),
+                            Pickable::IGNORE,
+                            ChildOf(arrow),
+                        ));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    commands.entity(area).insert(Scrolled {
+        bar: bar_node,
+        grip,
+        travel,
+    });
+    content
+}
+
+/// A node filling its parent.
+fn fill() -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        width: percent(100),
+        height: percent(100),
+        ..default()
+    }
+}
+
+/// Scrolls an arrow's box by a row.
+fn scroll_by(
+    activate: On<Activate>,
+    arrows: Query<&Arrow>,
+    scale: Res<LayoutScale>,
+    mut areas: Query<(&mut ScrollPosition, &ComputedNode)>,
+) {
+    let Ok(arrow) = arrows.get(activate.entity) else {
+        return;
+    };
+    if let Ok((mut at, node)) = areas.get_mut(arrow.area) {
+        // Layout keeps what's drawn within the content but not the position
+        // asked for, which would otherwise run on past the end.
+        let end = (node.content_size().y - node.size().y).max(0.0) * node.inverse_scale_factor();
+        at.y = (at.y + arrow.by * scale.0).clamp(0.0, end);
+    }
+}
+
+/// A button placed `within` its parent's bounds, drawn from its layout in
+/// the states it's held in, and [`called`](crate::ui::called) `id`.
+pub(crate) fn button<'a>(
+    commands: &'a mut Commands,
+    stage: Entity,
+    (widget, within): (&Widget, Rect),
+    id: &str,
+    disabled: bool,
+    kit: &mut Kit,
+) -> EntityCommands<'a> {
+    let at = widget.bounds(within);
+    let pictured: Vec<_> = (widget.view.iter().flat_map(|v| &v.children))
+        .filter_map(|f| Some((f.clone(), kit.pictures.sized(f.texture.as_deref()?)?.0)))
+        .collect();
+    let client = widget.child("Client");
+    let words = client.and_then(|c| {
+        let part = c.view.as_ref().filter(|v| v.text.is_some())?;
+        Some((c.bounds(at), part.clone()))
+    });
+    let id = commands
+        .spawn((
+            Laid::over(at, Vec2::ZERO),
+            Node::default(),
+            Button,
+            crate::ui::Click::PUSH,
+            Hovered::default(),
+            crate::ui::called(id),
+            crate::ui::Blocks,
+            RelativeCursorPosition::default(),
+            ChildOf(stage),
+        ))
+        .id();
+    if disabled {
+        commands.entity(id).insert(InteractionDisabled);
+    }
+    for (element, image) in pictured {
+        commands.spawn((
+            fill(),
+            ImageNode::new(image).with_mode(NodeImageMode::Stretch),
+            Look(vec![element]),
+            Visibility::Hidden,
+            Pickable::IGNORE,
+            ChildOf(id),
+        ));
+    }
+    if let Some((client_at, part)) = words {
+        let font = kit.font(&part);
+        let colour = Color::srgb_from_array(part.colour);
+        let disabled = (part.children.iter())
+            .find(|o| o.when.iter().any(|w| w == "DISABLED"))
+            .map_or(colour, |o| Color::srgb_from_array(o.colour));
+        let text = kit
+            .strings
+            .localized(part.text.as_deref().unwrap_or_default());
+        let holder = commands
+            .spawn((
+                Laid::over(client_at, Vec2::new(at.left, at.top)),
+                Node {
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                Pickable::IGNORE,
+                ChildOf(id),
+            ))
+            .id();
+        commands.spawn((
+            kit.letters.text(&font, &text, colour),
+            TextLayout::new(Justify::Center, LineBreak::NoWrap),
+            Words { colour, disabled },
+            ChildOf(holder),
+        ));
+    }
+    commands.entity(id)
+}
+
+/// Keeps [`Laid`] nodes and [`Tiling`] pictures to the [`LayoutScale`].
+pub(crate) fn lay(
+    scale: Res<LayoutScale>,
+    mut nodes: Query<(&Laid, &mut Node)>,
+    mut tiled: Query<&mut ImageNode, With<Tiling>>,
+) {
+    let s = scale.0;
+    for (laid, mut node) in &mut nodes {
+        let mut placed = node.clone();
+        if let Some(at) = laid.at {
+            placed.position_type = PositionType::Absolute;
+            placed.left = px(at.x * s);
+            placed.top = px(at.y * s);
+        }
+        if let Some(width) = laid.width {
+            placed.width = px(width * s);
+        }
+        if let Some(height) = laid.height {
+            placed.height = px(height * s);
+        }
+        if let Some(height) = laid.min_height {
+            placed.min_height = px(height * s);
+        }
+        placed.margin.left = px(laid.margin.x * s);
+        placed.margin.top = px(laid.margin.y * s);
+        node.set_if_neq(placed);
+    }
+    for mut image in &mut tiled {
+        if let NodeImageMode::Tiled {
+            tile_x,
+            tile_y,
+            stretch_value,
+        } = image.image_mode
+            && stretch_value != scale.1
+        {
+            image.image_mode = NodeImageMode::Tiled {
+                tile_x,
+                tile_y,
+                stretch_value: scale.1,
+            };
+        }
+    }
+}
+
+/// Draws each button, and each scroll bar's arrows, in the states it's in.
+pub(crate) fn show_buttons(
+    buttons: Query<(
+        &Hovered,
+        Has<bevy::ui::Pressed>,
+        Has<InteractionDisabled>,
+        &Children,
+    )>,
+    mut faces: Query<(&Look, &mut Visibility)>,
+    mut words: Query<(&Words, &mut TextColor)>,
+    holders: Query<&Children>,
+) {
+    for (hovered, pressed, disabled, children) in &buttons {
+        let usable = !disabled;
+        let holding = [
+            if usable { "ENABLED" } else { "DISABLED" },
+            if hovered.get() && usable {
+                "FOCUSED"
+            } else {
+                "UNFOCUSED"
+            },
+            if pressed && usable {
+                "PRESSED"
+            } else {
+                "UNPRESSED"
+            },
+            "UNSELECTED",
+            "UNTARGETED",
+            "CLOSED",
+        ];
+        for &child in children {
+            if let Ok((face, mut shown)) = faces.get_mut(child) {
+                let all = face.0.iter().all(|e| e.shown(&holding));
+                shown.set_if_neq(crate::ui::visible(all));
+            }
+            for &text in holders.get(child).into_iter().flatten() {
+                if let Ok((look, mut colour)) = words.get_mut(text) {
+                    let wanted = if usable { look.colour } else { look.disabled };
+                    colour.set_if_neq(TextColor(wanted));
+                }
+            }
+        }
+    }
+}
+
+/// Shows each box's scroll bar while what's in it is taller than the box,
+/// its grip as far down the bar as the box is scrolled.
+pub(crate) fn show_bars(
+    scale: Res<LayoutScale>,
+    areas: Query<(&Scrolled, &ComputedNode, &ScrollPosition)>,
+    mut visibility: Query<&mut Visibility>,
+    mut laid: Query<&mut Laid>,
+) {
+    for (scrolled, node, at) in &areas {
+        let inverse = node.inverse_scale_factor();
+        let shown_height = node.size().y * inverse;
+        let content = node.content_size().y * inverse;
+        let over = content - shown_height;
+        if let Ok(mut bar) = visibility.get_mut(scrolled.bar) {
+            bar.set_if_neq(crate::ui::visible(over > 0.5));
+        }
+        if let Ok(mut grip) = laid.get_mut(scrolled.grip) {
+            let share = if over > 0.0 {
+                (at.y / over).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let [top, bottom] = scrolled.travel;
+            let y = top + (bottom - top) * share;
+            let current = grip.at.map(|a| a.y);
+            if current != Some(y) && scale.0 > 0.0 {
+                let x = grip.at.map_or(0.0, |a| a.x);
+                grip.at = Some(Vec2::new(x, y));
+            }
+        }
+    }
+}

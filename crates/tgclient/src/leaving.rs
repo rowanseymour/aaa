@@ -10,6 +10,7 @@ use bevy::ui_widgets::Activate;
 use tgsim::{Objective, Outcome, Standing};
 
 use crate::campaigns::{Campaigns, Playing, Progress};
+use crate::hud::original::laid;
 use crate::lan::Staged;
 use crate::orders::Orders;
 use crate::ui::{Font, Ink, SpawnButton, Surface, label, panel};
@@ -28,17 +29,17 @@ impl Plugin for LeavingPlugin {
                 PostUpdate,
                 (
                     original::fit,
-                    (original::lay, crate::hud::original::lettering::scale)
+                    (laid::lay, crate::hud::original::lettering::scale)
                         .run_if(resource_exists::<crate::hud::original::lettering::LayoutScale>),
                 )
                     .chain()
                     .before(bevy::ui::UiSystems::Prepare)
                     .run_if(in_state(Screen::Debriefing))
-                    .run_if(any_with_component::<original::Stage>),
+                    .run_if(any_with_component::<laid::Stage>),
             )
             .add_systems(
                 Update,
-                (original::show_buttons, original::show_bars)
+                (laid::show_buttons, laid::show_bars)
                     .run_if(in_state(Screen::Debriefing))
                     .run_if(resource_exists::<crate::hud::original::lettering::LayoutScale>),
             );

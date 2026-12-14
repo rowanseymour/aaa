@@ -24,8 +24,10 @@ mod abilities;
 mod bars;
 mod experience;
 mod groups;
+pub(crate) mod laid;
 pub(crate) mod lettering;
 mod object;
+mod objectives;
 mod politics;
 mod shortage;
 mod times;
@@ -54,11 +56,12 @@ impl Plugin for OriginalHudPlugin {
                 spawn,
                 spawn_overlay,
                 place_log.after(spawn),
+                objectives::spawn.after(spawn),
                 grey_icons,
                 crate::object_display::redraw,
             ),
         )
-        .add_systems(OnExit(DRAWN), leave)
+        .add_systems(OnExit(DRAWN), (leave, objectives::leave))
         .add_systems(OnExit(crate::Screen::Match), |mut commands: Commands| {
             commands.remove_resource::<Greyed>();
         })
@@ -70,6 +73,7 @@ impl Plugin for OriginalHudPlugin {
                     fit_view,
                     letter_log,
                     lettering::scale,
+                    laid::lay,
                     lettering::share_face,
                 )
                     .chain()
@@ -99,6 +103,10 @@ impl Plugin for OriginalHudPlugin {
                     politics::show,
                     (show_grid, tips::show).chain(),
                     bars::slide,
+                    objectives::draw
+                        .after(crate::objectives::refresh)
+                        .run_if(resource_exists::<objectives::Lines>),
+                    (laid::show_buttons, laid::show_bars),
                 )
                     .in_set(super::Draw),
             )
@@ -261,13 +269,17 @@ type OverlayOnly = (With<Overlay>, Without<tgrender::camera::RtsCamera>);
 #[derive(Component)]
 pub struct Frame;
 
-/// Fits the map's view, and the [`Frame`] over it, to the largest
+/// What [`fit_view`] fits to the layouts' screen: the [`Frame`], and
+/// windows drawn on a [`Stage`](laid::Stage) of their own.
+type Fitted = Or<(With<Frame>, With<laid::Stage>)>;
+
+/// Fits the map's view, and the [`Frame`] and windows over it, to the largest
 /// rectangle of the layouts' shape centred in what's drawn to, black
 /// beside it: the panels' pictures only line up at that shape, and the map
 /// shows within them and nowhere else.
 pub fn fit_view(
     mut cameras: Query<&mut Camera, With<tgrender::camera::RtsCamera>>,
-    mut frames: Query<&mut Node, With<Frame>>,
+    mut frames: Query<&mut Node, Fitted>,
     ui: Res<UiScale>,
     mut layout: ResMut<LayoutScale>,
 ) {
@@ -838,7 +850,7 @@ pub(crate) fn unload_cards(mut commands: Commands) {
 /// each reading of the layouts rather than shared in the
 /// [`ImageCache`](crate::ui::ImageCache), as their pixels are read to cut
 /// and grey them, which a picture loses once it's drawn.
-struct Pictures<'a> {
+pub(crate) struct Pictures<'a> {
     game: &'a tgdata::GameData,
     skin: Option<&'a tgdata::Skin>,
     images: &'a mut Assets<Image>,
@@ -846,7 +858,23 @@ struct Pictures<'a> {
     known: HashMap<String, Option<Handle<Image>>>,
 }
 
-impl Pictures<'_> {
+impl<'a> Pictures<'a> {
+    /// None read yet, from `game`, in `skin` where it has them.
+    pub(crate) fn new(
+        game: &'a tgdata::GameData,
+        skin: Option<&'a tgdata::Skin>,
+        images: &'a mut Assets<Image>,
+        formats: bevy::image::CompressedImageFormats,
+    ) -> Self {
+        Pictures {
+            game,
+            skin,
+            images,
+            formats,
+            known: HashMap::new(),
+        }
+    }
+
     fn get(&mut self, path: &str) -> Option<Handle<Image>> {
         if let Some(known) = self.known.get(path) {
             return known.clone();
@@ -857,6 +885,13 @@ impl Pictures<'_> {
             .map(|i| self.images.add(i));
         self.known.insert(path.to_string(), image.clone());
         image
+    }
+
+    /// The picture at `path` and its size.
+    pub(crate) fn sized(&mut self, path: &str) -> Option<(Handle<Image>, UVec2)> {
+        let handle = self.get(path)?;
+        let size = self.images.get(&handle)?.size();
+        Some((handle, size))
     }
 
     /// The picture at `path`'s size and its pixels, four bytes each, for
