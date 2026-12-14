@@ -25,6 +25,11 @@
 - When playing in original interface mode, the goal is a pixel perfect copy
   as much as is feasible.
 
+## Specs
+
+- Look rules up in [docs/spec](docs/spec/README.md) with `tools/spec.py`
+  rather than reading whole specs.
+
 ## Running
 
 - Run the game with `--headless` when driving it from the console, so it

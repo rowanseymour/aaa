@@ -30,6 +30,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets
+      - name: Check spec citations
+        run: python3 tools/spec.py cited > /dev/null
 
   test:
     strategy:
