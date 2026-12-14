@@ -30,6 +30,7 @@ mod object;
 mod objectives;
 mod politics;
 mod shortage;
+mod technologies;
 mod times;
 mod tips;
 
@@ -57,11 +58,15 @@ impl Plugin for OriginalHudPlugin {
                 spawn_overlay,
                 place_log.after(spawn),
                 objectives::spawn.after(spawn),
+                technologies::spawn.after(spawn),
                 grey_icons,
                 crate::object_display::redraw,
             ),
         )
-        .add_systems(OnExit(DRAWN), (leave, objectives::leave))
+        .add_systems(
+            OnExit(DRAWN),
+            (leave, objectives::leave, technologies::leave),
+        )
         .add_systems(OnExit(crate::Screen::Match), |mut commands: Commands| {
             commands.remove_resource::<Greyed>();
         })
@@ -106,6 +111,10 @@ impl Plugin for OriginalHudPlugin {
                     objectives::draw
                         .after(crate::objectives::refresh)
                         .run_if(resource_exists::<objectives::Lines>),
+                    technologies::draw
+                        .after(crate::technologies::refresh)
+                        .run_if(resource_exists::<technologies::Lines>)
+                        .run_if(resource_exists::<crate::technologies::Listed>),
                     (laid::show_buttons, laid::show_bars),
                 )
                     .in_set(super::Draw),
