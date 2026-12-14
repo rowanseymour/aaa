@@ -128,7 +128,7 @@ pub fn closed(displays: Option<Res<Displays>>) -> bool {
 
 /// A panel's window.
 #[derive(Component)]
-pub struct PanelWindow(Panel);
+pub struct PanelWindow(pub(crate) Panel);
 
 /// Whether the interface has a window for `panel`, so it's one of these
 /// panels rather than drawn some other way.

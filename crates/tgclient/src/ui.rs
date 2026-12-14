@@ -547,13 +547,18 @@ pub fn visible(on: bool) -> Visibility {
     }
 }
 
+/// How a node's displayed, shown or not.
+pub fn display(on: bool) -> Display {
+    match on {
+        true => Display::Flex,
+        false => Display::None,
+    }
+}
+
 /// Lays `node` out or takes it out of the layout, touching it only when
 /// that changes.
 pub fn show(node: &mut Mut<Node>, on: bool) {
-    let display = match on {
-        true => Display::Flex,
-        false => Display::None,
-    };
+    let display = display(on);
     if node.display != display {
         node.display = display;
     }
