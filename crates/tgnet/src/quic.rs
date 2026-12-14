@@ -259,6 +259,9 @@ fn transport() -> Arc<quinn::TransportConfig> {
     Arc::new(transport)
 }
 
+// Post-quantum key exchange would need aws-lc-rs and its C build, which
+// matches on a LAN don't warrant.
+#[allow(deprecated)]
 fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
