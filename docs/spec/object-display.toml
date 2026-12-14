@@ -1,5 +1,5 @@
 subject = "Object display"
-summary = '''What the interface shows about things: health bars over the world, the property icons and technology display, and the object display's portrait box, panel, tooltips, clicks and formation buttons.'''
+summary = '''What the interface shows about things: health bars and banners over the world, the property icons and technology display, and the object display's portrait box, panel, tooltips, clicks and formation buttons.'''
 games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
 
 [[topic]]
@@ -49,6 +49,45 @@ text = '''Placement: the bar hangs straight down from the thing's own position (
 id = "health-bar-fill"
 tags = ["code", "game", "data"]
 text = '''The model carries a texture animation of the bar's fill (green through yellow to orange, the lost part dark); the frame shown follows the health fraction, checked every frame.'''
+
+[[topic]]
+title = "The banner over the map"
+intro = '''A regiment's banner over its men (what it shows: [The regiment's banner](#the-regiments-banner)) and what's drawn with it: its decals, its focus brackets and the bar above it.'''
+
+[[topic.rule]]
+id = "map-banner-in-scene"
+tags = ["game", "data"]
+text = '''
+The banner is a model in the 3D scene, standing high over the regiment and turned to face the camera, not something laid over the picture like the interface. It's drawn like any solid model: it tests and writes depth ([models](models.toml#depth-and-draw-order)), so whatever is nearer the camera where they overlap on screen covers it, and it covers whatever is farther.
+- So a plane flying between the camera and a banner, such as a bombing run's, covers the banner as it passes; one passing beyond it is covered by the banner. Trees, buildings, other units and the ground (a hill or ridge) in front of it cover it the same way.
+- The banner's see-through parts (the model is alpha-tested, not blended) cover nothing, so what's behind shows through round its outline.
+- The interface is still drawn over it, like over the rest of the scene.
+'''
+
+[[topic.rule]]
+id = "map-banner-effects"
+tags = ["code", "data"]
+text = '''Effects that blend, such as smoke, dust, fire and explosions, are drawn after the banner and test depth against it: where one is nearer the camera it shows over the banner, blended as it is over anything else; where it's beyond the banner, the banner hides it.'''
+
+[[topic.rule]]
+id = "map-banner-decals-brackets"
+tags = ["game", "data"]
+text = '''The decals (frame, icon, rank, badge, engaged, out of supply, entrenched and the rest) are planes of the banner's own model, so they're covered with it and in the same way. So are the focus brackets (`banner_focus_vfx`, `Effects/Selection/BannerFocus.NIF`): a solid, depth-tested model like the banner, round it.'''
+
+[[topic.rule]]
+id = "map-banner-bar"
+tags = ["code", "game", "data"]
+text = '''Over the map a regiment has one bar, the morale bar (`morale_bar_vfx`, `Effects/MoraleBar/MoraleBar.NIF`), above its banner; the efficiency bar is only in the object display. The morale bar is a status bar like the health bars, drawn without depth testing ([health-bar-models](#health-bar-models)), so unlike the banner it isn't hidden by anything in front of it.'''
+
+[[topic.rule]]
+id = "map-banner-overlap"
+tags = ["data"]
+text = '''Two banners overlapping on screen follow depth like any two solid models: the one nearer the camera covers the other where they overlap. Nothing else orders them; which regiment is selected or whose it is makes no difference.'''
+
+[[topic.rule]]
+id = "map-banner-size"
+tags = ["game"]
+text = '''The banner keeps the same size on screen whatever the zoom, while the units and ground round it grow and shrink; its brackets and the morale bar above it do too. Where it stands still follows the world: it stays over its regiment and is drawn at that depth.'''
 
 [[topic]]
 title = "Property icons"

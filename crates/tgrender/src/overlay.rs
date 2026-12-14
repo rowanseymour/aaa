@@ -147,15 +147,21 @@ pub struct BannerImages {
     /// Images loaded so far, by path.
     loaded: HashMap<String, Option<Handle<Image>>>,
     formats: CompressedImageFormats,
+    /// Whether its images are for the interface rather than the world
+    /// (see [`crate::stored`]).
+    srgb: bool,
 }
 
 impl BannerImages {
+    /// Banner images for the interface to draw if `srgb`, else for the
+    /// world.
     pub fn load(
         game: &GameData,
         images: &mut Assets<Image>,
         formats: CompressedImageFormats,
+        srgb: bool,
     ) -> Self {
-        let focus = textures::read(game, "Effects/Selection/BannerFocusBase.tga", formats, true)
+        let focus = textures::read(game, "Effects/Selection/BannerFocusBase.tga", formats, srgb)
             .map(|i| images.add(i));
         BannerImages {
             focus,
@@ -164,6 +170,7 @@ impl BannerImages {
             plates: HashMap::new(),
             loaded: HashMap::new(),
             formats,
+            srgb,
         }
     }
 
@@ -284,9 +291,9 @@ impl BannerImages {
         images: &mut Assets<Image>,
         path: String,
     ) -> Option<Handle<Image>> {
-        let formats = self.formats;
+        let (formats, srgb) = (self.formats, self.srgb);
         crate::cache::cached(&mut self.loaded, &path, || {
-            textures::read(game, &path, formats, true).map(|i| images.add(i))
+            textures::read(game, &path, formats, srgb).map(|i| images.add(i))
         })
     }
 }
