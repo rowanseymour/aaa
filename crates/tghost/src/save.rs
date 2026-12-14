@@ -52,6 +52,18 @@ const PLANE_OUT: u32 = 4;
 ///
 /// [saved-games#save-boat]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
 const TRANSPORT: u32 = PLANE_OUT;
+/// The thing flags a unit walking out to its place has: passed over by
+/// selection cycling and passing through other things, and without
+/// [`BLOCKING`], blocking nothing ([saved-games#save-walking-out]).
+///
+/// [saved-games#save-walking-out]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+const WALKING_OUT: u32 = PLANE_OUT | 1 << 18;
+const BLOCKING: u32 = 1 << 10;
+/// The state bit, `unloading`, of a building or boat while what it put
+/// out is still walking to its place ([saved-games#save-walking-out]).
+///
+/// [saved-games#save-walking-out]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+const UNLOADING: u64 = 1 << 38;
 /// A projectile's reason for an attack and a bombardment
 /// ([combat#kinds-of-use]).
 ///
@@ -445,6 +457,8 @@ impl Saving<'_> {
             let mut thing = self.unit(u, record)?;
             give_mind(&mut thing, &self.game.template_components());
             let midway = world.unit_midway(u);
+            let was = deploying(&thing);
+            mark_walking(&mut thing, was, midway.deploy.is_some());
             // A plane's mind holds no orders of a unit's.
             let mind = thing.actor_mut().and_then(Actor::mind_mut);
             if let Some(mind) = mind.filter(|m| !matches!(m, Mind::Aircraft(_))) {
@@ -533,10 +547,12 @@ impl Saving<'_> {
                 continue;
             };
             let midway = world.unit_midway(u);
+            let member_was = deploying(member);
             if let Some(mind) = member.actor_mut().and_then(Actor::mind_mut) {
                 put_midway(mind, &midway, world.saved_position(u), world.time);
             }
             put_speed(member, &midway);
+            mark_walking(member, member_was, midway.deploy.is_some());
         }
         Some(thing)
     }
@@ -867,6 +883,7 @@ impl Saving<'_> {
         let Some(actor) = thing.actor_mut() else {
             return;
         };
+        mark_unloading(actor, trip.walking);
         let arrangement = self.raising.arrangement(trip.cargo.as_str());
         // Empty slots are passed over, so the next is one past the slot
         // of the last put out.
@@ -953,6 +970,7 @@ impl Saving<'_> {
         };
         if let Some(actor) = thing.actor_mut() {
             actor.kingdom = building.owner;
+            mark_unloading(actor, self.world.walking_out_of(building.id));
         }
         let most = building.max_health();
         let share = if most > 0.0 {
@@ -1408,6 +1426,36 @@ fn set_health(thing: &mut Thing, share: f32) {
     }
 }
 
+/// Whether `thing`'s record has it walking out to its place.
+fn deploying(thing: &Thing) -> bool {
+    tgmap::Underway::of(thing).is_some_and(|u| u.deploy.is_some())
+}
+
+/// Gives `thing` the flags of one walking out while it is, and once it's
+/// no longer, takes them off a record that `was` walking, but for the
+/// flag a transport has of its own ([saved-games#save-walking-out]).
+/// [`BLOCKING`] isn't put back: loading takes it from the template.
+///
+/// [saved-games#save-walking-out]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+fn mark_walking(thing: &mut Thing, was: bool, walking: bool) {
+    if walking {
+        thing.head.flags = (thing.head.flags | WALKING_OUT) & !BLOCKING;
+    } else if was {
+        let transport = thing.actor().is_some_and(|a| a.transport().is_some());
+        let kept = if transport { TRANSPORT } else { 0 };
+        thing.head.flags &= !(WALKING_OUT & !kept);
+    }
+}
+
+/// Sets or clears a building's or boat's `unloading` state bit, as what
+/// it put out is still walking to its place or not.
+fn mark_unloading(actor: &mut Actor, walking: bool) {
+    match walking {
+        true => actor.states |= UNLOADING,
+        false => actor.states &= !UNLOADING,
+    }
+}
+
 /// Adds `component` to `actor`'s record, in record order, as one its
 /// template gives it.
 fn add_component(actor: &mut Actor, component: Component) {
@@ -1821,6 +1869,32 @@ mod tests {
         give_mind(&mut mixed, &templates());
         minds_together(&mut mixed, &templates());
         assert_eq!(minds(&mixed), [false, false, false]);
+    }
+
+    #[test]
+    fn walking_out_flags_go_on_while_walking_and_off_once_there() {
+        // `saved-games#save-walking-out`
+        let mut unit = new_thing(2, "soldier", 0, Default::default(), Vec::new());
+        unit.head.flags = BLOCKING;
+        mark_walking(&mut unit, false, true);
+        assert_eq!(unit.head.flags, WALKING_OUT);
+        mark_walking(&mut unit, true, false);
+        assert_eq!(unit.head.flags, 0);
+        // Only a record that was walking loses them.
+        unit.head.flags = WALKING_OUT;
+        mark_walking(&mut unit, false, false);
+        assert_eq!(unit.head.flags, WALKING_OUT);
+    }
+
+    #[test]
+    fn a_boat_is_unloading_only_while_what_it_put_out_walks() {
+        let mut boat = new_thing(2, "boat", 0, Default::default(), Vec::new());
+        let actor = boat.actor_mut().unwrap();
+        let before = actor.states;
+        mark_unloading(actor, true);
+        assert_eq!(actor.states, before | UNLOADING);
+        mark_unloading(actor, false);
+        assert_eq!(actor.states, before & !UNLOADING);
     }
 
     #[test]

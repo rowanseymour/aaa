@@ -111,7 +111,8 @@ impl World {
             organization.place(from, heading);
             let r = self.add_new_organization(organization);
             self.await_followers(r);
-            self.roll_out(r, to, heading);
+            let out_of = self.buildings[b].id;
+            self.roll_out(r, out_of, to, heading);
             self.put_out(b, r, rally);
         }
     }
@@ -240,9 +241,10 @@ impl World {
         }
     }
 
-    /// Sends an organization just put out straight to `to`, through whatever
-    /// put it out, each member to its place in the formation there.
-    fn roll_out(&mut self, organization: usize, to: [f32; 2], facing: [f32; 2]) {
+    /// Sends an organization just put out straight to `to`, through
+    /// `out_of`, the thing id of what put it out, each member to its place
+    /// in the formation there.
+    fn roll_out(&mut self, organization: usize, out_of: u32, to: [f32; 2], facing: [f32; 2]) {
         let r = &mut self.organizations[organization];
         r.position = to;
         r.facing = facing;
@@ -255,7 +257,7 @@ impl World {
             // Walking out to its place, it has to get right there.
             unit.take(vec![tgmap::from_local(to, facing, offset)], true);
             unit.end_facing = facing;
-            unit.walking_out = true;
+            (unit.walking_out, unit.walked_out_of) = (true, Some(out_of));
             unit.stepped_from = Some((unit.position, unit.facing));
         }
     }

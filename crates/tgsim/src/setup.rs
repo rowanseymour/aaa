@@ -536,6 +536,7 @@ impl World {
             // One its organization has lost comes back as a recruit's do.
             awaited: m.lost.is_some(),
             walking_out: false,
+            walked_out_of: None,
             stepped_from: None,
             set_off: false,
             walk_out_checks: 0,

@@ -304,7 +304,7 @@ impl Unit {
     pub(crate) fn take(&mut self, path: Vec<[f32; 2]>, exact: bool) {
         // Being sent somewhere is a new order, which bombarding gives way to.
         self.shelling = None;
-        self.walking_out = false;
+        (self.walking_out, self.walked_out_of) = (false, None);
         // Setting off cuts short what it's using, rather than waiting on it.
         if !path.is_empty() {
             self.drop_use();
@@ -331,8 +331,10 @@ impl Unit {
         // Another way to the same place is the same move.
         let same = self.course.goal == Some(goal);
         let (walking_out, kept_up) = (self.walking_out && same, self.kept_up.filter(|_| same));
+        let walked_out_of = self.walked_out_of.filter(|_| same);
         self.take(route.points, exact);
         (self.walking_out, self.kept_up) = (walking_out, kept_up);
+        self.walked_out_of = walked_out_of;
         self.course.goal = Some(goal);
         (self.course.stage, self.course.straight) = (route.stage, route.straight);
         self.course.stage_area = route.area;
@@ -2181,7 +2183,7 @@ impl World {
             }
             if moving && self.units[u].course.path.is_empty() {
                 self.judge_with(u, &mut zones);
-                if self.units[u].walking_out {
+                if self.units[u].walked_out_of.is_some() {
                     self.walked_out(u);
                 }
             }

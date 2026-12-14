@@ -130,7 +130,7 @@ impl World {
             && unit.descent.is_none()
             && unit.speed_max > 0.0
             && !unit.awaited
-            && !unit.walking_out
+            && unit.walked_out_of.is_none()
             && !self.lone(r)
             && self.pacer_unit(r) != Some(u)
     }
