@@ -1,15 +1,16 @@
 //! The technology display: a window listing the technologies the player's
-//! side holds, one of the [display panels](crate::displays).
+//! side holds, one of the [display panels](crate::displays). What it
+//! lists is [`Listed`], shared by both interfaces; this is our interface's
+//! drawing of it, and the original's is [its own](crate::hud::original).
 
 use std::collections::HashMap;
 
-use bevy::image::CompressedImageFormatSupport;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use tgdata::Id;
 
 use crate::displays::{self, Contents, Displays, Panel, Window};
-use crate::ui::{Font, Hint, Ink, Marked, label};
+use crate::ui::{Font, Hint, ImageCache, Ink, Marked, label};
 use crate::{Loaded, Local, Screen, Sim};
 
 const TITLE: &str = "technology_display_Child_text";
@@ -17,47 +18,58 @@ const TITLE: &str = "technology_display_Child_text";
 const LINE: f32 = 20.0;
 const ICON: f32 = 16.0;
 
-/// When the list was last brought up to date, and what it showed, to
-/// rebuild it only when that changes.
+/// The lines the window lists for the side being viewed, one per grant,
+/// brought up to date while it's open, and changed only when they do.
 #[derive(Resource, Default)]
-struct Shown {
-    refreshed: Option<f64>,
+pub(crate) struct Listed {
     ids: Vec<Id>,
+    pub lines: Vec<Line>,
 }
 
-/// How each technology shows in the list, by id.
-#[derive(Resource)]
-struct Looks {
-    lines: HashMap<Id, Line>,
-    formats: bevy::image::CompressedImageFormats,
+#[cfg(test)]
+impl Listed {
+    pub(crate) fn of(lines: Vec<Line>) -> Self {
+        Listed { ids: vec![], lines }
+    }
 }
 
-struct Line {
-    name: String,
-    icon: String,
-    image: Option<Option<Handle<Image>>>,
+/// A technology as the window lists it.
+#[derive(Clone)]
+pub(crate) struct Line {
+    pub name: String,
+    pub icon: Option<Handle<Image>>,
     /// Its tooltip under its name: what it does, then its description.
-    hint: String,
+    pub hint: String,
 }
+
+/// How each technology shows in the list, by id, its icon's path for its
+/// picture.
+#[derive(Resource)]
+pub(crate) struct Looks(HashMap<Id, (String, Line)>);
 
 pub struct TechnologyPlugin;
 
 impl Plugin for TechnologyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(Screen::Match), spawn).add_systems(
-            Update,
-            refresh
-                .after(displays::Keys)
-                .run_if(in_state(Screen::Match))
-                .run_if(resource_exists::<Looks>),
-        );
+        app.add_systems(OnEnter(Screen::Match), start)
+            .add_systems(OnEnter(crate::hud::modern::DRAWN), spawn)
+            .add_systems(
+                Update,
+                (
+                    refresh
+                        .after(displays::Keys)
+                        .run_if(in_state(Screen::Match))
+                        .run_if(resource_exists::<Looks>),
+                    draw.after(refresh)
+                        .run_if(in_state(crate::hud::modern::DRAWN))
+                        .run_if(resource_exists::<Listed>),
+                ),
+            );
     }
 }
 
-fn spawn(mut commands: Commands, loaded: Res<Loaded>, formats: Res<CompressedImageFormatSupport>) {
+fn start(mut commands: Commands, loaded: Res<Loaded>) {
     let game = &loaded.game;
-    let strings = game.strings();
-    let said = crate::ui::said(&strings);
     let looks = game.property_looks();
     let lines = (game.technologies().iter())
         .filter_map(|(id, t)| {
@@ -71,14 +83,22 @@ fn spawn(mut commands: Commands, loaded: Res<Loaded>, formats: Res<CompressedIma
             }
             let line = Line {
                 name: t.name.clone(),
-                icon: look.icon.clone(),
-                image: None,
+                icon: None,
                 hint,
             };
-            Some((id.clone(), line))
+            Some((id.clone(), (look.icon.clone(), line)))
         })
         .collect();
-    displays::spawn_window(
+    commands.insert_resource(Looks(lines));
+    commands.insert_resource(Listed::default());
+}
+
+/// Our interface's window, its list to be drawn.
+fn spawn(mut commands: Commands, loaded: Res<Loaded>, displays: Res<Displays>) {
+    let strings = loaded.game.strings();
+    let said = crate::ui::said(&strings);
+    let open = crate::ui::display(displays.is_open(Panel::Technologies));
+    let (window, _) = displays::spawn_window(
         &mut commands,
         Window {
             panel: Panel::Technologies,
@@ -88,87 +108,91 @@ fn spawn(mut commands: Commands, loaded: Res<Loaded>, formats: Res<CompressedIma
             pane: true,
         },
     );
-    commands.insert_resource(Shown::default());
-    commands.insert_resource(Looks {
-        lines,
-        formats: formats.0,
-    });
+    commands
+        .entity(window)
+        .insert(DespawnOnExit(crate::hud::modern::DRAWN))
+        // Up already where it was open in the interface before.
+        .entry::<Node>()
+        .and_modify(move |mut node| node.display = open);
 }
 
-/// Brings the open window's list up to date: at once on opening, then once
-/// a second.
+/// Brings the [`Listed`] lines up to date while the window's open: at
+/// once on opening, then once a second.
 #[allow(clippy::too_many_arguments)]
-fn refresh(
-    mut commands: Commands,
+pub(crate) fn refresh(
     displays: Res<Displays>,
-    mut shown: ResMut<Shown>,
-    mut looks: ResMut<Looks>,
+    mut refreshed: bevy::ecs::system::Local<Option<f64>>,
+    mut listed: ResMut<Listed>,
+    looks: Res<Looks>,
     loaded: Res<Loaded>,
+    mut cache: ResMut<ImageCache>,
     mut images: ResMut<Assets<Image>>,
     real: Res<Time<Real>>,
     sim: Res<Sim>,
     local: Res<Local>,
-    lists: Query<(Entity, &Contents)>,
 ) {
     let now = real.elapsed_secs_f64();
-    if !displays.due(Panel::Technologies, &mut shown.refreshed, now) {
+    if !displays.due(Panel::Technologies, &mut refreshed, now) {
         return;
     }
     // A line for each grant, so a technology can show more than once.
     let held = local.0.and_then(|p| sim.0.technologies.get(&p));
     let ids: Vec<Id> = (held.into_iter().flatten())
         .map(|g| &g.technology)
-        .filter(|t| looks.lines.contains_key(*t))
+        .filter(|t| looks.0.contains_key(*t))
         .cloned()
         .collect();
-    if ids == shown.ids {
+    if ids == listed.ids {
         return;
     }
-    let Some((list, _)) = lists.iter().find(|(_, c)| c.0 == Panel::Technologies) else {
-        return;
-    };
-    let formats = looks.formats;
-    let mut entries = Vec::new();
-    for id in &ids {
-        let Some(line) = looks.lines.get_mut(id) else {
+    let lines = (ids.iter())
+        .filter_map(|id| {
+            let (path, line) = looks.0.get(id)?;
+            let icon = cache.get(&loaded.game, &mut images, path);
+            Some(Line {
+                icon,
+                ..line.clone()
+            })
+        })
+        .collect();
+    *listed = Listed { ids, lines };
+}
+
+/// Draws our window's list afresh whenever the lines change.
+fn draw(mut commands: Commands, listed: Res<Listed>, lists: Query<(Entity, Ref<Contents>)>) {
+    for (list, contents) in &lists {
+        if contents.0 != Panel::Technologies || !(listed.is_changed() || contents.is_added()) {
             continue;
-        };
-        let image = line.image.get_or_insert_with(|| {
-            let path = &line.icon;
-            let decoded = crate::ui::read_image(&loaded.game, path, formats)?;
-            Some(images.add(decoded))
-        });
-        entries.push((line.name.clone(), image.clone(), line.hint.clone()));
-    }
-    let mut list = commands.entity(list);
-    list.despawn_children();
-    list.with_children(|list| {
-        for (name, image, hint) in entries {
-            list.spawn((
-                Node {
-                    min_height: px(LINE),
-                    column_gap: px(4),
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-                Hovered::default(),
-                Marked::plain(name.as_str()),
-                Hint(hint),
-            ))
-            .with_children(|line| {
-                line.spawn((
-                    ImageNode::new(image.unwrap_or_default()),
+        }
+        let mut list = commands.entity(list);
+        list.despawn_children();
+        list.with_children(|list| {
+            for line in &listed.lines {
+                list.spawn((
                     Node {
-                        width: px(ICON),
-                        height: px(ICON),
-                        flex_shrink: 0.0,
+                        min_height: px(LINE),
+                        column_gap: px(4),
+                        align_items: AlignItems::Center,
                         ..default()
                     },
-                    Pickable::IGNORE,
-                ));
-                line.spawn(label(name, Font::Small, Ink::Body));
-            });
-        }
-    });
-    shown.ids = ids;
+                    Hovered::default(),
+                    Marked::plain(line.name.as_str()),
+                    Hint(line.hint.clone()),
+                ))
+                .with_children(|row| {
+                    row.spawn((
+                        ImageNode::new(line.icon.clone().unwrap_or_default()),
+                        Node {
+                            width: px(ICON),
+                            height: px(ICON),
+                            flex_shrink: 0.0,
+                            ..default()
+                        },
+                        Pickable::IGNORE,
+                    ));
+                    row.spawn(label(line.name.clone(), Font::Small, Ink::Body));
+                });
+            }
+        });
+    }
 }

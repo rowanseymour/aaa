@@ -185,6 +185,7 @@ pub(crate) fn label(
 /// `ROW` tall at the top of the list, the row as tall as the words, and
 /// never under that. `icon` is where its icon goes and its picture, and
 /// `words` where they go, in what font and colour; the font's been read.
+/// Gives the row.
 pub(crate) fn line(
     commands: &mut Commands,
     list: Entity,
@@ -192,7 +193,7 @@ pub(crate) fn line(
     icon: Option<(Rect, Option<Handle<Image>>)>,
     words: Option<(Rect, &str, String, Color)>,
     letters: &Letters,
-) {
+) -> Entity {
     let row = commands
         .spawn((
             Laid {
@@ -251,6 +252,7 @@ pub(crate) fn line(
             ChildOf(holder),
         ));
     }
+    row
 }
 
 /// A panel's view: its tiled frame and fill.
@@ -431,6 +433,13 @@ pub(crate) fn viewport(panel: &Widget, at: Rect) -> (Option<&Widget>, Rect) {
     (viewport, viewport.map_or(at, |v| v.bounds(at)))
 }
 
+/// Where a panel's scrolling box shows its items, the panel being at
+/// `at`.
+pub(crate) fn items(panel: &Widget, at: Rect) -> Rect {
+    let (viewport, viewport_at) = viewport(panel, at);
+    (viewport.and_then(|v| v.child(ITEMS))).map_or(viewport_at, |i| i.bounds(viewport_at))
+}
+
 /// A panel's scrolling box, over its viewport's item panel, and its
 /// scroll bar, hidden until what's in the box is taller than it. Gives the
 /// column its items go in.
@@ -442,9 +451,7 @@ pub(crate) fn scrolling(
     pictures: &mut Pictures,
 ) -> Entity {
     let (viewport_widget, viewport_at) = viewport(panel, at);
-    let items_at = viewport_widget
-        .and_then(|v| v.child(ITEMS))
-        .map_or(viewport_at, |i| i.bounds(viewport_at));
+    let items_at = items(panel, at);
     let bar = viewport_widget.and_then(|v| v.child(SCROLL_BAR));
     let bar_at = bar.map(|b| b.bounds(viewport_at));
     let bar_node = commands

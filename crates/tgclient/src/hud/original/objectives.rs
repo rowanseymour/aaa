@@ -20,7 +20,6 @@ use crate::{Loaded, Local, Sim};
 const WIDGET: &str = "ObjectivesDisplay";
 /// The list boxes, each with whether it holds the primary objectives.
 const LISTS: [(&str, bool); 2] = [("ObjectivesRequired", true), ("ObjectivesOptional", false)];
-const ITEMS: &str = "ItemPanel";
 /// The line each objective's drawn as, and its parts.
 const LINE: &str = "ObjectiveWidget";
 const LINE_ICON: &str = "Icon";
@@ -114,7 +113,7 @@ pub(super) fn spawn(
                 laid::elements(&mut commands, window, view, at, &mut kit);
             }
             let column = laid::scrolling(&mut commands, window, child, child_at, kit.pictures);
-            let first = offset - (items(child, child_at).top - child_at.top);
+            let first = offset - (laid::items(child, child_at).top - child_at.top);
             commands.entity(column).insert(List {
                 primary,
                 first: first.max(0.0),
@@ -129,12 +128,6 @@ pub(super) fn spawn(
     if let Some(lines) = lines {
         commands.insert_resource(lines);
     }
-}
-
-/// Where a list box's lines are shown, the box being at `at`.
-fn items(list: &Widget, at: Rect) -> Rect {
-    let (viewport, viewport_at) = laid::viewport(list, at);
-    (viewport.and_then(|v| v.child(ITEMS))).map_or(viewport_at, |i| i.bounds(viewport_at))
 }
 
 /// How the window's `line` draws each objective.
