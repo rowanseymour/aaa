@@ -2428,7 +2428,10 @@ mod tests {
         for &u in &units {
             w.units[u].left = Some(Left::Unpacked(0.0));
         }
-        assert!(w.destroyed(0) && !w.gone_for_good(0), "packing brings them back");
+        assert!(
+            w.destroyed(0) && !w.gone_for_good(0),
+            "packing brings them back"
+        );
         for &u in &units {
             w.units[u].left = Some(Left::Disbanded(0.0));
         }
