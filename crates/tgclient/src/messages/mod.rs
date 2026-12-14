@@ -8,7 +8,10 @@ mod log;
 mod settings;
 mod told;
 
-pub(crate) use draw::{LogBox, Shade, WholeLog, cycle, list, log_node, relist, show, spawn};
+pub(crate) use draw::{
+    LogBox, Paged, Shade, WholeLog, cycle, list, log_node, our_window, relist, show, spawn,
+    spawn_window,
+};
 pub(crate) use log::{About, MessageLog, TUTORIAL, filled, start};
 pub(crate) use settings::{FADE_MS, LINES, LogSettings, Notification, keep_to};
 pub(crate) use told::{By, Failed, Refused, refuse, tell, tell_leaving};
@@ -641,6 +644,52 @@ mod tests {
         // Only so many are kept.
         let kept: Vec<&str> = log.lines.iter().map(|l| l.text.as_str()).collect();
         assert_eq!(kept, ["1", "2", "3"]);
+    }
+
+    #[test]
+    fn the_windows_list_keeps_up_only_while_open_scrolled_to_the_newest() {
+        use crate::displays::{Displays, Panel};
+        let mut log = testing::log();
+        log.post("GENERIC_ERROR", "first".to_string(), None, 0.0);
+        let mut app = App::new();
+        app.insert_resource(log)
+            .init_resource::<Displays>()
+            .init_resource::<crate::hud::Hud>()
+            .add_systems(Update, list);
+        let world = app.world_mut();
+        let scrolling = Node {
+            overflow: Overflow::scroll_y(),
+            ..default()
+        };
+        let scrolled = world.spawn(scrolling).id();
+        let column = (world.spawn((WholeLog::default(), Paged, Node::default())))
+            .insert(ChildOf(scrolled))
+            .id();
+        let rows = |app: &App| app.world().get::<Children>(column).map_or(0, |c| c.len());
+        app.update();
+        assert_eq!(rows(&app), 0);
+        app.insert_resource(Displays::showing(Panel::MessageLog));
+        app.update();
+        assert_eq!(rows(&app), 1);
+        assert_eq!(
+            app.world().get::<ScrollPosition>(scrolled).unwrap().y,
+            f32::MAX
+        );
+        let mut log = app.world_mut().resource_mut::<MessageLog>();
+        log.post("GENERIC_ERROR", "second".to_string(), None, 1.0);
+        app.update();
+        assert_eq!(rows(&app), 2);
+        // Scrolled up and closed, it opens again at the newest.
+        app.world_mut()
+            .get_mut::<ScrollPosition>(scrolled)
+            .unwrap()
+            .y = 0.0;
+        app.insert_resource(Displays::default());
+        app.update();
+        app.insert_resource(Displays::showing(Panel::MessageLog));
+        app.update();
+        let scroll = app.world().get::<ScrollPosition>(scrolled).unwrap().y;
+        assert_eq!(scroll, f32::MAX);
     }
 
     #[test]

@@ -83,6 +83,15 @@ pub struct Displays {
 }
 
 impl Displays {
+    /// With `panel` up.
+    #[cfg(test)]
+    pub(crate) fn showing(panel: Panel) -> Displays {
+        Displays {
+            open: Some(panel),
+            paused_it: false,
+        }
+    }
+
     pub fn is_open(&self, panel: Panel) -> bool {
         self.open == Some(panel)
     }

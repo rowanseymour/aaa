@@ -26,6 +26,7 @@ mod experience;
 mod groups;
 pub(crate) mod laid;
 pub(crate) mod lettering;
+mod messages;
 mod object;
 mod objectives;
 mod politics;
@@ -59,6 +60,7 @@ impl Plugin for OriginalHudPlugin {
                 place_log.after(spawn),
                 objectives::spawn.after(spawn),
                 technologies::spawn.after(spawn),
+                messages::spawn.after(spawn),
                 grey_icons,
                 crate::object_display::redraw,
             ),
@@ -76,7 +78,7 @@ impl Plugin for OriginalHudPlugin {
                 match_textures,
                 (
                     fit_view,
-                    letter_log,
+                    messages::letter,
                     lettering::scale,
                     laid::lay,
                     lettering::share_face,
@@ -156,46 +158,10 @@ fn place_log(
             row_gap: Some(crate::messages::LINE_GAP),
             ..default()
         };
-        // Its lines are drawn again, for `letter_log` to letter.
-        commands.entity(log).insert(gap).despawn_children();
+        // Its lines are drawn again, for `messages::letter` to letter.
+        let look = messages::LogLetters::on_screen();
+        commands.entity(log).insert((gap, look)).despawn_children();
         commands.entity(frame).add_child(log);
-    }
-}
-
-/// Draws the message log's lines as the layouts' own log is: in their
-/// [`PLAIN`](lettering::PLAIN) font, the icons and the gap after them in
-/// the layouts' pixels.
-fn letter_log(
-    mut commands: Commands,
-    letters: Res<lettering::Letters>,
-    added: Query<(Entity, Has<Text>, Has<ImageNode>), Added<Node>>,
-    parents: Query<&ChildOf>,
-    logs: Query<(), With<crate::messages::LogBox>>,
-) {
-    use crate::messages::{ICON, ICON_GAP, ICON_MARGIN, Shade};
-    let mut lettered = None;
-    for (part, text, icon) in &added {
-        // How far down the log it is: 0 for a line, 1 for its icon.
-        let Some(depth) = parents.iter_ancestors(part).position(|a| logs.contains(a)) else {
-            continue;
-        };
-        if text {
-            let plain = lettering::PLAIN;
-            let lettered = lettered.get_or_insert_with(|| letters.lettered(plain, plain));
-            let shade = Shade(lettered.2.color.alpha());
-            commands.entity(part).insert((lettered.clone(), shade));
-        } else if icon && depth == 1 {
-            commands.entity(part).insert(lettering::Measured {
-                size: Some(ICON),
-                top_margin: Some(ICON_MARGIN),
-                ..default()
-            });
-        } else if depth == 0 {
-            commands.entity(part).insert(lettering::Measured {
-                gap: Some(ICON_GAP),
-                ..default()
-            });
-        }
     }
 }
 
@@ -213,7 +179,7 @@ fn leave(
         // lines drawn again in the next interface's look.
         *node = crate::messages::log_node();
         (commands.entity(log))
-            .try_remove::<(ChildOf, lettering::Measured)>()
+            .try_remove::<(ChildOf, lettering::Measured, messages::LogLetters)>()
             .despawn_children();
     }
     for frame in &frames {
@@ -1575,6 +1541,7 @@ mod tests {
         // it's laid out as before it was placed.
         assert!(world.get_entity(line).is_err());
         assert!(world.get::<lettering::Measured>(log).is_none());
+        assert!(world.get::<messages::LogLetters>(log).is_none());
         assert_eq!(
             world.get::<Node>(log).unwrap().left,
             crate::messages::log_node().left
@@ -1586,9 +1553,10 @@ mod tests {
     fn the_logs_lines_are_lettered_and_its_icons_measured_as_the_layouts() {
         let mut app = App::new();
         app.init_resource::<lettering::Letters>()
-            .add_systems(Update, letter_log);
+            .add_systems(Update, messages::letter);
         let world = app.world_mut();
-        let log = world.spawn((crate::messages::LogBox, Node::default())).id();
+        let on_screen = messages::LogLetters::on_screen();
+        let log = world.spawn((on_screen, Node::default())).id();
         let row = world.spawn((Node::default(), ChildOf(log))).id();
         let icon = world.spawn((ImageNode::default(), ChildOf(row))).id();
         let text = world.spawn((Text::new("x"), ChildOf(row))).id();

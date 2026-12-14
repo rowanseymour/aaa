@@ -8,7 +8,7 @@ use bevy::ui_widgets::{Activate, Button};
 use tgrender::camera::RtsCamera;
 use tgrender::space::world;
 
-use crate::displays::{self, Contents, Displays, Panel, Window};
+use crate::displays::{self, Displays, Panel, Window};
 use crate::hud::Hud;
 use crate::ui::{Font, Hint, font};
 use crate::{Loaded, Local, Screen, Sim};
@@ -49,9 +49,32 @@ pub(crate) struct LookAt(u64);
 
 pub fn spawn(mut commands: Commands, loaded: Res<Loaded>, mut log: ResMut<MessageLog>) {
     log.look.name_things(&loaded);
+    commands.spawn((
+        LogBox,
+        log_node(),
+        Pickable::IGNORE,
+        GlobalZIndex(crate::ui::layer::HUD),
+        DespawnOnExit(Screen::Match),
+    ));
+}
+
+/// Our interface's Message Log window, its list to be kept up.
+pub fn spawn_window(mut commands: Commands, log: Res<MessageLog>, displays: Res<Displays>) {
+    our_window(&mut commands, &log, &displays, crate::hud::modern::DRAWN);
+}
+
+/// Our Message Log window, taken down as `drawn` ends, for an interface
+/// whose layouts have none of their own.
+pub(crate) fn our_window(
+    commands: &mut Commands,
+    log: &MessageLog,
+    displays: &Displays,
+    drawn: crate::hud::InMatch,
+) {
     let said = crate::ui::said(&log.look.strings);
-    displays::spawn_window(
-        &mut commands,
+    let open = crate::ui::display(displays.is_open(Panel::MessageLog));
+    let (window, contents) = displays::spawn_window(
+        commands,
         Window {
             panel: Panel::MessageLog,
             title: said("game_interface_Child_text", "Message Log"),
@@ -60,13 +83,15 @@ pub fn spawn(mut commands: Commands, loaded: Res<Loaded>, mut log: ResMut<Messag
             pane: true,
         },
     );
-    commands.spawn((
-        LogBox,
-        log_node(),
-        Pickable::IGNORE,
-        GlobalZIndex(crate::ui::layer::HUD),
-        DespawnOnExit(Screen::Match),
-    ));
+    commands
+        .entity(window)
+        .insert(DespawnOnExit(drawn))
+        // Up already where it was open in the interface before.
+        .entry::<Node>()
+        .and_modify(move |mut node| node.display = open);
+    commands
+        .entity(contents)
+        .insert((WholeLog::default(), Paged));
 }
 
 /// How the log's box is laid out, in the top left corner.
@@ -135,59 +160,102 @@ pub fn show(
     }
 }
 
-/// The lines the Message Log window shows, by the serials of its oldest
-/// and newest, once it's shown any: `None` until then, `Some(None)` for none.
-#[derive(Default)]
-pub struct Listed(Option<Option<(u64, u64)>>);
-
-/// Lists the whole log in its window while that's up, oldest first, kept
-/// scrolled to the newest.
-pub fn list(
-    mut commands: Commands,
-    mut listed: bevy::prelude::Local<Listed>,
-    displays: Res<Displays>,
-    log: Res<MessageLog>,
-    hud: Res<Hud>,
-    mut contents: Query<(Entity, &Contents, &mut ScrollPosition)>,
-) {
-    if !displays.is_open(Panel::MessageLog) {
-        listed.0 = None;
-        return;
-    }
-    let span = span(&log);
-    if listed.0 == Some(span) && !hud.is_changed() {
-        return;
-    }
-    let Some((list, _, mut scroll)) = contents
-        .iter_mut()
-        .find(|(_, c, _)| c.0 == Panel::MessageLog)
-    else {
-        return;
-    };
-    list_all(&mut commands, list, &log, &mut scroll, *hud);
-    listed.0 = Some(span);
-}
-
 /// A list of the whole log, oldest first and unfaded, kept scrolled to
 /// the newest, by the serials of the oldest and newest it shows once it
-/// shows any.
+/// shows any. It scrolls itself, or is the column of a box that does.
 #[derive(Component, Default)]
 pub struct WholeLog(Option<Option<(u64, u64)>>);
 
-/// Keeps each [`WholeLog`] up with the log.
+/// A [`WholeLog`] in the Message Log window, kept up only while that's
+/// open.
+#[derive(Component)]
+pub struct Paged;
+
+/// Keeps each [`WholeLog`] in the Message Log window up with the log while
+/// the window's open.
+pub fn list(
+    mut commands: Commands,
+    displays: Res<Displays>,
+    log: Res<MessageLog>,
+    hud: Res<Hud>,
+    mut lists: Query<(Entity, &mut WholeLog), With<Paged>>,
+    mut scrolls: Query<(&Node, &mut ScrollPosition)>,
+    parents: Query<&ChildOf>,
+) {
+    if !displays.is_open(Panel::MessageLog) {
+        // Listed afresh on opening, so it opens scrolled to the newest.
+        for (_, mut shown) in &mut lists {
+            shown.0 = None;
+        }
+        return;
+    }
+    for (list, mut shown) in &mut lists {
+        keep_up(
+            &mut commands,
+            list,
+            &mut shown,
+            &log,
+            &hud,
+            &mut scrolls,
+            &parents,
+        );
+    }
+}
+
+/// Keeps each [`WholeLog`] outside the Message Log window up with the log.
 pub fn relist(
     mut commands: Commands,
     log: Res<MessageLog>,
     hud: Res<Hud>,
-    mut lists: Query<(Entity, &mut WholeLog, &mut ScrollPosition)>,
+    mut lists: Query<(Entity, &mut WholeLog), Without<Paged>>,
+    mut scrolls: Query<(&Node, &mut ScrollPosition)>,
+    parents: Query<&ChildOf>,
 ) {
-    let span = span(&log);
-    for (list, mut shown, mut scroll) in &mut lists {
-        if shown.0 != Some(span) || hud.is_changed() {
-            list_all(&mut commands, list, &log, &mut scroll, *hud);
-            shown.0 = Some(span);
-        }
+    for (list, mut shown) in &mut lists {
+        keep_up(
+            &mut commands,
+            list,
+            &mut shown,
+            &log,
+            &hud,
+            &mut scrolls,
+            &parents,
+        );
     }
+}
+
+/// Lists every line of the log in `list` afresh, scrolled to the newest,
+/// if the lines or the interface have changed since it was last.
+fn keep_up(
+    commands: &mut Commands,
+    list: Entity,
+    shown: &mut WholeLog,
+    log: &MessageLog,
+    hud: &Res<Hud>,
+    scrolls: &mut Query<(&Node, &mut ScrollPosition)>,
+    parents: &Query<&ChildOf>,
+) {
+    let span = span(log);
+    if shown.0 == Some(span) && !hud.is_changed() {
+        return;
+    }
+    commands.entity(list).despawn_children();
+    for line in &log.lines {
+        spawn_row(commands, list, &log.look, line, **hud);
+    }
+    // Layout holds it to the bottom of the list.
+    let scrolls_down = |e| {
+        scrolls
+            .get(e)
+            .is_ok_and(|(n, _)| n.overflow.y == OverflowAxis::Scroll)
+    };
+    let box_of = std::iter::once(list).chain(parents.iter_ancestors(list));
+    if let Some(scrolling) = box_of.into_iter().find(|&e| scrolls_down(e))
+        && let Ok((_, mut scroll)) = scrolls.get_mut(scrolling)
+    {
+        scroll.y = f32::MAX;
+    }
+    shown.0 = Some(span);
 }
 
 /// The serials of the log's oldest and newest lines, if it has any.
@@ -195,22 +263,6 @@ fn span(log: &MessageLog) -> Option<(u64, u64)> {
     (log.lines.front())
         .zip(log.lines.back())
         .map(|(a, b)| (a.serial, b.serial))
-}
-
-/// Lists every line of the log in `list`, scrolled to the newest.
-fn list_all(
-    commands: &mut Commands,
-    list: Entity,
-    log: &MessageLog,
-    scroll: &mut ScrollPosition,
-    hud: Hud,
-) {
-    commands.entity(list).despawn_children();
-    for line in &log.lines {
-        spawn_row(commands, list, &log.look, line, hud);
-    }
-    // Layout holds it to the bottom of the list.
-    scroll.y = f32::MAX;
 }
 
 /// Spawns a line in `root`, its icon the one `hud` draws for its kind.
