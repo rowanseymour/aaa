@@ -34,7 +34,7 @@ impl Plugin for StagingPlugin {
         app.init_resource::<Log>()
             .init_resource::<Reported>()
             .init_resource::<Chatting>()
-            .add_systems(OnEnter(Screen::Lobby), clear_log)
+            .add_systems(OnEnter(Screen::Lobby), open_log)
             .add_systems(
                 Update,
                 // Each checks for itself, since what runs between them, the
@@ -232,8 +232,23 @@ pub(crate) struct Launched(pub(crate) Box<tghost::Host<crate::orders::Line>>);
 #[derive(Resource, Default)]
 struct Reported(Option<(String, Option<u64>, Holding)>);
 
-fn clear_log(mut log: ResMut<Log>, mut reported: ResMut<Reported>, mut chatting: ResMut<Chatting>) {
-    log.0.clear();
+/// Starts the lobby's log afresh, or, come back from a match, carrying on
+/// from the match's history ([multiplayer#lobby-on-return]).
+///
+/// [multiplayer#lobby-on-return]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
+fn open_log(
+    mut moves: MessageReader<StateTransitionEvent<Screen>>,
+    history: Option<Res<crate::messages::MessageLog>>,
+    mut log: ResMut<Log>,
+    mut reported: ResMut<Reported>,
+    mut chatting: ResMut<Chatting>,
+) {
+    let left = moves.read().last().and_then(|m| m.exited);
+    let from_match = matches!(left, Some(Screen::Loading | Screen::Debriefing));
+    log.0 = match history.filter(|_| from_match) {
+        Some(history) => history.lines.iter().map(|l| l.text.clone()).collect(),
+        None => Vec::new(),
+    };
     reported.0 = None;
     *chatting = Chatting::default();
 }
@@ -1148,6 +1163,42 @@ mod tests {
             receiving: None,
             ping: None,
         }
+    }
+
+    #[test]
+    fn the_lobby_log_carries_on_from_a_match_and_starts_empty_otherwise() {
+        let mut app = App::new();
+        app.add_plugins(bevy::state::app::StatesPlugin)
+            .insert_state(Screen::Lan)
+            .init_resource::<Log>()
+            .init_resource::<Reported>()
+            .init_resource::<Chatting>()
+            .add_systems(OnEnter(Screen::Lobby), open_log);
+        let mut history = crate::messages::testing::log();
+        history.post("GENERIC_ERROR", "Ann: gg".to_string(), None, 0.0);
+        history.post("GENERIC_ERROR", "Bob: gg".to_string(), None, 1.0);
+        app.insert_resource(history);
+        let go = |app: &mut App, to| {
+            app.world_mut().resource_mut::<NextState<Screen>>().set(to);
+            app.update();
+            app.world().resource::<Log>().0.clone()
+        };
+        // Hosting or joining starts it empty, whatever a last match left.
+        assert!(go(&mut app, Screen::Lobby).is_empty());
+        app.world_mut()
+            .resource_mut::<Log>()
+            .0
+            .push("Cy has joined the game".into());
+        go(&mut app, Screen::Loading);
+        go(&mut app, Screen::Match);
+        go(&mut app, Screen::Debriefing);
+        // What was said before the launch has gone with it.
+        assert_eq!(go(&mut app, Screen::Lobby), ["Ann: gg", "Bob: gg"]);
+        // As after a match that never began.
+        go(&mut app, Screen::Loading);
+        assert_eq!(go(&mut app, Screen::Lobby), ["Ann: gg", "Bob: gg"]);
+        go(&mut app, Screen::Lan);
+        assert!(go(&mut app, Screen::Lobby).is_empty());
     }
 
     #[test]
