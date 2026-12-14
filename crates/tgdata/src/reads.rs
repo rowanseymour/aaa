@@ -68,6 +68,10 @@ static READS: LazyLock<HashMap<&str, Vec<Read>>> = LazyLock::new(|| {
         ("kingdomcolor", vec![read::<defs::KingdomColor>()]),
         ("mainmenuinterface", vec![read::<defs::Interface>()]),
         ("messagetypeicon", vec![read::<defs::MessageTypeIcon>()]),
+        (
+            "messagetypeoffscreen",
+            vec![read::<defs::MessageTypeOffScreen>()],
+        ),
         ("mgdivision", vec![read::<defs::MgDivision>()]),
         ("mgmap", vec![read::<defs::MgMap>()]),
         ("minimap", vec![read::<defs::Minimap>()]),

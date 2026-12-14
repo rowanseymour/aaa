@@ -23,6 +23,9 @@ pub(crate) struct Kind {
     pub(crate) colour: Color,
     pub(crate) filter: Option<String>,
     pub(crate) sound: Option<String>,
+    /// Whether its lines show in the log on screen, not only on the
+    /// Message Log page.
+    pub(crate) on_screen: bool,
 }
 
 /// What lines are made from, read as the match starts.
@@ -402,11 +405,11 @@ impl MessageLog {
     }
 
     /// The lines on screen at `now`, oldest first, with how opaque each is:
-    /// the newest still up, as many as show at once. Tutorial lines are
-    /// kept for the Message Log page alone.
+    /// the newest still up, as many as show at once, of the kinds that
+    /// show there.
     pub(crate) fn on_screen(&self, now: f32) -> Vec<(&Line, f32)> {
         let mut out: Vec<(&Line, f32)> = (self.lines.iter().rev())
-            .filter(|l| l.kind != TUTORIAL)
+            .filter(|l| self.look.kinds.get(&l.kind).is_none_or(|k| k.on_screen))
             .map(|l| (l, self.opacity(l, now)))
             .take_while(|&(_, a)| a > 0.0)
             .take(self.shown.max(1))
@@ -534,6 +537,7 @@ impl Look {
             }
             there
         });
+        let mut off_screen = game.off_screen_message_kinds();
         let kinds = game
             .message_kinds()
             .into_iter()
@@ -548,12 +552,16 @@ impl Look {
                     colour: Color::srgb_from_array(k.colour),
                     filter: k.filter,
                     sound: k.sound,
+                    on_screen: !off_screen.remove(&k.id),
                 };
                 (k.id, kind)
             })
             .collect();
         for kind in modern.keys() {
             warn!("{kind} has an icon but isn't a kind of message");
+        }
+        for kind in &off_screen {
+            warn!("{kind} is kept off screen but isn't a kind of message");
         }
         let strings = game.strings();
         Look {

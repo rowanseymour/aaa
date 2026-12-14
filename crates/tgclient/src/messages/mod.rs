@@ -77,6 +77,7 @@ mod tests {
             colour: Color::WHITE,
             filter: filter.map(Into::into),
             sound: None,
+            on_screen: true,
         };
         let event = |id: &str, kind: &str, message: &str, filter: Option<&str>| {
             let e = GameEvent {
@@ -96,6 +97,13 @@ mod tests {
                     kind(Some("UIMessageFilterGeneric")),
                 ),
                 (Id::from("GENERIC_ERROR"), kind(None)),
+                (
+                    Id::from(TUTORIAL),
+                    Kind {
+                        on_screen: false,
+                        ..kind(None)
+                    },
+                ),
             ]),
             events: HashMap::from([
                 event("hq_attach", "GENERIC_EVENT", "%s: attaching %s", None),

@@ -1484,6 +1484,12 @@ pub struct MessageTypeIcon {
     pub texture: Option<String>,
 }
 
+/// A kind of message whose lines never show in the log on screen.
+#[derive(Debug, Clone, Deserialize)]
+pub struct MessageTypeOffScreen {
+    pub message_type_ids: Option<Id>,
+}
+
 /// An image this project's own interface draws in place of one the game's
 /// data names, such as a weapon's icon, or in place of one property's icon
 /// where its image can't say which, such as one several properties share.
