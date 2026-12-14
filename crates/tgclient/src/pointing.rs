@@ -191,8 +191,8 @@ pub(crate) fn focus(
     const REACH: f32 = 2.0;
     // Beside the view, where it's cut narrower than the window, a banner
     // at its edge reaches out of sight.
-    let beside = (cursor.windows.single().ok())
-        .and_then(Window::cursor_position)
+    let at = (cursor.windows.single().ok()).and_then(Window::cursor_position);
+    let beside = at
         .zip(cursor.cameras.single().ok())
         .is_some_and(|(at, (c, ..))| c.logical_viewport_rect().is_some_and(|r| !r.contains(at)));
     if !minimap::pointer_away(minimap) || panels.under_cursor() || beside {
@@ -211,7 +211,7 @@ pub(crate) fn focus(
         focus.set_if_neq(Focus::Flare(id));
         return;
     }
-    if let Some(found) = banners::under_cursor(&banners, &hq_banners).filter(flying) {
+    if let Some(found) = banners::under_cursor(at, &banners, &hq_banners).filter(flying) {
         focus.set_if_neq(found);
         return;
     }
