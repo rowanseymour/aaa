@@ -90,8 +90,8 @@ const SVG_MAX: u32 = 4096;
 /// at the size it gives itself: `srgb` as for [`decode`].
 pub fn svg(bytes: &[u8], height: Option<u32>, srgb: bool) -> Result<Image, String> {
     use resvg::{tiny_skia, usvg};
-    let tree =
-        usvg::Tree::from_data(bytes, &usvg::Options::default()).map_err(|e| e.to_string())?;
+    let (options, resolvers) = (usvg::Options::default(), usvg::Resolvers::default());
+    let tree = usvg::Tree::from_data(bytes, &options, &resolvers).map_err(|e| e.to_string())?;
     let own = tree.size();
     let scale = height.map_or(1.0, |h| h as f32 / own.height());
     let size = (own.width() * scale).ceil().max(1.0) as u32;
