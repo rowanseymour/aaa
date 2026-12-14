@@ -22,6 +22,7 @@ use bevy::ui_widgets::Button;
 
 mod abilities;
 mod bars;
+mod chat;
 mod experience;
 mod groups;
 pub(crate) mod laid;
@@ -61,6 +62,7 @@ impl Plugin for OriginalHudPlugin {
                 objectives::spawn.after(spawn),
                 technologies::spawn.after(spawn),
                 messages::spawn.after(spawn),
+                chat::spawn.after(spawn),
                 grey_icons,
                 crate::object_display::redraw,
             ),
@@ -117,6 +119,7 @@ impl Plugin for OriginalHudPlugin {
                         .after(crate::technologies::refresh)
                         .run_if(resource_exists::<technologies::Lines>)
                         .run_if(resource_exists::<crate::technologies::Listed>),
+                    chat::show,
                     (laid::show_buttons, laid::show_bars),
                 )
                     .in_set(super::Draw),

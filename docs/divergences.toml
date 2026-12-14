@@ -431,9 +431,9 @@ title = "No Internet games"
 kind = "omission"
 plays-out = "same"
 rules = []
-text = '''The original found and joined Internet games through an online service, and there are no plans to support them. The Multiplayer menu keeps its Internet button, greyed out.'''
+text = '''The original found and joined Internet games through an online service, and there are no plans to support them. The Multiplayer menu keeps its Internet button, greyed out, and the original interface's chat bar leaves out its buddy list button.'''
 why = '''The service no longer runs.'''
-see = ["crates/tgclient/src/menu.rs"]
+see = ["crates/tgclient/src/menu.rs", "crates/tgclient/src/hud/original/chat.rs"]
 
 [[group.divergence]]
 id = "server-with-no-window"
