@@ -131,6 +131,34 @@ impl World {
                 self.resume_route(r, route, &saved_route);
             }
         }
+        // One walking out carries on to its place along its saved route, its
+        // room checked there as in play, but driving as any move does
+        // ([saved-games#load-walking-out]).
+        //
+        // [saved-games#load-walking-out]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+        // One given an order as it loaded is no longer walking out, as in
+        // play.
+        let ordered: Vec<bool> = (0..self.organizations.len())
+            .map(|r| self.underway(r))
+            .collect();
+        for u in 0..self.units.len() {
+            let unit = &self.units[u];
+            let Some(saved) = underway.get(&unit.id) else {
+                continue;
+            };
+            let Some(deploy) = saved.deploy else {
+                continue;
+            };
+            if !unit.alive() || unit.awaited || ordered[unit.organization] {
+                continue;
+            }
+            let way = (saved.route.as_ref()).map_or_else(|| vec![deploy.to], |r| r.points.clone());
+            let unit = &mut self.units[u];
+            unit.take(way, true);
+            unit.course.goal = Some(deploy.to);
+            unit.walked_out_of = Some(deploy.from);
+            unit.walk_out_checks = u8::try_from(deploy.blocked).unwrap_or(u8::MAX);
+        }
         // Units on the move carry on at the speed they had, not from a
         // standstill ([saved-state#mover-speed]).
         //
@@ -395,6 +423,7 @@ impl World {
             handed: None,
             facing: o.turn_to,
             speed: None,
+            deploy: None,
         }
     }
 
@@ -454,10 +483,16 @@ impl World {
             }
         });
         let engaged = self.saved_fight(unit.organization).next().is_some();
+        let deploy = (unit.walked_out_of.filter(|_| unit.moving())).map(|from| tgmap::Deploy {
+            to: c.goal.unwrap_or(unit.position),
+            from,
+            blocked: u32::from(unit.walk_out_checks),
+        });
         Underway {
             route,
             handed: (unit.handed.filter(|_| engaged)).map(|p| self.piece_id(p)),
             speed: (unit.speed > 0.0).then_some(unit.speed),
+            deploy,
             ..Underway::default()
         }
     }

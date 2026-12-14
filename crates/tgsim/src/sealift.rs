@@ -141,6 +141,8 @@ pub struct SavedTrip {
     pub regiment: Option<u32>,
     /// When it puts the next out, if it's unloading.
     pub unloading: Option<f32>,
+    /// Whether any it's put out is still walking to its place.
+    pub walking: bool,
     /// The name a trigger gave what it brings, empty for none.
     pub name: String,
 }
@@ -386,6 +388,7 @@ impl World {
                 .filter(|&r| !self.lone(r))
                 .map(|r| self.organizations[r].id),
             unloading,
+            walking: self.walking_out_of(self.units[boat.unit].id),
             name: boat.name.clone(),
         }
     }
@@ -610,12 +613,13 @@ impl World {
         let organization = &self.organizations[r];
         let place = tgmap::from_local(organization.position, facing, organization.offset_of(p));
         let full = self.max_health(u);
+        let out_of = self.units[self.boats[b].unit].id;
         let unit = &mut self.units[u];
         (unit.awaited, unit.health) = (false, full);
         unit.stand_at(made, facing);
         // Walking out to its place, it has to get right there.
         unit.take(vec![place], true);
-        unit.walking_out = true;
+        (unit.walking_out, unit.walked_out_of) = (true, Some(out_of));
         unit.stepped_from = Some((made, facing));
         true
     }
@@ -672,7 +676,7 @@ impl World {
         };
         let to = boat.sent_to;
         let organization = &self.organizations[r];
-        let ashore = |u: usize| !self.units[u].awaited && !self.units[u].walking_out;
+        let ashore = |u: usize| !self.units[u].awaited && self.units[u].walked_out_of.is_none();
         if organization.leader_unit().is_some_and(ashore) {
             self.boats[b].sent = true;
             self.order_move(r, to, None);
@@ -979,6 +983,30 @@ mod tests {
     }
 
     #[test]
+    fn passengers_saved_walking_from_the_boat_all_carry_on_to_their_places() {
+        // `saved-games#load-walking-out`
+        let mut w = coast();
+        assert!(sail(&mut w, "company", [70.0, 40.0], [30.0, 40.0], ""));
+        run_until(&mut w, 60.0, |w| w.boats[0].released == 2);
+        let r = w.boats[0].organization().unwrap();
+        let out: Vec<usize> = w.organizations[r].units[..2].to_vec();
+        assert!(out.iter().all(|&u| w.units[u].walking_out));
+        let saved: std::collections::HashMap<u32, tgmap::Underway> = (out.iter())
+            .map(|&u| (w.units[u].id, w.unit_midway(u)))
+            .collect();
+        for &u in &out {
+            w.units[u].halt();
+            w.units[u].walking_out = false;
+        }
+        w.resume_underway(&saved);
+        for &u in &out {
+            let unit = &w.units[u];
+            assert!(!unit.walking_out && unit.moving(), "{u}");
+            assert_eq!(unit.walked_out_of, Some(w.units[w.boats[0].unit].id));
+        }
+    }
+
+    #[test]
     fn a_saved_boat_tells_its_way_out_from_its_way_back() {
         let w = coast();
         let mut sailing = w.clone();
@@ -992,6 +1020,14 @@ mod tests {
         run(&mut sailing, 1.0);
         let out = sailing.saved_trip(0);
         assert!(!out.started && out.delivered == 0 && out.unloading.is_none());
+        assert!(!out.walking);
+        // `saved-games#save-walking-out`
+        run_until(&mut sailing, 60.0, |w| w.boats[0].released == 1);
+        let r = sailing.boats[0].organization().unwrap();
+        let first = sailing.organizations[r].units[0];
+        let deploy = sailing.unit_midway(first).deploy.unwrap();
+        assert_eq!(deploy.from, sailing.units[sailing.boats[0].unit].id);
+        assert!(sailing.saved_trip(0).walking);
         run_until(&mut sailing, 60.0, |w| w.boats[0].leg == Leg::Back);
         let back = sailing.saved_trip(0);
         assert!(back.started && back.delivered == 3 && back.unloading.is_none());

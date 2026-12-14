@@ -409,7 +409,7 @@ tags = ["code", "game"]
 text = '''
 A saved game stores things in the order of their ids' slots (the low 16 bits), lowest first, an organization's members inside it.
 
-A recruit saved while it's still walking out of its building ([recruiting](recruiting.toml#walk-out)), standing inside the building's footprint, loads where it stands with its regiment: nothing is dropped and nothing is moved. That's [units-load-past-things](#units-load-past-things), nothing special to the recruit: its walking out, its regiment and the building that made it play no part. Nothing extra is saved for this: the unit's record is an ordinary one at its position. So a save should store a walking-out recruit as it stands, not move it to its deployment point or a clear spot.
+A recruit saved while it's still walking out of its building ([recruiting](recruiting.toml#walk-out)), standing inside the building's footprint, loads where it stands with its regiment: nothing is dropped and nothing is moved. That's [units-load-past-things](#units-load-past-things), nothing special to the recruit: its walking out, its regiment and the building that made it play no part. So a save stores a walking-out recruit at the position it has reached, not at its deployment point or a clear spot. Its walk is saved with it, as [saved games](saved-games.toml#save-walking-out) lists; that plays no part in where it loads.
 
 Driving alone never leaves a unit over a tile closed to it, so in a save of the game's own, a unit over such a tile was put there, not driven.
 '''

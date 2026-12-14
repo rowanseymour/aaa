@@ -48,6 +48,22 @@ pub enum Spirit {
     Exhausted,
 }
 
+/// A unit walking out of the building that made it or the boat that
+/// put it ashore, to its place ([saved-games#save-walking-out],
+/// [saved-state#deploy-blocked-count]).
+///
+/// [saved-games#save-walking-out]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+/// [saved-state#deploy-blocked-count]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Deploy {
+    /// The spot it's walking to.
+    pub to: [f32; 2],
+    /// The thing id of the building or boat it's leaving.
+    pub from: u32,
+    /// How many times it's found its spot blocked and been moved on.
+    pub blocked: u32,
+}
+
 /// What a regiment or unit was in the middle of.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Underway {
@@ -71,6 +87,8 @@ pub struct Underway {
     ///
     /// [saved-state#mover-speed]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
     pub speed: Option<f32>,
+    /// For a unit, its walk out to its place.
+    pub deploy: Option<Deploy>,
 }
 
 impl Underway {
@@ -121,15 +139,18 @@ impl Underway {
                     handed: None,
                     facing: m.facing.filter(|&f| f != [0.0, 0.0]),
                     speed: None,
+                    deploy: None,
                 }
             }
             Mind::Element(m) => {
                 let rest = m.rest.as_ref()?;
                 let handed =
                     (has("uai_engage") && rest.engage_target != 0).then_some(rest.engage_target);
+                let deploy = has(DEPLOYING).then(|| deploy(rest)).flatten();
                 Underway {
                     route: moving(states, "uai_").then(|| unit_route(rest)).flatten(),
                     handed,
+                    deploy,
                     ..Underway::default()
                 }
             }
@@ -247,7 +268,33 @@ impl Underway {
         now: f32,
     ) {
         let resting = states.iter().all(|s| s == "uai_sleep");
-        if let Some(enemy) = self.handed.filter(|_| resting) {
+        // Walking out, it does nothing else, whatever its orders.
+        if let Some(d) = self.deploy
+            && let (Some(activity), Some(to), Some(from), Some(blocked)) = (
+                &mut rest.deploy_activity,
+                &mut rest.deploy_location,
+                &mut rest.deploy_target,
+                &mut rest.deploy_blocked,
+            )
+        {
+            (*activity, *to, *from, *blocked) = (ACTIVE, d.to, d.from, d.blocked);
+            *states = vec![DEPLOYING.into()];
+            // Its deploy and move blocks are all it has running.
+            for other in [
+                &mut rest.kill_activity,
+                &mut rest.engage_activity,
+                &mut rest.repair_activity,
+                &mut rest.join_activity,
+                &mut rest.reattach_activity,
+            ]
+            .into_iter()
+            .chain(rest.bombard_activity.as_mut())
+            .chain(rest.unpack_activity.as_mut())
+            .chain(rest.unload_activity.as_mut())
+            {
+                *other = 0;
+            }
+        } else if let Some(enemy) = self.handed.filter(|_| resting) {
             rest.engage_activity = ACTIVE;
             rest.engage_target = enemy;
             rest.engage_retarget = 1;
@@ -268,6 +315,7 @@ impl Underway {
             "uai_join",
             "uai_reattach",
             "uai_unpack",
+            DEPLOYING,
         ]);
         if moves {
             rest.move_activity = ACTIVE;
@@ -286,6 +334,19 @@ impl Underway {
             rest.move_path = path(route, at);
         }
     }
+}
+
+/// The state a unit's mind is in while it walks out to its place.
+const DEPLOYING: &str = "uai_deploy";
+
+/// A unit's walk out from its deploy block, while it's running.
+fn deploy(rest: &ElementMindRest) -> Option<Deploy> {
+    (rest.deploy_activity? != 0).then_some(())?;
+    Some(Deploy {
+        to: rest.deploy_location?,
+        from: rest.deploy_target?,
+        blocked: rest.deploy_blocked?,
+    })
 }
 
 /// Puts `state` on top of `states`, in place of `rest`.
@@ -559,6 +620,72 @@ mod tests {
             m.base.as_ref().unwrap().states,
             Some(vec!["uai_move".into()])
         );
+    }
+
+    #[test]
+    fn a_unit_walking_out_reads_back_deploying_along_its_way_to_its_place() {
+        // `saved-games#save-walking-out`
+        let deploy = Deploy {
+            to: [30.0, 10.0],
+            from: 0x0002_0007,
+            blocked: 2,
+        };
+        let underway = Underway {
+            route: Some(Route {
+                points: vec![[30.0, 10.0]],
+                sources: vec![[30.0, 10.0]],
+                ..route(None)
+            }),
+            // Walking out, it's handed no fight.
+            handed: Some(77),
+            deploy: Some(deploy),
+            ..Underway::default()
+        };
+        let mut mind = ElementMind::default();
+        mind.rest.as_mut().unwrap().kill_activity = ACTIVE;
+        let states = mind.base.as_mut().unwrap().states.as_mut().unwrap();
+        underway.put_unit(mind.rest.as_mut().unwrap(), states, &[], [20.0, -5.0], 50.0);
+        let mind = Mind::Element(mind);
+        let read = Underway::of_mind(&mind).unwrap();
+        assert_eq!((read.deploy, read.handed), (Some(deploy), None));
+        assert_eq!(read.route, underway.route);
+        let Mind::Element(m) = &mind else {
+            unreachable!()
+        };
+        let rest = m.rest.as_ref().unwrap();
+        assert_eq!(
+            (
+                rest.deploy_activity,
+                rest.move_activity,
+                rest.sleep_activity
+            ),
+            (Some(ACTIVE), ACTIVE, 0)
+        );
+        assert_eq!(rest.kill_activity, 0);
+        assert_eq!(
+            m.base.as_ref().unwrap().states,
+            Some(vec!["uai_deploy".into()])
+        );
+    }
+
+    #[test]
+    fn a_mind_too_old_to_deploy_walks_out_as_a_move() {
+        let mut mind = ElementMind {
+            rest: Some(ElementMindRest::empty(13)),
+            ..ElementMind::default()
+        };
+        let states = mind.base.as_mut().unwrap().states.as_mut().unwrap();
+        let underway = Underway {
+            route: Some(route(None)),
+            deploy: Some(Deploy {
+                to: [30.0, 10.0],
+                from: 7,
+                blocked: 0,
+            }),
+            ..Underway::default()
+        };
+        underway.put_unit(mind.rest.as_mut().unwrap(), states, &[], [20.0, -5.0], 50.0);
+        assert_eq!(states, &["uai_move".to_string()]);
     }
 
     #[test]

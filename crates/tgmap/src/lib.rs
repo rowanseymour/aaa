@@ -42,7 +42,7 @@ pub use tgck::map::Remembered;
 pub use tgck::map::Sun;
 pub use tgck::map::{Denizen, Sortie as SortieRecord};
 pub use tgck::map::{FlightPath, FlightPiece};
-pub use underway::{Route as SavedRoute, Spirit, Underway};
+pub use underway::{Deploy, Route as SavedRoute, Spirit, Underway};
 
 /// A map's triggers, as its file holds them.
 pub mod triggers {

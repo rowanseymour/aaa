@@ -24,7 +24,7 @@ impl World {
         let unit = &self.units[u];
         let (at, facing) = (unit.position, unit.facing);
         if self.walk_out_room(u, at, true) {
-            self.units[u].walking_out = false;
+            (self.units[u].walking_out, self.units[u].walked_out_of) = (false, None);
             return;
         }
         let checks = unit.walk_out_checks.saturating_add(1);
@@ -39,10 +39,11 @@ impl World {
             self.kill(u);
             return;
         };
-        // Still walking out, so straight there, untested.
+        // Still walking out, so straight there, as it walked so far.
         let unit = &mut self.units[u];
+        let walk = (unit.walking_out, unit.walked_out_of);
         unit.take(vec![spot], true);
-        unit.walking_out = true;
+        (unit.walking_out, unit.walked_out_of) = walk;
     }
 
     /// Whether the unit at `u` would have room to stand at `at` as it
@@ -86,9 +87,10 @@ mod tests {
         w.units[0].shape = Some(BODY);
         let house = building(5, 7, [10.0, 11.0]);
         w.pathing.block(house.obstacle.as_ref().unwrap());
+        let out_of = house.id;
         w.add_buildings(&[house]);
         w.units[0].take(vec![to], true);
-        w.units[0].walking_out = true;
+        (w.units[0].walking_out, w.units[0].walked_out_of) = (true, Some(out_of));
         w
     }
 
@@ -98,6 +100,7 @@ mod tests {
         run(&mut w, 10.0);
         let unit = &mut w.units[0];
         (unit.walking_out, unit.stepped_from) = (true, None);
+        unit.walked_out_of = Some(7);
         let wall = building(3, 3, unit.position);
         w.add_buildings(&[wall]);
         w
@@ -135,7 +138,7 @@ mod tests {
     fn a_recruit_with_no_open_spot_near_is_destroyed() {
         let mut w = walking_out([10.0, 20.0]);
         run(&mut w, 10.0);
-        w.units[0].walking_out = true;
+        (w.units[0].walking_out, w.units[0].walked_out_of) = (true, Some(7));
         w.pathing = Pathing::uniform(20, Domain::Naval);
         w.walked_out(0);
         assert!(!w.units[0].alive());
@@ -183,6 +186,39 @@ mod tests {
         let body = Obstacle::new(unit.position, unit.facing, BODY);
         assert!(w.pathing.ground_for(&body, unit.domain));
         assert!(crate::distance(unit.position, [10.0, 15.0]) <= 8.0);
+    }
+
+    #[test]
+    fn a_recruit_saved_walking_out_carries_on_walking_out_once_loaded() {
+        // `saved-games#save-walking-out`, `saved-games#load-walking-out`
+        let mut w = walking_out([10.0, 20.0]);
+        let house = w.buildings[0].id;
+        w.units[0].walk_out_checks = 2;
+        run(&mut w, 1.0);
+        assert!(w.units[0].walking_out && w.units[0].moving());
+        let saved = w.unit_midway(0);
+        let deploy = saved.deploy.unwrap();
+        assert_eq!(
+            (deploy.to, deploy.from, deploy.blocked),
+            ([10.0, 20.0], house, 2)
+        );
+
+        let mut loaded = walking_out([10.0, 20.0]);
+        loaded.units[0].halt();
+        (loaded.units[0].position, loaded.units[0].facing) =
+            (w.units[0].position, w.units[0].facing);
+        let id = loaded.units[0].id;
+        loaded.resume_underway(&std::collections::HashMap::from([(id, saved)]));
+        // Walking on as any move does, tested and blocking.
+        let unit = &loaded.units[0];
+        assert!(!unit.walking_out && unit.moving());
+        assert_eq!((unit.walked_out_of, unit.walk_out_checks), (Some(house), 2));
+        assert!(loaded.walking_out_of(house));
+        run(&mut loaded, 10.0);
+        let unit = &loaded.units[0];
+        assert!(unit.alive() && unit.walked_out_of.is_none());
+        assert!(!loaded.walking_out_of(house));
+        assert!(crate::distance(unit.position, [10.0, 20.0]) < 0.5);
     }
 
     #[test]

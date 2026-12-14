@@ -1080,9 +1080,13 @@ pub struct Unit {
     /// Whether it's yet to join its organization, as a recruit's members are
     /// until supply brings them.
     pub awaited: bool,
-    /// Whether it's walking out of the building that made it to its
-    /// place, until it gets there or is sent elsewhere.
+    /// Whether it's walking out of the building that made it, or the boat
+    /// that put it ashore, to its place untested and blocking nothing, as
+    /// it does until a save is loaded.
     pub walking_out: bool,
+    /// The thing id of the building or boat it's walking out of, until it
+    /// gets to its place or is sent elsewhere.
+    pub walked_out_of: Option<u32>,
     /// Where it stood and how it faced as its last step of driving began,
     /// or, walking out, as it was made: what it overlapped then is no
     /// obstacle to where it stops.
@@ -1937,6 +1941,12 @@ impl World {
         r.task.resume.map_or(sent, |(to, _)| to)
     }
 
+    /// Whether any unit is walking out of the building or boat whose thing
+    /// id is `id`.
+    pub fn walking_out_of(&self, id: u32) -> bool {
+        (self.units.iter()).any(|u| u.alive() && u.moving() && u.walked_out_of == Some(id))
+    }
+
     /// Whether an organization is still on its way somewhere: moving, or
     /// fighting before it carries on.
     pub fn underway(&self, organization: usize) -> bool {
@@ -2242,7 +2252,7 @@ digest!(Unit {
     turrets, health,
     health_factor,
     fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mended, died, death, dying, stance, stance_due,
-    stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, walking_out, stepped_from, set_off, walk_out_checks, short_route_at, descent,
+    stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, walking_out, walked_out_of, stepped_from, set_off, walk_out_checks, short_route_at, descent,
     aloft, landed, summoning_till, properties, airbase, defender,
 } skip {
     // Its template's.
