@@ -442,9 +442,11 @@ pub fn add_banners(
 }
 
 /// Places each live organization's banner over where its units stand, nearer
-/// ones over farther, and shows its rifles and brackets as they apply.
+/// ones over farther, and shows its rifles and brackets as they apply; takes
+/// down those of organizations gone for good.
 #[allow(clippy::too_many_arguments)]
 pub fn show_banners(
+    mut commands: Commands,
     sim: Res<Sim>,
     loaded: Res<Loaded>,
     drawn: Res<Drawn>,
@@ -455,7 +457,7 @@ pub fn show_banners(
     time: Res<Time<Real>>,
     ui: Res<UiScale>,
     cameras: Query<(&Camera, &Transform), With<RtsCamera>>,
-    mut banners: Query<(&Banner, &mut Node, &mut ZIndex, &mut Visibility)>,
+    mut banners: Query<(Entity, &Banner, &mut Node, &mut ZIndex, &mut Visibility)>,
     mut layers: Query<(&mut ImageNode, &mut Visibility), Without<Banner>>,
     fog: Res<crate::fog::Fog>,
     mut short: bevy::prelude::Local<HashMap<u32, bool>>,
@@ -475,7 +477,11 @@ pub fn show_banners(
     if sim.is_changed() {
         short.clear();
     }
-    for (banner, mut node, mut z, mut visibility) in &mut banners {
+    for (entity, banner, mut node, mut z, mut visibility) in &mut banners {
+        if sim.0.gone_for_good(banner.organization) {
+            commands.entity(entity).despawn();
+            continue;
+        }
         if letterboxed {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
