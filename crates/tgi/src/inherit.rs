@@ -240,8 +240,29 @@ impl<'a> Templates<'a> {
     ) {
         // Only inherited items are overridden, so a block may repeat a key.
         let inherited = into.len();
+        // Sections written here that the template has, as one written twice
+        // rejects its file (`docs/spec/data.toml#repeated-section`). A
+        // re-templated block's resolved items were checked against its own
+        // template already.
+        let mut written: Vec<&Block> = Vec::new();
         for item in items {
             let list = self.is_list(item, &into[..inherited], brought);
+            if let Item::Block(b) = item
+                && !list
+                && !shared
+                && has_section(&into[..inherited], b)
+            {
+                if written.iter().any(|w| same_section(w, b)) {
+                    merging.rejected.get_or_insert_with(|| {
+                        format!(
+                            "[{}] at line {} is written twice, and its template doesn't make it a list",
+                            b.kind().unwrap_or(""),
+                            b.line
+                        )
+                    });
+                }
+                written.push(b);
+            }
             let existing = match list {
                 true => None,
                 false => into[..inherited].iter().position(|e| overrides(item, e)),
@@ -482,6 +503,26 @@ fn overrides(item: &Item, existing: &Item) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether the inherited `items` have a section `b` fills in, plain or
+/// declared `optional`, but not a list.
+fn has_section(items: &[Item], b: &Block) -> bool {
+    let kind = b.kind().unwrap_or("");
+    items.iter().any(|i| match i {
+        Item::Block(s) => match s.slot() {
+            Some(k) => k.eq_ignore_ascii_case(kind) && !declares_list(s, kind),
+            None => same_section(s, b),
+        },
+        Item::Field(_) => false,
+    })
+}
+
+/// Whether two plain sections have the same name, which ignores case.
+fn same_section(a: &Block, b: &Block) -> bool {
+    a.slot().is_none()
+        && b.slot().is_none()
+        && (a.kind().unwrap_or("")).eq_ignore_ascii_case(b.kind().unwrap_or(""))
 }
 
 /// A document's `[Template]` blocks, by lower-case name.

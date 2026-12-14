@@ -827,3 +827,53 @@ fn a_slot_s_template_makes_its_sections_lists() {
         .collect();
     assert_eq!(sounds, [Some("a"), Some("b")]);
 }
+
+#[test]
+fn a_section_its_template_has_written_twice_rejects_the_file() {
+    let rejection = |text: &str| {
+        let root = ok(text);
+        let templates = Templates::new([&root]);
+        (root.blocks()).find_map(|b| templates.rejection(b))
+    };
+    let widget = "
+[Template Widget]
+{
+    [View]
+    [optional Tooltip]
+    [list Child]
+}
+";
+    // A section the template has, written twice under names differing in
+    // case, or filling in an optional one.
+    for repeat in ["[View]\n[view]", "[Tooltip]\n[Tooltip]"] {
+        let text = format!("{widget}[Game Template=Widget]\n{{\n{repeat}\n}}\n");
+        assert!(rejection(&text).is_some(), "{repeat}");
+    }
+    // A nested block naming no template takes its enclosing template's
+    // section, so the same goes for it.
+    let nested = "
+[Template Panel]
+{
+    [Inner Template=Widget]
+}
+[Game Template=Panel]
+{
+    [Inner]
+    {
+        [View]
+        [View]
+    }
+}
+";
+    assert!(rejection(&format!("{widget}{nested}")).is_some());
+    // Lists, children the template doesn't have, and blocks with no
+    // template keep every copy.
+    for (header, repeat) in [
+        ("[Game Template=Widget]", "[Child]\n[Child]"),
+        ("[Game Template=Widget]", "[Values]\n[values]"),
+        ("[MGMapTable]", "[Prop]\n[Prop]"),
+    ] {
+        let text = format!("{widget}{header}\n{{\n{repeat}\n}}\n");
+        assert_eq!(rejection(&text), None, "{repeat}");
+    }
+}
