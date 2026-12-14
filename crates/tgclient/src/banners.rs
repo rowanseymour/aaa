@@ -247,10 +247,15 @@ fn place(camera: &Camera, view: &Transform, side: f32, at: Vec3) -> Option<(Tran
     if !crate::ui_scale::overlaps_view(camera, rect) {
         return None;
     }
+    // How many times its half-height the view is away, unset until the
+    // camera has first been drawn.
+    let focal = camera.clip_from_view().y_axis.y;
+    if !(focal.is_finite() && focal > 0.0) {
+        return None;
+    }
     let depth = depth(view, at);
-    // The view's height in world units at that depth, the projection's
-    // focal length being how many times its half its depth.
-    let height = 2.0 * depth / camera.clip_from_view().y_axis.y;
+    // The view's height in world units at that depth.
+    let height = 2.0 * depth / focal;
     let transform = Transform {
         translation: at,
         rotation: view.rotation,
