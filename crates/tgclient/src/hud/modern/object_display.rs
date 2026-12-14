@@ -321,18 +321,7 @@ pub fn emblem(
     let height = (EMBLEM_TEXELS as f32 * EMBLEM_ACROSS).round() as u32;
     let image = (nation.as_ref())
         .and_then(|n| game.emblems().remove(n))
-        .and_then(|path| {
-            let Some(bytes) = game.read(&path) else {
-                warn!("no {path} in the data");
-                return None;
-            };
-            match path.to_ascii_lowercase().ends_with(".svg") {
-                true => textures::svg(&bytes, Some(height), true)
-                    .map_err(|e| warn!("{path}: {e}"))
-                    .ok(),
-                false => textures::decode(&bytes, &path, formats.0, true),
-            }
-        });
+        .and_then(|path| textures::read_at(game, &path, Some(height), formats.0, true));
     let Some(image) = image else {
         commands.entity(*display).remove::<ImageNode>();
         return;
