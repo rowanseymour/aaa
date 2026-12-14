@@ -468,12 +468,12 @@ text = '''"<template name> recruited" is posted as for a plane. A battleship isn
 [[topic.rule]]
 id = "boat-sails"
 tags = ["code", "data"]
-text = '''The boat sails to the landing point as an ordinary unit of its side (while idle it shows its cargo as the attached `<nation>_infantry_solid` or `<nation>_truck_solid` effect on its `hitch`). On arriving it enters the `unloading` state: its `Unload` animation plays (9 seconds for the infantry boat, 3 for the truck boat) and the cargo effect is swapped for the `_fade` one.'''
+text = '''The boat sails to the landing point as an ordinary unit of its side (while idle it shows its cargo as the attached `<nation>_infantry_solid` or `<nation>_truck_solid` effect on its `hitch`). On arriving it starts unloading: its `Unload` animation plays (9 seconds for the infantry boat, 3 for the truck boat) and the cargo effect is swapped for the `_fade` one.'''
 
 [[topic.rule]]
 id = "deployment-delay"
 tags = ["code"]
-text = '''Unloading puts one thing out at once and then the next once `deployment_delay` (0.5 seconds) has passed, in layout slot order. The boat looks every 0.3 seconds, so with 0.5 they come out about 0.6 seconds apart. Each is made at the boat's `creation_offset` (0, 2.5: just ahead of the boat) and walks straight to its `deployment_offset` (0, 8), as for a building with a `DeploymentInfo` block: over water or anything else, and moved on to land near where it stops if it has no room there ([recruiting](recruiting.toml#walk-out)).'''
+text = '''Unloading puts one thing out at once and then the next once `deployment_delay` (0.5 seconds) has passed, in layout slot order. The boat looks every 0.3 seconds, so with 0.5 they come out about 0.6 seconds apart. Each is made at the boat's `creation_offset` (0, 2.5: just ahead of the boat) and walks straight to its `deployment_offset` (0, 8), as for a building with a `DeploymentInfo` block: over water or anything else, and moved on to land near where it stops if it has no room there ([recruiting](recruiting.toml#walk-out)). While any of them is still walking the boat holds the actor state `unloading` ([triggers](triggers.toml#state-holders)).'''
 
 [[topic.rule]]
 id = "boat-unload-facing"

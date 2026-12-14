@@ -477,6 +477,27 @@ A plane that was sent alone (a recon or attack of one) still has a sortie of its
 '''
 
 [[topic]]
+title = "Units walking out after loading"
+under = "What loading keeps and what it makes again"
+intro = '''A unit walking from the thing that made or put it down to its place: a building's recruit ([recruiting](recruiting.toml#walk-out)), a regiment's replacement member coming out of a building of its side or an ally's ([supply](supply.toml#replacement-appears)), or a boat's passenger ([deliveries](deliveries.toml#deployment-delay)). All are saved and loaded the same way.'''
+
+[[topic.rule]]
+id = "save-walking-out"
+tags = ["code"]
+text = '''
+A save writes a unit walking out at the position it has reached, as any unit ([objects](objects.toml#saves-hold-refused-spots)), and with its walk:
+- its list `uai_deploy`: its `deploy` block running, with `deploy_location` its place, `deploy_target` the id of the building or boat it is leaving and `deploy_blocked` how many times it has been moved on; its `move` block running to the place.
+- thing flag bits 2 and 18 set and bit 10 (`blocking`) clear on the unit: skipped by selection cycling, passing through other things and blocking nothing. A truck towing a gun has bit 18 set and bit 10 clear on its trailer too. Each is put back to its template's own when the walk ends.
+- the actor state `unloading` set on the building or boat it is leaving ([triggers](triggers.toml#state-holders)). Nothing else about the walk is on the regiment or on the building or boat.
+'''
+
+[[topic.rule]]
+id = "load-walking-out"
+tags = ["code"]
+text = '''A walker loaded with its walk carries on to its place and ends it there, but not as it walked before: loading takes all but the low 8 bits of a thing's flags from its template, and doesn't set the walk's flags again, so bit 2 stays set while bits 10 and 18 are the template's own, on the unit and on its trailer. The rest of the walk is an ordinary move, tested and blocking ([movement](movement.toml#step-tested)), still from the saved route to the saved place, with the room checks at its end ([recruiting](recruiting.toml#walk-out-room)). How many walkers each building or boat has isn't saved, only whether it holds `unloading`, which loading keeps: the first walker of that building or boat to end its walk after loading clears the state, even if others saved walking are still on their way, and one saved holding it with no walker keeps it until something walks out of it again and ends its walk. A building's state shows only to `actor_has_state`; for a boat it decides when it sails back ([load-boat-waits](#load-boat-waits)).'''
+quirk = '''The count of walkers is lost with the save, so the state can end early after loading.'''
+
+[[topic]]
 title = "Boats on a trip after loading"
 under = "What loading keeps and what it makes again"
 intro = '''What happens to a water transport saved partway through its trip: a trigger's boat ([deliveries](deliveries.toml#trigger-boat-appears)) or a ship's boat ([deliveries](deliveries.toml#boat-launch)), and the passengers it has put out. A boat is an ordinary unit with a mind, so [Orders and minds after loading](#orders-and-minds-after-loading) holds for it; what its transport fields mean is in [saved state](saved-state.toml#deliveries). What a save must write for one is under [save-boat](#save-boat).'''
@@ -515,8 +536,7 @@ A boat's passengers are in the save only once they've been put out. Those still 
 [[topic.rule]]
 id = "load-boat-waits"
 tags = ["code"]
-text = '''A boat that has put all its passengers out sails back only once none of them is still walking to its place, checked every 0.3 seconds. In play it counts them; the count isn't saved, only whether it's waiting (the actor state `unloading`, which loading keeps). So after loading the first passenger to reach its place ends the wait, even if others saved walking are still on their way; and a boat saved as waiting with no passenger walking waits for good.'''
-quirk = '''The count of passengers still walking is lost with the save, so a boat can leave a little early after loading.'''
+text = '''A boat that has put all its passengers out sails back only once it no longer holds the actor state `unloading`, that is once none of them is still walking to its place, checked every 0.3 seconds. After loading that can come early or never ([load-walking-out](#load-walking-out)): the first passenger to reach its place ends the wait, even if others saved walking are still on their way, and a boat saved as waiting with no passenger walking waits for good.'''
 
 [[topic.rule]]
 id = "save-boat"
@@ -539,11 +559,7 @@ A single thing (a Corps truck) is the same with no layout: `num_to_deliver` 1, a
 [[topic.rule]]
 id = "save-boat-passenger"
 tags = ["code"]
-text = '''
-A passenger walking from the boat to its place lists `uai_deploy`: its `deploy` block running, with `deploy_location` its place, `deploy_target` the boat's id and `deploy_blocked` how many times it has been moved on; its `move` block running to the place. While it walks it, and its regiment, have thing flag bits 2 and 18 set: skipped by selection cycling and passing through other things; they're put back to the template's own when it gets there. The boat has the actor state `unloading` set while any passenger walks.
-
-A regiment that has appeared but whose leader isn't out yet is saved as it stands, its members so far in their slots and the rest empty, with no order.
-'''
+text = '''A passenger walking from the boat to its place is saved as any unit walking out ([save-walking-out](#save-walking-out)), its `deploy_target` the boat. A regiment that has appeared but whose leader isn't out yet is saved as it stands, its members so far in their slots and the rest empty, with no order.'''
 
 [[topic]]
 title = "What a save must keep consistent"
