@@ -7,13 +7,13 @@ click panel.messages
 press esc
 
 # Select the infantry regiment and move it to the marker.
-pointer 225 215
+pointer 3868
 mouse left
 until 30 trigger 23
 until 30 trigger 115
 until 5 trigger 116          # the camera pans to it
-lookat 212 200
-pointer 225 215
+lookat 212 200                # the regiment and the marker
+pointer 3868
 mouse left
 pointer 203 185
 mouse right
@@ -21,11 +21,12 @@ until 60 objective objective_2 completed
 
 # Select the regiment again and attack the German recon regiment.
 until 30 trigger 118
-lookat 200 170
-pointer 203 185
+lookat 3868
+pointer 3868
 mouse left
 until 10 trigger 34
-pointer 194 145
+lookat 2092
+pointer 2092
 mouse right
 until 60 trigger 38          # the recon regiment fights back
 until 60 trigger 36          # so do the Germans' infantry; help arrives
@@ -34,9 +35,9 @@ until 180 trigger 166        # both German regiments gone
 # Take the regiment on to the corps HQ.
 until 30 trigger 45
 lookat 200 155
-pointer 215 165
+pointer 3868
 mouse left
-pointer 190 145
+pointer 5717                  # the help that came
 mouse shift-left
 lookat 170 130
 pointer 160 120
@@ -45,8 +46,8 @@ until 90 objective objective_0 completed
 
 # Select the corps HQ and deploy an infantry division HQ from it.
 until 30 trigger 44
-lookat 155 117
-pointer 155 117
+lookat 1220
+pointer 1220
 mouse left
 until 30 trigger 47
 click action.1                # Deploy
@@ -54,8 +55,8 @@ until 5 trigger 141
 click action.1                # Infantry Division HQ
 until 5 trigger 156
 until 120 trigger 154         # deployed
-advance 5
-pointer 165 117
+until 30 still regiment_rus_hq_infantry   # out of the corps HQ
+pointer regiment_rus_hq_infantry
 mouse left
 until 30 trigger 155
 click action.10               # Unpack
@@ -66,7 +67,7 @@ until 120 objective objective_1 completed
 
 # Deploy an ammo truck from the corps HQ and unpack it as a depot.
 until 30 trigger 67
-pointer 155 117
+pointer 1220
 mouse left
 until 30 trigger 68
 click action.1                # Deploy
@@ -74,8 +75,8 @@ until 5 trigger 129
 click action.10               # Ammo depot truck
 until 5 trigger 164
 until 120 trigger 163         # deployed
-advance 5
-pointer 165 117
+until 30 still rus_truck_ammo   # out of the corps HQ
+pointer rus_truck_ammo
 mouse left
 until 10 trigger 183
 click action.10               # Unpack
@@ -86,8 +87,8 @@ until 120 objective objective_6 completed
 
 # Deploy an infantry regiment from the division HQ.
 until 30 trigger 74
-lookat 175 115
-pointer 178 112
+lookat rus_hq_infantry
+pointer rus_hq_infantry
 mouse left
 until 10 trigger 130
 click action.1                # Deploy

@@ -104,7 +104,15 @@ pub(crate) fn hover(world: &mut World, args: &[&str]) -> Reply {
 }
 
 pub(crate) fn pointer(world: &mut World, args: &[&str]) -> Reply {
+    let thing = match args {
+        ["off"] => None,
+        _ => super::camera::thing(world, args),
+    };
     let placed = &mut world.resource_mut::<crate::pointing::Placed>().0;
+    if let Some(at) = thing {
+        *placed = Some(at?);
+        return Ok(String::new());
+    }
     match args {
         [] => Ok(placed.map_or("the window's".into(), |[x, y]| format!("{x} {y}"))),
         ["off"] => {
