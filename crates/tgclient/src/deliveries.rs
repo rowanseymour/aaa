@@ -33,6 +33,8 @@ pub struct Flights {
     banks: HashMap<Entity, f32>,
     /// The scale each of those is drawn at in full.
     full_size: HashMap<Entity, Vec3>,
+    /// The radius of each delivery's plane's model, as modelled.
+    radii: HashMap<Entity, f32>,
     /// How many of the sim's deliveries, from the first, are over: gone,
     /// with all they brought on the ground.
     over: usize,
@@ -58,6 +60,40 @@ impl Flights {
             .or_else(|| planes(&self.planes, &flying))
             .or_else(|| planes(&self.sorties, &sortie))
     }
+
+    /// Each delivery's plane in the air and shown, as the organization it
+    /// flies as, with where it's drawn and how far round that its picture
+    /// reaches, for picking it where it's drawn
+    /// ([deliveries#plane-picked-in-the-air]).
+    ///
+    /// [deliveries#plane-picked-in-the-air]: ../../../docs/spec/deliveries.toml
+    pub(crate) fn planes_shown(
+        &self,
+        sim: &tgsim::World,
+        placed: &Query<(&GlobalTransform, &InheritedVisibility)>,
+    ) -> Vec<(usize, Vec3, f32)> {
+        let flying = |d: usize| {
+            let delivery = sim.deliveries.get(d)?;
+            let u = delivery.plane?;
+            (delivery.left.is_none() && delivery.down.is_none() && sim.units[u].alive())
+                .then_some(sim.units[u].organization)
+        };
+        (self.planes.iter())
+            .filter_map(|(&d, &e)| {
+                let (r, e) = flying(d).zip(e)?;
+                let (at, shown) = placed.get(e).ok()?;
+                let radius = self.radii.get(&e).copied().unwrap_or(1.0);
+                let reach = radius * at.scale().max_element();
+                shown.get().then(|| (r, at.translation(), reach))
+            })
+            .collect()
+    }
+}
+
+/// Whether the organization at `r` is the plane a delivery flies.
+pub(crate) fn delivery_plane(sim: &tgsim::World, r: usize) -> bool {
+    let flies = |d: &tgsim::Delivery| d.plane.is_some_and(|u| sim.units[u].organization == r);
+    sim.flown(r) && sim.deliveries.iter().any(flies)
 }
 
 /// Draws each aircraft where it flies, until it leaves the map, and each
@@ -89,6 +125,7 @@ pub fn show(
         crate::ui::visible(ours || fog.at(at) == Seen::Visible)
     };
     let full_size = &mut flights.full_size;
+    let radii = &mut flights.radii;
     let banks = &mut flights.banks;
     let dt = time.delta_secs();
     // The falling models of the dead, by the unit each is.
@@ -122,7 +159,8 @@ pub fn show(
         } else {
             let at = delivery.drawn_at(t);
             let height = drawn_altitude(&delivery.attitude, t);
-            if !flights.planes.contains_key(&d) {
+            let new = !flights.planes.contains_key(&d);
+            if new {
                 let [x, y] = at;
                 let heard = crate::sound::Spot::At([x, y, height]);
                 sounds.cue(
@@ -143,6 +181,11 @@ pub fn show(
                     |m, c, a, t| m.spawn_unit(c, a, t, delivery.owner),
                 )
             });
+            if let Some(e) = plane.filter(|_| new) {
+                let thing = stands(delivery.id, delivery.template.as_str(), at, delivery.facing);
+                let path = drawn.0.model_path(&thing, None).map(str::to_string);
+                radii.insert(e, path.map_or(1.0, |p| drawn.0.radius(&p)));
+            }
             if let Some(e) = plane {
                 let plane = sim.0.aircraft(&delivery.template);
                 let flying = Flying {
@@ -307,6 +350,7 @@ pub fn show(
     for e in forgotten {
         flights.full_size.remove(&e);
         flights.banks.remove(&e);
+        flights.radii.remove(&e);
     }
 }
 

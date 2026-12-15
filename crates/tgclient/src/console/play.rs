@@ -624,7 +624,7 @@ fn selecting(world: &mut World, args: &[&str]) -> Reply {
         .iter()
         .map(|id| {
             let r = organization_by_id(sim, id)?;
-            match !sim.destroyed(r) && !scenery.has(sim, r) && seen_organization(r) {
+            match !sim.destroyed(r) && !scenery.unpickable(sim, r) && seen_organization(r) {
                 true => Ok(r),
                 false => Err(format!("organization {id} can't be selected")),
             }
