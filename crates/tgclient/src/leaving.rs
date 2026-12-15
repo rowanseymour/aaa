@@ -40,7 +40,7 @@ impl Plugin for LeavingPlugin {
             )
             .add_systems(
                 Update,
-                (laid::show_buttons, laid::show_bars)
+                (laid::show_buttons, laid::show_bars, laid::let_go)
                     .run_if(in_state(Screen::Debriefing))
                     .run_if(resource_exists::<crate::hud::original::lettering::LayoutScale>),
             );
