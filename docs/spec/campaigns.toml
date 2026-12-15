@@ -320,7 +320,7 @@ tags = ["code", "data"]
 text = '''
 The status box and the two objective boxes each scroll their contents in a viewport (`SharedViewportBriefingScrollWidget`):
 - What's in it is stacked from the top of its `ItemPanel`, one item under the next with no gap. In the status box that's the one label, as tall as its text wrapped to the label's width; in an objective box, one row per objective ([objectives](objectives.toml#debrief-status-box)), each as tall as its text wrapped to its `NameLabel`'s width, and never less than the row's own 20.
-- The scroll bar shows only while the items together are taller than the viewport's visible area, and is hidden otherwise. Showing it changes nothing else: the `ItemPanel` stops 30 short of the right edge either way, so the text wraps the same.
+- The scroll bar shows only while the items together are taller than the viewport's visible area, and is hidden otherwise. Showing it changes nothing else: the `ItemPanel` stops 30 short of the right edge either way, so the text wraps the same. The bar works as every [scroll bar](interface.toml#scroll-bars-and-sliders) does.
 '''
 
 [[topic.rule]]
