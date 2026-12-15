@@ -7,8 +7,7 @@
 An open source reimplementation of two real-time strategy games built on the same engine,
 [Axis & Allies (2004)](https://en.wikipedia.org/wiki/Axis_%26_Allies_(2004_video_game)) and
 [Kohan II: Kings of War](https://en.wikipedia.org/wiki/Kohan_II:_Kings_of_War), and of that engine.
-It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org). The name is short
-for AA and K2.
+It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org).
 
 > [!IMPORTANT]
 > You need your own copy of each original game you want to play. This project contains none of their code or data.
