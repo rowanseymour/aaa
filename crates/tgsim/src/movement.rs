@@ -1102,6 +1102,9 @@ impl World {
             if !self.look_now(r) {
                 continue;
             }
+            if self.look_at_company(r) {
+                continue;
+            }
             if let Some(p) = self.organizations[r].task.pending {
                 self.plan_given(r, p);
                 self.planned(r);
