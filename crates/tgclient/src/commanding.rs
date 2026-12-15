@@ -5,6 +5,7 @@ use bevy::ui::RelativeCursorPosition;
 use tgrender::space::world;
 use tgsim::World;
 
+use crate::deliveries::Flights;
 use crate::marks::SelectionBox;
 use crate::orders::Orders;
 use crate::pointing::GroundCursor;
@@ -95,6 +96,10 @@ pub(crate) fn select(
     local: Res<Local>,
     focus: Res<Focus>,
     (sim, scenery, fog): (Res<Sim>, Res<banners::Scenery>, Res<fog::Fog>),
+    (flights, placed): (
+        Res<Flights>,
+        Query<(&GlobalTransform, &InheritedVisibility)>,
+    ),
     mut selection: ResMut<Selection>,
     mut start: bevy::prelude::Local<Option<Vec2>>,
     ui: Res<UiScale>,
@@ -145,7 +150,7 @@ pub(crate) fn select(
     let selection = &mut *selection;
     let Some(rect) = dragged else {
         let thing = match *focus {
-            Focus::Organization(r) if !sim.destroyed(r) && !scenery.has(sim, r) => {
+            Focus::Organization(r) if !sim.destroyed(r) && !scenery.unpickable(sim, r) => {
                 Some(selection::Thing::Organization(r))
             }
             Focus::Building(b) if sim.buildings[b].standing() => {
@@ -177,7 +182,7 @@ pub(crate) fn select(
         drawn_at(unit.position, z)
     };
     let mut inside: Vec<(selection::Thing, Vec2)> = (0..sim.organizations.len())
-        .filter(|&r| !scenery.has(sim, r))
+        .filter(|&r| !scenery.unpickable(sim, r) && !sim.flown(r))
         .filter_map(|r| {
             let at = (sim.survivors(r))
                 .filter(|&u| fog.shows_unit(u))
@@ -196,6 +201,21 @@ pub(crate) fn select(
         let thing = selection::picked(sim, selection::Thing::Building(b));
         if !inside.iter().any(|&(t, _)| t == thing) {
             inside.push((thing, at));
+        }
+    }
+    // A plane is taken in where it's drawn, up in the air, by any of its
+    // picture ([deliveries#plane-picked-in-the-air]).
+    //
+    // [deliveries#plane-picked-in-the-air]: ../../../docs/spec/deliveries.toml
+    for (r, at, reach) in flights.planes_shown(sim, &placed) {
+        let Ok(middle) = camera.world_to_viewport(transform, at) else {
+            continue;
+        };
+        let rim = camera.world_to_viewport(transform, at + transform.right() * reach);
+        let across = rim.map_or(0.0, |p| p.distance(middle));
+        let nearest = middle.clamp(rect.min, rect.max);
+        if nearest.distance(middle) <= across {
+            inside.push((selection::Thing::Organization(r), middle));
         }
     }
     for f in &sim.flares {

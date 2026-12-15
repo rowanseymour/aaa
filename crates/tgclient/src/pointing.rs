@@ -9,6 +9,7 @@ use tgrender::camera::RtsCamera;
 use tgrender::space::map_point;
 use tgsim::World;
 
+use crate::deliveries::Flights;
 use crate::{Focus, Loaded, Sim, banners, fog, minimap, ui};
 
 /// A place on the map the console has put the cursor, in world units, for
@@ -186,6 +187,10 @@ pub(crate) fn focus(
     local: Res<crate::Local>,
     scenery: Res<banners::Scenery>,
     fog: Res<fog::Fog>,
+    (flights, placed): (
+        Res<Flights>,
+        Query<(&GlobalTransform, &InheritedVisibility)>,
+    ),
     mut focus: ResMut<Focus>,
 ) {
     const REACH: f32 = 2.0;
@@ -209,6 +214,12 @@ pub(crate) fn focus(
     if let Some(id) = ray.and_then(|r| crate::flares::under(&sim.0, &loaded.map.ground, local.0, r))
     {
         focus.set_if_neq(Focus::Flare(id));
+        return;
+    }
+    // Up in the air, a plane is in front of any banner.
+    let planes = flights.planes_shown(&sim.0, &placed);
+    if let Some(r) = ray.and_then(|ray| plane_under(&planes, ray)) {
+        focus.set_if_neq(Focus::Organization(r));
         return;
     }
     if let Some(found) = banners::under_cursor(at, &banners, &hq_banners).filter(flying) {
@@ -238,7 +249,10 @@ pub(crate) fn focus(
     let unit = nearest(
         (sim.0.units.iter().enumerate())
             .filter(|&(u, unit)| unit.alive() && fog.shows_unit(u))
-            .filter(|(_, unit)| !scenery.has(&sim.0, unit.organization))
+            .filter(|(_, unit)| !scenery.unpickable(&sim.0, unit.organization))
+            // A plane is picked where it's drawn, up in the air, not at the
+            // ground under it; with no ray to find it by, it is.
+            .filter(|(_, unit)| ray.is_none() || !sim.0.flown(unit.organization))
             .map(|(_, unit)| (unit.organization, unit.position)),
         point,
         REACH,
@@ -259,7 +273,7 @@ pub(crate) fn focus(
             nearest(
                 (0..sim.0.organizations.len())
                     .filter(|&r| !sim.0.destroyed(r) && fog.shows_organization(&sim.0, r))
-                    .filter(|&r| !scenery.has(&sim.0, r))
+                    .filter(|&r| !scenery.unpickable(&sim.0, r))
                     .map(|r| (r, sim.0.centre(r))),
                 point,
                 REACH,
@@ -271,6 +285,22 @@ pub(crate) fn focus(
         None => building().map_or(Focus::Nothing, Focus::Building),
     };
     focus.set_if_neq(found);
+}
+
+/// The organization of the nearest of `planes`, each with where it's
+/// drawn and how far round that its picture reaches, that `ray` passes
+/// through ([deliveries#plane-picked-in-the-air]).
+///
+/// [deliveries#plane-picked-in-the-air]: ../../../docs/spec/deliveries.toml
+pub(crate) fn plane_under(planes: &[(usize, Vec3, f32)], ray: Ray3d) -> Option<usize> {
+    (planes.iter())
+        .filter_map(|&(r, at, reach)| {
+            let along = (at - ray.origin).dot(*ray.direction);
+            let off = (ray.get_point(along) - at).length();
+            (along > 0.0 && off <= reach).then_some((r, along))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(r, _)| r)
 }
 
 /// Lets go of what the cursor was over while a scripted scene or the
@@ -333,5 +363,27 @@ mod tests {
         assert_eq!(nearest(units(), [2.0, 0.0], 1.0), Some(2));
         assert_eq!(nearest(units(), [2.9, 0.0], 1.0), Some(1));
         assert_eq!(nearest(units(), [0.0, 5.0], 1.0), None);
+    }
+
+    #[test]
+    fn a_plane_is_pointed_at_where_its_drawn_not_over_the_ground_under_it() {
+        // `deliveries#plane-picked-in-the-air`
+        let down = |x: f32| Ray3d::new(Vec3::new(x, 50.0, 0.0), Dir3::NEG_Y);
+        let planes = [(4, Vec3::new(0.0, 20.0, 0.0), 2.0)];
+        assert_eq!(plane_under(&planes, down(1.5)), Some(4));
+        assert_eq!(plane_under(&planes, down(2.5)), None);
+        // Slanting past it to the ground under it misses it.
+        let toward = Vec3::new(10.0, -50.0, 0.0).normalize();
+        let slant = Ray3d::new(Vec3::new(-10.0, 50.0, 0.0), Dir3::new(toward).unwrap());
+        assert_eq!(plane_under(&planes, slant), None);
+        // The nearer of two in line is met first, and one behind the
+        // camera never.
+        let nearer = [
+            (4, Vec3::new(0.0, 20.0, 0.0), 2.0),
+            (5, Vec3::new(0.0, 30.0, 0.0), 2.0),
+        ];
+        assert_eq!(plane_under(&nearer, down(0.0)), Some(5));
+        let behind = [(6, Vec3::new(0.0, 60.0, 0.0), 2.0)];
+        assert_eq!(plane_under(&behind, down(0.0)), None);
     }
 }

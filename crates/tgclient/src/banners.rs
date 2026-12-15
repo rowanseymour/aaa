@@ -118,6 +118,18 @@ impl Scenery {
     pub fn has(&self, sim: &tgsim::World, organization: usize) -> bool {
         self.0.contains(&sim.organizations[organization].template)
     }
+
+    /// Whether the organization at `r` can't be picked on the map: scenery,
+    /// unless it's a boat on its trip or a delivery's plane, which fly no
+    /// banner but are picked like anything else
+    /// ([deliveries#selecting-a-boat], [deliveries#plane-picked-in-the-air]).
+    ///
+    /// [deliveries#selecting-a-boat]: ../../../docs/spec/deliveries.toml
+    /// [deliveries#plane-picked-in-the-air]: ../../../docs/spec/deliveries.toml
+    pub fn unpickable(&self, sim: &tgsim::World, r: usize) -> bool {
+        let carrier = || sim.ferrying(r) || crate::deliveries::delivery_plane(sim, r);
+        self.has(sim, r) && !(sim.lone(r) && carrier())
+    }
 }
 
 /// What banners over the map are drawn with: their images in the world's
