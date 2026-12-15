@@ -1,0 +1,79 @@
+subject = "Game menu"
+summary = '''The menu Esc opens during a match (`GameMenuDialog`) and the resign dialog it can lead to (`GameMenuResignDialog`), both in `UI/Game/game_menu.tgi`: where they're drawn, which entries are greyed, what the leave entry says and does, and what opens over the menu.'''
+games = '''traced in AA.'''
+intro = '''Sizes and positions are layout units, stretched with the window like any other widget's ([layout](interface.toml#layout-units-and-placement)). What opening the menu does to the match (pausing a single-player game) is in [interface](interface.toml#windows-over-the-match).'''
+
+[[topic]]
+title = "The menu"
+
+[[topic.rule]]
+id = "place"
+tags = ["game", "data"]
+text = '''The menu is drawn at the rect `game_menu.tgi` gives it, 384 by 514 with its top left at (322, 65), not centred by the game: on a 1024 by 768 screen that's 2 units right of centre. Its entries sit at their own rects inside it.'''
+
+[[topic.rule]]
+id = "slots"
+tags = ["game", "data"]
+text = '''The entries keep their slots whatever applies: Options, Load, Save, Connection Status, the separator, the leave entry, Quit and Return to Game, top to bottom. Nothing is hidden and nothing moves up; an entry that doesn't apply is greyed in its place ([greyed](#greyed)), and the separator is always drawn.'''
+
+[[topic.rule]]
+id = "greyed"
+tags = ["code", "game", "data"]
+text = '''A greyed entry is drawn with its disabled picture (`menubuttonunfocusedunpressed.tga`) and its words in grey (0.6, 0.6, 0.6), and pressing it does nothing. Load and Save are greyed as [saved games](saved-games.toml) says, and Connection Status in a game that isn't multiplayer. Options, the leave entry, Quit and Return to Game are never greyed.'''
+
+[[topic.rule]]
+id = "behind"
+tags = ["code", "game"]
+text = '''Nothing is drawn behind the menu or the resign dialog besides their own frame and fill: the match and the control panel show around them as usual (darkened in single player, since the menu pauses the match). The menu's paused line, `GamePausedLabel`, is shown while the match is paused, but its text is empty in AA, so nothing ever appears there.'''
+
+[[topic]]
+title = "The leave entry"
+
+[[topic.rule]]
+id = "leave-words"
+tags = ["code", "data"]
+text = '''
+The leave entry's words are worked out as the menu opens:
+- Host, watching a film: "End Film". Host, testing a map from the editor: "Exit to Editor".
+- Host, the match over: "End Mission".
+- Host, the match not over: "Abort Mission" when no other person with a side that hasn't lost is in the game, or when the match started with people on opposing sides and the people still in it with sides that haven't lost no longer oppose each other. Otherwise "Leave Game" for a host with no side and "Resign" for one with a side.
+- Not the host: "Resign" while the match isn't over and the player has a side; "Leave Game" otherwise.
+
+Two people oppose each other when they're on different teams or either is on no team. In single player the player is the host and alone, so the entry reads "Abort Mission" until the match is over and "End Mission" after.
+'''
+
+[[topic.rule]]
+id = "leave-asks"
+tags = ["code", "game"]
+text = '''
+Pressing the leave entry either acts at once or first asks in a message box with Ok and Cancel, over the menu:
+- At once: Resign; Leave Game for a player who isn't the host while the match isn't over; and Abort Mission for a host with a side while another person with a side that hasn't lost is still in the game.
+- Asking first, everything else: End Mission, the other Abort Mission, Leave Game for the host or once the match is over, End Film and Exit to Editor. The box reads "Exit to Editor?" (`editor_confirm`) when testing from the editor, "Exit to Debriefing?" (`campaign_end_confirm`) in a campaign mission, and "Exit to Score Screen?" (`score_screen_confirm`) otherwise. Ok goes ahead; Cancel (or Esc) closes the box and leaves the menu up.
+'''
+
+[[topic.rule]]
+id = "leave-does"
+tags = ["code"]
+text = '''What it then does: Resign closes the menu and opens [the resign dialog](#the-resign-dialog). End Mission and Abort Mission end the match for everyone ([multiplayer](multiplayer.toml#host-ends-match)), in single player as in multiplayer. Leave Game leaves a multiplayer game ([multiplayer](multiplayer.toml#ways-to-leave)), with no resigning first. End Film stops the film, and Exit to Editor goes back to the editor.'''
+
+[[topic]]
+title = "The resign dialog"
+
+[[topic.rule]]
+id = "resign-dialog-when"
+tags = ["code"]
+text = '''The resign dialog opens only from the game menu's Resign, so only in multiplayer, and the menu closes as it opens: the dialog stands alone over the match, which runs on behind it. It's drawn at its own rect, 366 by 256 with its top left at (325, 186).'''
+
+[[topic.rule]]
+id = "resign-dialog-buttons"
+tags = ["code", "data"]
+text = '''Its buttons are, top to bottom, the resign button, Leave Game and Cancel. The resign button reads "Vote To Resign" when another person with a side is on the player's team, and "Resign" otherwise; pressing it resigns or votes ([outcome](outcome.toml#resigning)) and closes the dialog, leaving the player in the match. Leave Game leaves the game without resigning, as the leave entry's Leave Game does. Cancel closes the dialog and returns to the match; the menu doesn't come back.'''
+quirk = '''The words don't follow the vote rule. Two people on no team count as being on the same team, so in a free-for-all between people the button reads "Vote To Resign", though such a side resigns at once; and with `TeamVictory` off team-mates see "Vote To Resign" too, though they also resign at once. What was meant is "Vote To Resign" only when resigning will be a vote.'''
+
+[[topic]]
+title = "Windows from the menu"
+
+[[topic.rule]]
+id = "over-the-menu"
+tags = ["code", "game", "guess"]
+text = '''Options covers the whole screen, hiding the menu, and closing it returns to the menu. Load and Save open their dialogs over the menu, which stays up and shows dimly through the dialog's dark fill; closing them returns to the menu. Connection Status opens the connection dialog ([multiplayer](multiplayer.toml#connection-dialog-opens)) without closing the menu (the guess: that it's drawn over it).'''
