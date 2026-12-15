@@ -344,17 +344,6 @@ impl<'w> Picture<'w> {
         }
     }
 
-    /// What a piece unpacks into, for a packed building.
-    pub fn unpacks(&self, piece: Piece) -> Option<&'w Id> {
-        match piece {
-            Piece::Organization(r) => {
-                let o = &self.world.organizations[r];
-                o.unpacks.as_ref().map(|u| &u.building.template)
-            }
-            Piece::Building(_) => None,
-        }
-    }
-
     /// Whether an organization fights: it has strength and isn't a packed
     /// building.
     pub fn fights(&self, r: usize) -> bool {

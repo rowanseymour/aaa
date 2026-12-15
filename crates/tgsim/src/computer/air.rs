@@ -8,6 +8,7 @@ use tgdata::sai::Ego;
 
 use super::fighting::piece_worth;
 use super::flares::attack_on;
+use super::liking::Parts;
 use super::picture::Picture;
 use super::planner::{Goal, Key, Planner, Work};
 use crate::{Piece, Target, World};
@@ -51,7 +52,7 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             true => health(picture, known.piece),
             false => 1.0,
         };
-        let mut priority = piece_worth(ego, picture, known.piece);
+        let mut priority = piece_worth(ego, picture, known.piece, Parts::TARGET);
         let mut bonus = false;
         if fighting {
             priority *= air.engaged_bonus;

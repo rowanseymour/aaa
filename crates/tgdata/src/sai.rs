@@ -386,6 +386,12 @@ impl ResourceNeed {
 pub struct ActorValue {
     #[default(0.3)]
     pub scaling_mult: f32,
+    #[default(0.5)]
+    pub enemy_influence_mult: f32,
+    #[default(0.5)]
+    pub min_influence_factor: f32,
+    #[default(2.0)]
+    pub influence_exponent: f32,
     #[default(5.0)]
     pub military_cv_mult: f32,
     #[default(1.0)]

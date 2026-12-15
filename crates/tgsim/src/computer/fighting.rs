@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use tgdata::sai::Ego;
 
 use super::flares::{Asks, Heeded, mend_on, strongest};
+use super::liking::Parts;
 use super::picture::{Picture, combat_value, counted, health_share, morale_share, ours};
 use super::planner::{Goal, Key, Planner, STILL_HEADED, Wanted, Work};
 use super::{learning, liking};
@@ -51,21 +52,24 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     out
 }
 
-/// What a thing is worth attacking, or defending: its worth as its own
-/// side reckons it, and how much the mood likes its kind.
-pub(super) fn piece_worth(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
-    let world = picture.world;
-    let value = combat_value(world, piece);
-    let templates = picture.templates(piece);
-    let balance = picture.balance_of(world.piece_owner(piece));
-    liking::worth(
-        ego,
-        world,
-        &balance,
-        &templates,
-        picture.unpacks(piece),
-        value,
-    ) + liking::priority(ego, picture, &templates, true)
+/// What a thing is worth with the `parts` its use weighs, reckoned by
+/// its own side's income, and how much the mood likes its kind.
+pub(super) fn piece_worth(ego: &Ego, picture: &Picture, piece: Piece, parts: Parts) -> f32 {
+    let side = picture.world.piece_owner(piece);
+    let things = liking::things(picture, piece);
+    liking::worth(ego, picture, side, parts, &things)
+        + liking::priority(ego, picture, &picture.templates(piece), true)
+}
+
+/// What a thing is worth defending: a regiment that can move is worth
+/// nothing there, though the mood may still like its kind.
+fn defend_worth(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
+    match piece {
+        Piece::Organization(r) if !super::picture::fixed(picture.world, r) => {
+            liking::priority(ego, picture, &picture.templates(piece), true)
+        }
+        _ => piece_worth(ego, picture, piece, Parts::MILITARY),
+    }
 }
 
 /// How much strength a fight in `region` wants, by the mood's curve for
@@ -103,7 +107,7 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let Some(region) = picture.region(known.at) else {
             continue;
         };
-        let worth = piece_worth(ego, picture, known.piece);
+        let worth = piece_worth(ego, picture, known.piece, Parts::TARGET);
         // One remembered, not seen, is looked for at the region's centre.
         let at = match known.seen {
             true => known.at,
@@ -162,7 +166,7 @@ fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let Some(region) = picture.region(picture.world.middle(piece)) else {
             continue;
         };
-        let worth = piece_worth(ego, picture, piece);
+        let worth = defend_worth(ego, picture, piece);
         let entry = most.entry(region).or_insert(0.0);
         *entry = entry.max(worth);
     }
@@ -271,7 +275,7 @@ fn attack_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             continue;
         }
         let known = picture.known.iter().find(|k| k.piece == piece);
-        let worth = known.map_or(0.0, |_| piece_worth(ego, picture, piece));
+        let worth = known.map_or(0.0, |_| piece_worth(ego, picture, piece, Parts::TARGET));
         let to = known.map_or(flares[0].at, |k| k.at);
         let Some(region) = picture.region(to) else {
             continue;
@@ -316,7 +320,7 @@ fn defend_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         out.push(Goal {
             key: Key::DefendThing(piece),
             kind: "DEFEND_ACTOR",
-            priority: strongest(flares.iter().copied()) + piece_worth(ego, picture, piece),
+            priority: strongest(flares.iter().copied()) + defend_worth(ego, picture, piece),
             cost: 0.0,
             work: Work::Force {
                 region,
