@@ -84,6 +84,13 @@ impl GameData {
         glyph_image(&self.glyphs(), &id)
     }
 
+    /// What the font's image of the glyph that marks a player with no side
+    /// is called, drawn in white where a side's would be.
+    pub fn observer_glyph(&self) -> Option<String> {
+        let id = self.avar(|v| v.observer_glyph_info.clone())?;
+        glyph_image(&self.glyphs(), &id)
+    }
+
     /// What the font's image of the glyph `id` names is called, e.g.
     /// `ALLY` for `ch_ally`.
     pub fn glyph_named(&self, id: &str) -> Option<String> {

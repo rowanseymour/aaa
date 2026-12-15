@@ -306,19 +306,33 @@ fn strip(
     element: &ViewElement,
     pictures: &mut Pictures,
 ) {
+    let Some((image, placed)) = stripped(at, element, pictures) else {
+        return;
+    };
+    commands.spawn((
+        Laid::over(placed, Vec2::ZERO),
+        Node::default(),
+        ImageNode::new(image).with_mode(NodeImageMode::Stretch),
+        Pickable::IGNORE,
+        ChildOf(parent),
+    ));
+}
+
+/// A horizontal strip's picture, its ends either side of its centre
+/// repeated, as wide as `at` and as tall as its ends, and where it goes:
+/// across `at`, centred down it.
+fn stripped(
+    at: Rect,
+    element: &ViewElement,
+    pictures: &mut Pictures,
+) -> Option<(Handle<Image>, Rect)> {
     let across = (element.fields.value("direction")).is_none_or(|d| d.starts_with("horizont"));
-    let (Some(ends), Some(centre)) = (
-        element.fields.image("ends_texture"),
-        element.fields.image("center_texture"),
-    ) else {
-        return;
-    };
+    let ends = element.fields.image("ends_texture")?;
+    let centre = element.fields.image("center_texture")?;
     if !across {
-        return;
+        return None;
     }
-    let (Some(ends), Some(centre)) = (pixels(pictures, &ends), pixels(pictures, &centre)) else {
-        return;
-    };
+    let (ends, centre) = (pixels(pictures, &ends)?, pixels(pictures, &centre)?);
     let (w, h) = (at.width().round() as u32, ends.size.y);
     let half = (ends.size.x / 2).min(w / 2);
     let mut data = Vec::with_capacity((w * h * 4) as usize);
@@ -338,14 +352,7 @@ fn strip(
         bottom: top + h as f32,
         ..at
     };
-    commands.spawn((
-        Laid::over(placed, Vec2::ZERO),
-        Node::default(),
-        ImageNode::new(pictures.images.add(image(UVec2::new(w, h), data)))
-            .with_mode(NodeImageMode::Stretch),
-        Pickable::IGNORE,
-        ChildOf(parent),
-    ));
+    Some((pictures.images.add(image(UVec2::new(w, h), data)), placed))
 }
 
 /// A picture's size and pixels, four bytes each.
@@ -642,8 +649,21 @@ pub(crate) fn saying<'a>(
     kit: &mut Kit,
 ) -> EntityCommands<'a> {
     let at = widget.bounds(within);
+    let origin = Vec2::new(at.left, at.top);
+    // Each picture fills the button, but a strip, which is as tall as its
+    // ends.
     let pictured: Vec<_> = (widget.view.iter().flat_map(|v| &v.children))
-        .filter_map(|f| Some((f.clone(), kit.pictures.sized(f.texture.as_deref()?)?.0)))
+        .filter_map(|f| match f.kind.as_deref() {
+            Some("DECAL_TILED_DIRECTIONAL") => {
+                let (image, placed) = stripped(f.bounds.place(at), f, kit.pictures)?;
+                Some((f.clone(), image, Some(Laid::over(placed, origin))))
+            }
+            _ => Some((
+                f.clone(),
+                kit.pictures.sized(f.texture.as_deref()?)?.0,
+                None,
+            )),
+        })
         .collect();
     let client = widget.child("Client");
     // Its words are its client's view's, or else its client's label's.
@@ -657,6 +677,12 @@ pub(crate) fn saying<'a>(
                 Some((label.bounds.place(client_at), label.clone()))
             }
         }
+    });
+    // Or else a label among its own view's parts, as a toggle's are.
+    let words = words.or_else(|| {
+        let parts = widget.view.iter().flat_map(|v| &v.children);
+        let label = (parts.filter(|p| p.kind.as_deref() == Some("LABEL"))).find(|p| worded(p))?;
+        Some((label.bounds.place(at), label.clone()))
     });
     let id = commands
         .spawn((
@@ -674,15 +700,18 @@ pub(crate) fn saying<'a>(
     if disabled {
         commands.entity(id).insert(InteractionDisabled);
     }
-    for (element, image) in pictured {
-        commands.spawn((
-            fill(),
+    for (element, image, placed) in pictured {
+        let mut picture = commands.spawn((
             ImageNode::new(image).with_mode(NodeImageMode::Stretch),
             Look(vec![element]),
             Visibility::Hidden,
             Pickable::IGNORE,
             ChildOf(id),
         ));
+        match placed {
+            Some(placed) => picture.insert((placed, Node::default())),
+            None => picture.insert(fill()),
+        };
     }
     if let Some((client_at, part)) = words {
         let font = kit.font(&part);

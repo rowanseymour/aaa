@@ -260,6 +260,11 @@ pub struct Look {
 }
 
 impl Look {
+    /// The host's mark.
+    pub(crate) fn host(&self) -> Option<Handle<Image>> {
+        self.host.clone()
+    }
+
     /// The glyph drawn before a ping of `ms` milliseconds.
     pub(crate) fn ping_glyph(&self, ms: u32) -> Option<Handle<Image>> {
         self.pings.get(self.ping.glyph(ms)?).cloned()
@@ -336,32 +341,32 @@ impl Drawn {
 
 /// A client's ping, its glyph and its standing's mark, by the client.
 #[derive(Component)]
-struct PingOf(u32);
+pub(crate) struct PingOf(pub u32);
 #[derive(Component)]
-struct PingGlyphOf(u32);
+pub(crate) struct PingGlyphOf(pub u32);
 #[derive(Component)]
-struct StandingOf(u32);
+pub(crate) struct StandingOf(pub u32);
 
 /// The vote to kick a client out, and how it stands, by the client.
 #[derive(Component)]
-struct KickOf(u32);
+pub(crate) struct KickOf(pub u32);
 #[derive(Component)]
-struct KicksOf(u32);
+pub(crate) struct KicksOf(pub u32);
 
 /// The vote to drop those holding the match, how it stands, and the
 /// countdown.
 #[derive(Component)]
-struct Kick;
+pub(crate) struct Kick;
 #[derive(Component)]
-struct Votes;
+pub(crate) struct Votes;
 #[derive(Component)]
-struct Countdown;
+pub(crate) struct Countdown;
 
 #[derive(Component)]
-struct Root;
+pub(crate) struct Root;
 /// What's being typed in the chat, as shown.
 #[derive(Component)]
-struct Typing;
+pub(crate) struct Typing;
 
 pub struct ConnectionPlugin;
 
@@ -456,6 +461,11 @@ impl Dialog {
     pub fn is_open(&self) -> bool {
         self.opened.is_some()
     }
+
+    /// Has it laid out afresh, as when the interface it's drawn in changes.
+    pub(crate) fn redraw(&mut self) {
+        self.drawn = None;
+    }
 }
 
 /// Opens the dialog at the player's asking, as the game menu does.
@@ -512,7 +522,33 @@ struct Naming<'w> {
     gem: Res<'w, ui::Gem>,
 }
 
+/// What the dialog shows as it's laid out: its title, each client's
+/// slot and whether it has the vote to kick it out, and what's at its
+/// foot. What's in the slots is filled in by [`fill_in`].
+pub(crate) struct Shown<'a> {
+    pub title: String,
+    pub seats: Vec<Slot<'a>>,
+    /// Whether the player plays a side, so can vote.
+    pub voter: bool,
+    /// Whether the match is held, so the lower panel shows.
+    pub held: bool,
+    pub close: bool,
+    pub leave: bool,
+}
+
+/// A client's slot in the dialog.
+pub(crate) struct Slot<'a> {
+    pub seat: &'a Seated,
+    /// Whether the vote to kick it out shows on it, and whether its toggle
+    /// does: not on the player's own, nor the host's.
+    pub kicks: Option<bool>,
+}
+
+/// What draws the dialog in the original interface's look, while that's up.
+pub(crate) type Original<'w> = Option<Res<'w, crate::hud::original::connection::Look>>;
+
 /// Lays the dialog out as it stands, or takes it down once it's closed.
+#[allow(clippy::too_many_arguments)]
 fn draw<C: Connected>(
     mut commands: Commands,
     orders: Res<C>,
@@ -521,6 +557,8 @@ fn draw<C: Connected>(
     look: Res<Look>,
     naming: Naming,
     roots: Query<Entity, With<Root>>,
+    original: Original,
+    mut drawing: crate::hud::original::Drawing,
 ) {
     let empty = Status::default();
     let status = orders.status().unwrap_or(&empty);
@@ -542,9 +580,46 @@ fn draw<C: Connected>(
         None => words.hosting.clone(),
         Some(at) => messages::filled(&words.connected_to, &[at]),
     };
-    let root = commands
-        .spawn((Root, DespawnOnExit(C::SCREEN), ui::scrim(ui::layer::PAGE)))
-        .id();
+    let kicks = (dialog.drawn.as_ref()).is_some_and(Drawn::kicks);
+    let me = orders.me();
+    let shown = Shown {
+        title,
+        seats: (status.seats.iter())
+            .map(|seat| Slot {
+                seat,
+                // Whoever runs the host is there for good.
+                kicks: (kicks && !seat.players.is_empty())
+                    .then_some(seat.client != me && !seat.host),
+            })
+            .collect(),
+        // Only those who play a side vote.
+        voter: (status.seats.iter()).any(|s| s.client == me && !s.players.is_empty()),
+        held: status.held,
+        // Only one the player opened, with nothing holding the match.
+        close: opened == Opened::Player && !status.held,
+        // Loading, only once the match is held.
+        leave: opened != Opened::Loading || status.held,
+    };
+    let root = commands.spawn((Root, DespawnOnExit(C::SCREEN))).id();
+    match original {
+        Some(layout) => {
+            let sides = naming.sim.as_ref().map(|sim| &sim.0.sides);
+            drawing.draw(|kit| layout.draw::<C>(&mut commands, root, &shown, &look, sides, kit));
+        }
+        None => ours::<C>(&mut commands, root, &shown, &words, &look, &naming),
+    }
+}
+
+/// Draws the dialog in this project's own look over `root`.
+fn ours<C: Connected>(
+    commands: &mut Commands,
+    root: Entity,
+    shown: &Shown,
+    words: &Words,
+    look: &Look,
+    naming: &Naming,
+) {
+    commands.entity(root).insert(ui::scrim(ui::layer::PAGE));
     let panel = commands
         .spawn((
             ChildOf(root),
@@ -560,7 +635,7 @@ fn draw<C: Connected>(
             ),
         ))
         .id();
-    commands.spawn((ChildOf(panel), ui::text(title, Font::Large)));
+    commands.spawn((ChildOf(panel), ui::text(shown.title.clone(), Font::Large)));
     let heading = commands.spawn((ChildOf(panel), row())).id();
     commands.spawn((
         ChildOf(heading),
@@ -575,25 +650,16 @@ fn draw<C: Connected>(
         ChildOf(heading),
         ui::label(words.ping.clone(), Font::Body, Ink::Muted),
     ));
-    let kicks = (dialog.drawn.as_ref()).is_some_and(Drawn::kicks);
-    let me = orders.me();
-    // Only those who play a side vote.
-    let voter = status
-        .seats
-        .iter()
-        .any(|s| s.client == me && !s.players.is_empty());
-    for seat in &status.seats {
-        let line = slot(&mut commands, panel, seat, &look, &naming);
-        if kicks && !seat.players.is_empty() {
-            // Whoever runs the host is there for good.
-            let toggle = seat.client != me && !seat.host;
-            kick_vote::<C>(&mut commands, line, seat, &words, toggle, voter);
+    for slotted in &shown.seats {
+        let line = slot(commands, panel, slotted.seat, look, naming);
+        if let Some(toggle) = slotted.kicks {
+            kick_vote::<C>(commands, line, slotted.seat, words, toggle, shown.voter);
         }
     }
-    if status.held {
-        lower_panel::<C>(&mut commands, panel, &words);
+    if shown.held {
+        lower_panel::<C>(commands, panel, words);
     }
-    chat_panel::<C>(&mut commands, panel, &words);
+    chat_panel::<C>(commands, panel, words);
     let buttons = commands
         .spawn((
             ChildOf(panel),
@@ -604,8 +670,7 @@ fn draw<C: Connected>(
             },
         ))
         .id();
-    // Only one the player opened, with nothing holding the match.
-    if opened == Opened::Player && !status.held {
+    if shown.close {
         commands.spawn_button(
             buttons,
             words.close.clone(),
@@ -614,8 +679,7 @@ fn draw<C: Connected>(
             close,
         );
     }
-    // Loading, only once the match is held.
-    if opened != Opened::Loading || status.held {
+    if shown.leave {
         commands.spawn_button(
             buttons,
             words.leave.clone(),
@@ -787,13 +851,10 @@ fn kick_vote<C: Connected>(
             .spawn((
                 ChildOf(line),
                 ui::toggle(words.kick.clone(), Font::Body),
-                ui::called(format!("connection.kick.{client}")),
+                ui::called(kick_id(client)),
                 KickOf(client),
             ))
-            .observe(move |_: On<Activate>, mut orders: ResMut<C>| {
-                let voted = orders.kicking(client);
-                orders.kick(client, !voted);
-            });
+            .observe(kick::<C>(client));
     } else {
         let mut toggle_room =
             commands.spawn((ChildOf(line), ui::disabled(words.kick.clone(), Font::Body)));
@@ -803,6 +864,19 @@ fn kick_vote<C: Connected>(
         }
     }
     commands.spawn((ChildOf(line), ui::text("", Font::Body), KicksOf(client)));
+}
+
+/// What the toggle to kick `client` out is [`called`](ui::called).
+pub(crate) fn kick_id(client: u32) -> String {
+    format!("connection.kick.{client}")
+}
+
+/// Sets or takes back the player's vote to kick `client` out.
+pub(crate) fn kick<C: Connected>(client: u32) -> impl Fn(On<Activate>, ResMut<C>) {
+    move |_, mut orders| {
+        let voted = orders.kicking(client);
+        orders.kick(client, !voted);
+    }
 }
 
 /// What shows while the match is held: the vote to drop those holding it,
@@ -895,7 +969,11 @@ fn send<C: Connected>(dialog: &mut Dialog, orders: &mut C) {
     }
 }
 
-fn send_pressed<C: Connected>(_: On<Activate>, mut dialog: ResMut<Dialog>, mut orders: ResMut<C>) {
+pub(crate) fn send_pressed<C: Connected>(
+    _: On<Activate>,
+    mut dialog: ResMut<Dialog>,
+    mut orders: ResMut<C>,
+) {
     send(&mut dialog, &mut *orders);
 }
 
@@ -910,18 +988,18 @@ fn show_typing(dialog: Res<Dialog>, mut texts: Query<&mut Text, With<Typing>>) {
 }
 
 /// Sets or takes back the game's vote to drop those holding the match.
-fn vote<C: Connected>(_: On<Activate>, mut orders: ResMut<C>) {
+pub(crate) fn vote<C: Connected>(_: On<Activate>, mut orders: ResMut<C>) {
     let voted = orders.voted();
     orders.vote(!voted);
 }
 
-fn close(_: On<Activate>, mut dialog: ResMut<Dialog>) {
+pub(crate) fn close(_: On<Activate>, mut dialog: ResMut<Dialog>) {
     dialog.opened = None;
 }
 
 /// Asks whether to leave the game, and does if so, as the game menu or the
 /// lobby's Exit does.
-fn ask_leave<C: Connected>(
+pub(crate) fn ask_leave<C: Connected>(
     _: On<Activate>,
     mut commands: Commands,
     words: Res<Words>,
