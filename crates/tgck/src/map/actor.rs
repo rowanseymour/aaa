@@ -25,6 +25,12 @@ pub struct Actor {
     pub state: State,
 }
 
+impl Actor {
+    /// The [`Actor::states`] bit of `unloading`, held by a building or
+    /// boat while what it put out is still walking to its place.
+    pub const UNLOADING: u64 = 1 << 38;
+}
+
 /// An actor's components' state and its trailer.
 #[derive(Debug, Clone, PartialEq)]
 pub enum State {

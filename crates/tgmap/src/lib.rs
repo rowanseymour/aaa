@@ -229,6 +229,9 @@ pub struct Afloat {
     pub transport: tgck::map::Transport,
     /// When it puts its next passenger out, if it's unloading.
     pub unloading: Option<f32>,
+    /// Whether it holds the state `unloading`, what it put out still
+    /// walking to its place.
+    pub holding: bool,
 }
 
 impl Afloat {
@@ -244,6 +247,7 @@ impl Afloat {
             id: thing.head.id,
             transport,
             unloading: actor.mind().and_then(orders::unloading),
+            holding: actor.states & tgck::map::Actor::UNLOADING != 0,
         })
     }
 }
