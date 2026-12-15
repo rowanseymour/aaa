@@ -1,5 +1,5 @@
 subject = "Interface"
-summary = '''The in-match screen as the games' data lays it out: which panels make it up, what each is placed within, when each is on screen, how the layout fits the window, and which images it draws with (nation skins and the resolution sets). What the panels show is in the subject specs: [object display](object-display.toml), [commands](commands.toml), [messages](messages.toml), [economy](economy.toml) (the resource bar's cells), [objectives](objectives.toml).'''
+summary = '''The in-match screen as the games' data lays it out: which panels make it up, what each is placed within, when each is on screen, how the layout fits the window, how its scroll bars and sliders answer the pointer, and which images it draws with (nation skins and the resolution sets). What the panels show is in the subject specs: [object display](object-display.toml), [commands](commands.toml), [messages](messages.toml), [economy](economy.toml) (the resource bar's cells), [objectives](objectives.toml).'''
 games = '''traced in AA, whose program also holds Kohan II's layout choices (they're switched by data flags, below). Kohan II's own program was checked for its side panel only.'''
 
 [[topic]]
@@ -819,6 +819,106 @@ text = '''Kohan II: while the company editor is open, its tooltips show even wit
 id = "tooltip-delay-width-not-options"
 tags = ["code", "data"]
 text = '''The delay and the width aren't in the options window. They change only as user settings: on the command line, in `User/UVars.tgi`, or with the console's `set`.'''
+
+[[topic]]
+title = "Scroll bars and sliders"
+intro = '''Every scrolling box (the debriefing's boxes, the file dialogs' lists, the chat and message logs) has the same scroll bar: a `LessButton` arrow at one end, a `MoreButton` arrow at the other, and between them a `Slider` whose `Grip` shows how far the box is scrolled. The sounds are in [sounds](sounds.toml#slider-click). AA traced.'''
+
+[[topic.rule]]
+id = "scroll-position"
+tags = ["code", "data"]
+text = '''
+What a scroll bar moves is the box's scroll position, held between 0 and its most:
+- A viewport's (`VIEWPORT`, as the [debriefing's boxes](campaigns.toml#debriefing-scrolling)) is how far the top of its stacked items is above the viewport's own top, in layout units. Its most is the items' height together less the viewport's height; its page is the viewport's height.
+- A list box's (`LISTBOX`, as the [file dialogs' list](file-dialogs.toml)) is the number of the first row shown, always a whole number. Its most is the number of rows less `num_visible_items`; its page is `num_visible_items` rows.
+'''
+
+[[topic.rule]]
+id = "scroll-grip-size"
+tags = ["code", "data"]
+text = '''The grip's length along the bar is fixed at the slider's `grip_display_size`, however much or little of the content shows: 20 in `SharedScrollbarWidget`, `SharedSmallScrollbarWidget` and `SharedGameScrollbarWidget`, 11 in `SharedBriefingScrollbarWidget` and `SharedEditorScrollbarWidget`. Its pictures are drawn at that length and the slider's full width. Its leading edge sits (slider length − grip length) × (position ÷ most) from the slider's start (a slider on its own measures both within its [usable stretch](#slider-track-press)), so the grip touches the slider's start at 0 and its end at the most.'''
+
+[[topic.rule.example]]
+given = { slider_length = 140, grip_display_size = 20, position = 150, most = 600 }
+then = { grip_leading_edge = 30 }
+
+[[topic.rule]]
+id = "scroll-track-press"
+tags = ["code"]
+text = '''
+Pressing the left button on a scroll bar's slider, off the grip, scrolls one page: back when the pointer is on the near side of the grip (above it), forward when on the far side (below it), held to 0 and the most. The grip doesn't jump to the pointer.
+
+It happens once, as the button goes down. Holding the button scrolls no further, however far the grip still is from the pointer, and neither moving the pointer nor letting go does anything: a press on the track never turns into a drag. The second press of a double-click counts as a press of its own.
+'''
+
+[[topic.rule.example]]
+given = { position = 100, page = 180, most = 400, press = "below the grip" }
+then = { position = 280 }
+
+[[topic.rule.example]]
+given = { position = 280, page = 180, most = 400, press = "below the grip" }
+then = { position = 400 }
+
+[[topic.rule.example]]
+given = { position = 100, page = 180, most = 400, press = "above the grip" }
+then = { position = 0 }
+
+[[topic.rule]]
+id = "scroll-arrows"
+tags = ["code"]
+text = '''
+The arrows are ordinary push buttons: one acts when the left button is let go over it after being pressed on it, and not when the pointer has left it by then. Each such click scrolls one step, the second click of a double-click included, and holding an arrow down doesn't repeat it.
+
+In a list box a step is one row. In a viewport a step goes by its items:
+- `MoreButton` looks one layout unit below the position, and brings the top of the item after the one found there to the viewport's top.
+- `LessButton` looks one layout unit above the position, and brings the top of the item found there to the viewport's top: the top item's own start when it's scrolled partway into, else the start of the item before.
+- A point on the line between two items belongs to the upper one. A step that would go below 0 or past the most stops there.
+'''
+
+[[topic.rule.example]]
+given = { item_heights = [40, 20, 60, 20], viewport_height = 80, position = 0, click = "MoreButton" }
+then = { position = 40 }
+
+[[topic.rule.example]]
+given = { item_heights = [40, 20, 60, 20], viewport_height = 80, position = 50, click = "LessButton" }
+then = { position = 40 }
+
+[[topic.rule.example]]
+given = { item_heights = [40, 20, 60, 20], viewport_height = 80, position = 40, click = "LessButton" }
+then = { position = 0 }
+
+[[topic.rule]]
+id = "scroll-arrows-tall-item"
+tags = ["code"]
+text = '''When the item an arrow's step finds is taller than the viewport, or is the viewport's last item, the step is one layout unit instead. So a box holding a single tall item, as the debriefing's mission status box does, moves one unit for each click of an arrow.'''
+quirk = '''A one-unit step with no repeat makes the arrows all but useless on such a box. The step by items was evidently written for rows that fit the viewport, with this as its fallback.'''
+
+[[topic.rule.example]]
+given = { item_heights = [300], viewport_height = 100, position = 50, click = "MoreButton" }
+then = { position = 51 }
+
+[[topic.rule]]
+id = "scroll-grip-drag"
+tags = ["code"]
+text = '''Pressing the left button on the grip starts a drag that lasts until the button is let go, wherever the pointer goes meanwhile; Escape ends it too, and either way the box stays where it was dragged to. The grip keeps the pointer at the spot it was taken by: the position is the most × (the grip's offset along the slider at the press + how far the pointer has moved along the bar since) ÷ (slider length − grip length), held to 0 and the most, and in a list box rounded to the nearest row.'''
+
+[[topic.rule]]
+id = "scroll-right-button"
+tags = ["code"]
+text = '''The right button does nothing on the slider or the grip, before or during a drag. On an arrow it shows the button pressed and plays its sounds as the left button does, but scrolls nothing.'''
+
+[[topic.rule]]
+id = "slider-track-press"
+tags = ["code"]
+text = '''A slider on its own (the options' sliders) differs from one in a scroll bar in what a left press on its track does: the value goes to where the pointer is, the pointer's fraction of the way along the slider's usable stretch taken between its least and most and rounded to its `step_size`; a press short of the stretch gives the least, one past it the most. The usable stretch is the part of the slider's length the grip travels: from `usage_area_pcg`'s first fraction of the length to its second (0 and 1 unless set), each end then moved by its `usage_area_absolute` value, a positive one measured from the slider's start and a negative one back from its end (the shared option sliders' `55, -110` leaves room for their labels). A scroll bar's slider uses its whole length. So the grip lands with the pointer that same fraction of the way along the grip, not centred on it. As in a scroll bar it happens once, and the press doesn't carry on as a drag.'''
+
+[[topic.rule.example]]
+given = { least = 0, most = 100, step_size = 1, slider_length = 200, pointer_along_slider = 50 }
+then = { value = 25 }
+
+[[topic.rule.example]]
+given = { least = 0, most = 100, step_size = 1, slider_length = 365, usage_area_absolute = [55, -110], pointer_along_slider = 105 }
+then = { value = 25 }
 
 [[topic]]
 title = "Images"
