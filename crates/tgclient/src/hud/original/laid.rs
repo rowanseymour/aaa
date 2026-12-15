@@ -85,11 +85,11 @@ pub(crate) struct Arrow {
 }
 
 /// A scroll bar's grip, dragged to scroll its box, and how far the box was
-/// scrolled as the drag in hand began.
+/// scrolled as the drag in hand began, while it's still held.
 #[derive(Component)]
 pub(crate) struct Grip {
     area: Entity,
-    from: f32,
+    from: Option<f32>,
 }
 
 /// A scroll bar's track, `length` layout pixels along, pressed off the grip
@@ -582,7 +582,12 @@ pub(crate) fn scroller(
                         .and_then(|p| pictures.sized(p))
                     {
                         let slider = rel(child_at);
-                        let height = size.y as f32;
+                        // As long as the slider says, whatever its picture's size:
+                        // [interface](../../../../docs/spec/interface.toml#scroll-grip-size).
+                        let height = (child.fields.number("grip_display_size"))
+                            .map_or(size.y as f32, |length: f32| {
+                                length.clamp(0.0, slider.height())
+                            });
                         travel = [slider.top, slider.bottom - height];
                         grip = commands
                             .spawn((
@@ -594,7 +599,7 @@ pub(crate) fn scroller(
                                 },
                                 Node::default(),
                                 ImageNode::new(image).with_mode(NodeImageMode::Stretch),
-                                Grip { area, from: 0.0 },
+                                Grip { area, from: None },
                                 ChildOf(bar_node),
                             ))
                             .observe(grab)
@@ -748,7 +753,19 @@ fn grab(
     if let Ok(mut grip) = grips.get_mut(start.entity)
         && let Ok(at) = areas.get(grip.area)
     {
-        grip.from = at.y;
+        grip.from = Some(at.y);
+    }
+}
+
+/// Ends each drag of a grip as Escape is pressed, its box staying where
+/// it was dragged to.
+pub(crate) fn let_go(keys: Res<ButtonInput<KeyCode>>, mut grips: Query<&mut Grip>) {
+    if keys.just_pressed(KeyCode::Escape) {
+        for mut grip in &mut grips {
+            if grip.from.is_some() {
+                grip.from = None;
+            }
+        }
     }
 }
 
@@ -765,14 +782,14 @@ fn drag(
     if drag.button != PointerButton::Primary || ui.0 <= 0.0 {
         return;
     }
-    let Ok(grip) = grips.get(drag.entity) else {
+    let Ok((grip, Some(from))) = grips.get(drag.entity).map(|g| (g, g.from)) else {
         return;
     };
     if let Ok((scrolled, mut at, node)) = areas.get_mut(grip.area) {
         let end = (node.content_size().y - node.size().y).max(0.0) * node.inverse_scale_factor();
         let [top, bottom] = scrolled.travel;
         let travel = (bottom - top) * scale.0;
-        at.y = dragged(grip.from, drag.distance.y / ui.0, travel, end);
+        at.y = dragged(from, drag.distance.y / ui.0, travel, end);
     }
 }
 
@@ -1266,7 +1283,7 @@ mod tests {
             .spawn((ScrollPosition(Vec2::new(0.0, 60.0)), node))
             .id();
         let grip = world
-            .spawn(Grip { area, from: 0.0 })
+            .spawn(Grip { area, from: None })
             .observe(grab)
             .observe(drag)
             .id();
@@ -1307,5 +1324,11 @@ mod tests {
         assert_eq!(drag_by(&mut world, PointerButton::Primary, -20.0), 0.0);
         assert_eq!(drag_by(&mut world, PointerButton::Primary, 500.0), 300.0);
         assert_eq!(drag_by(&mut world, PointerButton::Secondary, 0.0), 300.0);
+        // Escape ends the drag where it is.
+        let mut keys = ButtonInput::<KeyCode>::default();
+        keys.press(KeyCode::Escape);
+        world.insert_resource(keys);
+        world.run_system_cached(let_go).unwrap();
+        assert_eq!(drag_by(&mut world, PointerButton::Primary, 0.0), 300.0);
     }
 }
