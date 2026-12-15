@@ -1,0 +1,122 @@
+subject = "Message boxes"
+summary = '''The boxes that come up in the middle of the screen to ask a question or tell the player something: confirmations such as Disband, notices such as being kicked, and the number box of Give and Request Resources. How big a box is, where its text and buttons go, what's drawn, and which keys answer it.'''
+games = '''traced in AA. Kohan II's box is laid out by the same code, but its data hasn't been checked against these rules.'''
+intro = '''Sizes and positions are layout units, stretched with the window like any other widget's ([layout](interface.toml#layout-units-and-placement)).'''
+
+[[topic]]
+title = "Which box"
+
+[[topic.rule]]
+id = "which"
+tags = ["code", "data"]
+text = '''Every message box shown during a match is the same widget, `GameMessageBox` in `UI/Game/message_box.tgi`, whatever it says and however many buttons it has. `AAMessageBoxWidget`, in the same file, is a template nothing is built from. The menus use `SharedMessageBox` (`UI/Shared/message_box.tgi`) and the World War II map `MetaGameMessageBox` (`MetaGame/UI/metagame_message_box.tgi`), laid out by the same rules with their own values.'''
+
+[[topic.rule]]
+id = "one-at-a-time"
+tags = ["code"]
+text = '''Only one message box is up at a time: showing one takes away any box already showing, whose buttons then never act. Clicking a button carries out the action it was given and closes the box. A box doesn't pause the match.'''
+
+[[topic.rule]]
+id = "values"
+tags = ["data"]
+text = '''`GameMessageBox` takes its sizes from its template `MessageBoxWidget` (`UI/Shared/shared_messagebox_template.tgi`): `border_size` 48, `widget_spacing` 50, `minimum_size` 518 by 203 and `maximum_size` 800 by 600. Its buttons are `MenuPushButtonWidget`s, 182 by 46 (`MenuPushButtonGroupVE`, `UI/Shared/shared_buttons_template.tgi`). The question is `MessageBoxLabel`: font `tiny`, white, `multiline`, `justify = CENTER`.'''
+
+[[topic]]
+title = "Layout"
+
+[[topic.rule]]
+id = "text-size"
+tags = ["code"]
+text = '''The question is laid out with its lines broken to fit the maximum width, 800 layout units ([text-to-layout](interface.toml#text-to-layout)), not the room inside the border. The text area is as wide as its widest line, but no wider than the maximum width less two borders (704), and as tall as its lines ([text-block-height](interface.toml#text-block-height)). When that's taller than the room the maximum height leaves (600 less two borders, less the button height and a spacing when there are buttons, less the number box's height and a spacing when there's one), the text area is cut to that height.'''
+quirk = '''Lines are broken for 800 but the text has at most 704 to sit in, so a line between 704 and 800 wide is wider than its area. Breaking at 704 was evidently meant.'''
+
+[[topic.rule]]
+id = "buttons"
+tags = ["code"]
+text = '''
+The buttons, up to three, sit in one row, left to right in the order the box was given them: a confirmation's are Ok then Cancel (`button_ok`, `button_cancel`). The row's top is a spacing below the text (and below the number box, when there is one). Every button is the same size.
+- One button is centred across the box.
+- Two or three start with the first at the left border and are spread evenly so the last one's right edge meets the text's right edge: from one button's left to the next is (text width − button width) ÷ (buttons − 1).
+- That step is never less than a button's width plus a spacing (232): when the text is too narrow for it, the buttons sit 50 apart from the left border and the row, not the text, sets the content's width.
+'''
+
+[[topic.rule]]
+id = "size"
+tags = ["code"]
+text = '''The box is as wide as its content (the text's width, or the button row's when that's wider) plus a border on each side, and as tall as a border, the text, a spacing and the number box when there is one, a spacing and the button row when there are buttons, and another border. Each is then held between `minimum_size` and `maximum_size`. The box grows from its top left: what the minimum adds goes to the right and bottom, so the text stays a border from the top.'''
+quirk = '''Two or three buttons keep the places worked out before the minimum widened the box, so they sit a little left of centre in a box held at 518 (48 from the left edge, 56 from the right, for two). The single button is centred on the final width, which suggests the row was meant to be too.'''
+
+[[topic.rule.example]]
+given = { text_width = 100, text_height = 15, buttons = 2 }
+then = { width = 518, height = 207, button_lefts = [48, 280], button_top = 113, left = 253, top = 280.5 }
+note = "A short confirmation: the row (182 + 50 + 182 = 414, plus borders 510) is under the minimum width."
+
+[[topic.rule.example]]
+given = { text_width = 600, text_height = 30, buttons = 2 }
+then = { width = 696, height = 222, button_lefts = [48, 466], button_top = 128 }
+note = "Wide text spreads the buttons to its edges."
+
+[[topic.rule.example]]
+given = { text_width = 300, text_height = 30, buttons = 1 }
+then = { width = 518, height = 222, button_lefts = [168], button_top = 128 }
+
+[[topic.rule]]
+id = "text-place"
+tags = ["code", "data"]
+text = '''The text area starts a border in from the box's top left and is the box's width less two borders, so the text is centred across the box and starts a border from its top. A question of one line is always centred; one of several lines is set by the label's `justify`, which AA's data makes `CENTER`, so each line is centred.'''
+
+[[topic.rule]]
+id = "number-box"
+tags = ["code"]
+text = '''A box with a number field (Give and Request Resources, [team-commands](team-commands.toml)) puts `MessageBoxNumericEditbox` a spacing below the text, centred across the box.'''
+
+[[topic.rule]]
+id = "centred"
+tags = ["code"]
+text = '''The box is centred on the 1024 by 768 screen: its left is (1024 − width) ÷ 2 and its top (768 − height) ÷ 2, unrounded.'''
+
+[[topic]]
+title = "Drawing"
+
+[[topic.rule]]
+id = "art"
+tags = ["code", "data"]
+text = '''
+What's drawn:
+- The box is the tiled panel of `MessageBoxPanelGroupVE` (`UI/Game/template_game.tgi`): the `MessageBoxTile*` corners, edges and centre from `UI/<resolution>/Game/Panel/`, alpha blended, stretched to the box's size.
+- Each button is a `MenuPushButtonWidget`, its picture chosen by state from `MenuPushButtonGroupVE` (unfocused, focused, pressed, disabled).
+- A button's words are a `MessageBoxButtonLabel`: font `large`, centred, inset 13 from the left and right, 12 from the top and 8 from the bottom; while the button is held down they move to `MenuPushButtonWidget`'s `pressed_client_*` (17, 14, 13r, 6b).
+'''
+
+[[topic.rule]]
+id = "nothing-behind"
+tags = ["code"]
+text = '''Nothing is drawn behind the box: the screen isn't dimmed or covered. Each time it shows, the box is added to the screen over everything already there ([draw order](interface.toml#draw-order)), so it's drawn over the in-match interface and any window already open.'''
+
+[[topic]]
+title = "Input"
+
+[[topic.rule]]
+id = "not-modal"
+tags = ["code"]
+text = '''The box doesn't hold the input to itself. It sits on the screen as the windows over the match do, so the rest of the interface and its keys go on working while it's up, as [with a window open](interface.toml#keys-while-window-open).'''
+
+[[topic.rule]]
+id = "map-clicks"
+tags = ["guess"]
+text = '''The map takes clicks and orders outside the box while it's up, as it does with no box.'''
+
+[[topic.rule]]
+id = "keys"
+tags = ["code", "data"]
+text = '''Enter presses the box's accept button and Esc its cancel button (`map enter MessageBoxAccept`, `map esc MessageBoxCancel` in `hotkeys_ui.txt`). A confirmation's Ok is its accept and Cancel its cancel. A notice with only Ok has no cancel button, so Esc doesn't answer it.'''
+
+[[open]]
+q = '''While a message box is up, do Enter and Esc also reach whatever else they're bound to on the match screen (the chat line, the game menu), or only the box?'''
+by = "analysis"
+asked = 2026-12-14
+
+[[open]]
+q = '''Does a line of a message box's question between 704 and 800 layout units wide break again to fit its 704-wide text area, or run past it?'''
+by = "analysis"
+asked = 2026-12-14
