@@ -1733,6 +1733,25 @@ mod tests {
     }
 
     #[test]
+    fn a_man_setting_off_during_his_landing_stays_summoning() {
+        let mut w = airfield();
+        w.apply(1, deliver([40.0, 20.0])).unwrap();
+        while w.units.first().is_none_or(|u| u.descent.is_none()) {
+            w.tick();
+        }
+        let mut sets = plays(Vec::new());
+        sets[0].summon = Some(10.0);
+        w.rules.animation_sets.insert("soldier".into(), sets);
+        while w.units[0].descent.is_some() {
+            w.tick();
+        }
+        let (at, r) = (w.units[0].position, w.units[0].organization);
+        crate::testing::move_to(&mut w, 1, r, [at[0] - 10.0, at[1]]);
+        crate::testing::run_until(&mut w, 5.0, |w| w.units[0].position != at);
+        assert_eq!(w.units[0].summoning_till, f32::INFINITY);
+    }
+
+    #[test]
     fn a_man_down_before_his_death_ends_sets_off_his_on_death_ability_again_as_it_does() {
         // `combat#paratrooper-death-animation`
         let length = 60.0;
