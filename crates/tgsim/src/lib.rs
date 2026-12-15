@@ -687,6 +687,12 @@ pub struct Task {
     /// What it's raising or repairing, until that's done or it's given
     /// another order.
     pub mending: Option<Piece>,
+    /// Whether its last look found what it's mending within its reach and
+    /// in its control zone, which sets its members to work
+    /// ([construction#closing-in-reach]).
+    ///
+    /// [construction#closing-in-reach]: ../../../docs/spec/construction.toml
+    pub at_work: bool,
     /// Where it was headed and how it was to face there when it engaged,
     /// to carry on once it's done.
     resume: Option<([f32; 2], [f32; 2])>,
@@ -2214,6 +2220,7 @@ digest!(Task {
     rampage,
     build,
     mending,
+    at_work,
     resume,
     pending,
     unpack_at,
