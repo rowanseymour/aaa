@@ -71,6 +71,7 @@ pub(crate) struct Mission {
 /// left, for the debriefing.
 #[derive(Resource, Clone, Debug)]
 pub(crate) struct Debrief {
+    /// The match's own name, its mission's or else its map's.
     title: String,
     /// Lost, or still playing when left, is a defeat.
     won: bool,
@@ -82,6 +83,14 @@ pub(crate) struct Debrief {
     /// Whether it was a match between machines, which goes back to the
     /// game's lobby, or else to the LAN screen for one no longer in it.
     multiplayer: bool,
+}
+
+impl Debrief {
+    /// What it's headed with: a campaign mission's by its campaign's name
+    /// (campaigns#debriefing-title), any other match by its own.
+    fn heading(&self) -> &str {
+        self.campaign.as_ref().map_or(&self.title, |c| &c.name)
+    }
 }
 
 /// What the debriefing of a campaign mission adds.
@@ -384,7 +393,7 @@ fn spawn(
     };
     let name = block(&mut commands, said("debriefing_Label_text", "Mission Name"));
     commands.spawn((
-        label(debrief.title.clone(), Font::Body, Ink::Body),
+        label(debrief.heading().to_owned(), Font::Body, Ink::Body),
         ChildOf(name),
     ));
     let status = block(
@@ -548,6 +557,29 @@ mod tests {
             |primary| -> Vec<_> { debriefed(&all, primary).map(|o| o.text.as_str()).collect() };
         assert_eq!(texts(true), ["Take the bridge", "Hold the town"]);
         assert_eq!(texts(false), ["Save the tanks"]);
+    }
+
+    #[test]
+    fn the_debriefing_is_headed_with_the_campaign_s_name() {
+        let mut debrief = Debrief {
+            title: "Battle of Stalingrad".into(),
+            won: true,
+            objectives: Vec::new(),
+            icons: [None, None],
+            campaign: None,
+            multiplayer: false,
+        };
+        assert_eq!(debrief.heading(), "Battle of Stalingrad");
+        debrief.campaign = Some(Debriefed {
+            playing: Playing {
+                campaign: 0,
+                mission: 2,
+            },
+            name: "Axis Campaign".into(),
+            said: String::new(),
+            next: false,
+        });
+        assert_eq!(debrief.heading(), "Axis Campaign");
     }
 
     #[derive(Component)]
