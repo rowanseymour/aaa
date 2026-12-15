@@ -632,9 +632,16 @@ pub(crate) fn button<'a>(
         .filter_map(|f| Some((f.clone(), kit.pictures.sized(f.texture.as_deref()?)?.0)))
         .collect();
     let client = widget.child("Client");
+    // Its words are its client's view's, or else its client's label's.
     let words = client.and_then(|c| {
-        let part = c.view.as_ref().filter(|v| v.text.is_some())?;
-        Some((c.bounds(at), part.clone()))
+        let client_at = c.bounds(at);
+        match c.view.as_ref().filter(|v| v.text.is_some()) {
+            Some(view) => Some((client_at, view.clone())),
+            None => {
+                let label = c.label_part().filter(|l| l.text.is_some())?;
+                Some((label.bounds.place(client_at), label.clone()))
+            }
+        }
     });
     let id = commands
         .spawn((

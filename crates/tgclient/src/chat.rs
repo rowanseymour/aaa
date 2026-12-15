@@ -100,13 +100,19 @@ impl Plugin for ChatPlugin {
                 chat.input.clear();
                 chat.filter = None;
             })
+            // Up already where it was open in the interface before.
+            .add_systems(
+                OnEnter(crate::hud::modern::DRAWN),
+                (draw, fill_in).chain().run_if(resource_exists::<Orders>),
+            )
             .add_systems(
                 Update,
                 (
                     (draw, fill_in)
                         .chain()
                         .run_if(resource_exists::<Orders>)
-                        .run_if(resource_changed::<Chat>),
+                        .run_if(resource_changed::<Chat>)
+                        .run_if(in_state(crate::hud::modern::DRAWN)),
                     (give_way, hold_camera_keys)
                         .chain()
                         .before(camera::Controls),
@@ -125,6 +131,30 @@ impl Chat {
     /// the keyboard, so the key that asked isn't typed into it.
     pub(crate) fn ask(&mut self, filter: Filter) {
         self.asked = Some(filter);
+    }
+
+    /// What's typed, with the cursor after it.
+    pub(crate) fn typed(&self) -> String {
+        format!("{}_", self.input)
+    }
+
+    /// Who the bar's for, as it names them.
+    pub(crate) fn shown(
+        &self,
+        words: &Words,
+        sim: &World,
+        leaders: &Leaders,
+        log: &MessageLog,
+    ) -> String {
+        match self.filter {
+            Some(Filter::All) | None => words.all.clone(),
+            Some(Filter::Allies) => words.allies.clone(),
+            Some(Filter::Observers) => words.observers.clone(),
+            Some(Filter::To(side)) => match sim.sides.player(side) {
+                Some(player) => leaders.owner(player, &sim.sides, &log.map_strings()),
+                None => String::new(),
+            },
+        }
     }
 
     /// The bar, opened with nothing typed.
@@ -375,7 +405,7 @@ fn draw(
     let bar = commands
         .spawn((
             Bar,
-            DespawnOnExit(Screen::Match),
+            DespawnOnExit(crate::hud::modern::DRAWN),
             ui::panel(
                 ui::Surface::Panel,
                 Node {
@@ -434,21 +464,13 @@ fn fill_in(
     if !chat.open {
         return;
     }
-    let input = format!("{}_", chat.input);
+    let input = chat.typed();
     for mut text in &mut typed {
         if text.0 != input {
             text.0 = input.clone();
         }
     }
-    let said = match chat.filter {
-        Some(Filter::All) | None => words.all.clone(),
-        Some(Filter::Allies) => words.allies.clone(),
-        Some(Filter::Observers) => words.observers.clone(),
-        Some(Filter::To(side)) => match sim.0.sides.player(side) {
-            Some(player) => leaders.owner(player, &sim.0.sides, &log.map_strings()),
-            None => String::new(),
-        },
-    };
+    let said = chat.shown(&words, &sim.0, &leaders, &log);
     for children in &shown {
         for &child in children {
             if let Ok(mut text) = texts.get_mut(child)
@@ -460,7 +482,7 @@ fn fill_in(
     }
 }
 
-fn next_filter(
+pub(crate) fn next_filter(
     _: On<Activate>,
     mut chat: ResMut<Chat>,
     orders: Res<Orders>,
@@ -472,7 +494,7 @@ fn next_filter(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn send_pressed(
+pub(crate) fn send_pressed(
     _: On<Activate>,
     mut chat: ResMut<Chat>,
     mut orders: ResMut<Orders>,
