@@ -2516,3 +2516,84 @@ fn a_carried_attack_is_weighed_by_the_strength_its_units_bring() {
         Some(1)
     );
 }
+
+#[test]
+fn its_centre_is_the_middle_of_the_buildings_it_has_held_long_enough() {
+    let houses = [
+        testing::building(50, 1, [20.0, 20.0]),
+        testing::building(51, 1, [40.0, 60.0]),
+    ];
+    let mut w = testing::with_buildings(testing::economy(), &houses);
+    let mut p = planner(vec![mood()]);
+    p.keeping.watch(&w, 1);
+    let centre = |p: &Planner, w: &World| {
+        let picture = super::picture::Picture::new(w, 1, &mut Vec::new());
+        super::fighting::side_centre(p, &picture)
+    };
+    assert_eq!(centre(&p, &w), None);
+    let long_enough = mood().goal_engine.exploration.kingdom_center_min_time_owned;
+    w.time = long_enough;
+    let picture = super::picture::Picture::new(&w, 1, &mut Vec::new());
+    let held: Vec<[f32; 2]> = (picture.buildings.iter())
+        .map(|&b| w.buildings[b].position)
+        .collect();
+    assert!(held.len() >= 2);
+    let n = held.len() as f32;
+    let mean = |i: usize| held.iter().map(|p| p[i]).sum::<f32>() / n;
+    let [x, y] = centre(&p, &w).unwrap();
+    assert!((x - mean(0)).abs() < 1e-4 && (y - mean(1)).abs() < 1e-4);
+}
+
+#[test]
+fn worth_falls_away_from_its_centre_across_the_map() {
+    let w = testing::economy();
+    let ego = mood();
+    let v = &ego.goal_engine.actor_value;
+    let size = w.pathing.size();
+    let factor = |centre, at| super::liking::distance_factor(&ego, &w, centre, at);
+    assert_eq!(factor(None, [10.0, 10.0]), 1.0);
+    assert_eq!(
+        factor(Some([10.0, 10.0]), [10.0, 10.0]),
+        v.distance_mult_max
+    );
+    let far = factor(Some([0.0, 0.0]), [size, size]);
+    assert!((far - v.distance_mult_min).abs() < 1e-5, "{far}");
+    let near = factor(Some([0.0, 0.0]), [size / 4.0, size / 4.0]);
+    assert!(far < near && near < v.distance_mult_max, "{near}");
+    // Off the map it's whole.
+    assert_eq!(factor(Some([0.0, 0.0]), [size + 1.0, 0.0]), 1.0);
+}
+
+#[test]
+fn a_target_is_worth_less_the_farther_it_is_from_its_centre() {
+    let houses = [testing::building(50, 2, [30.0, 30.0])];
+    let w = testing::with_buildings(testing::economy(), &houses);
+    let piece = crate::Piece::Building(w.buildings.len() - 1);
+    let mut ego = mood();
+    likes(&mut ego, "house", 100.0);
+    let mut picture = super::picture::Picture::new(&w, 1, &mut Vec::new());
+    let at = w.buildings[w.buildings.len() - 1].position;
+    let worth = |picture: &super::picture::Picture, parts| {
+        super::fighting::piece_worth(&ego, picture, piece, parts)
+    };
+    let (target, operation) = (
+        super::liking::Parts::TARGET,
+        super::liking::Parts::OPERATION,
+    );
+    let whole = worth(&picture, target);
+    assert_eq!(whole, worth(&picture, operation));
+    picture.side_centre = Some(at);
+    assert_eq!(worth(&picture, target), whole);
+    let size = w.pathing.size();
+    picture.side_centre = Some([size, size]);
+    let far = worth(&picture, target);
+    // Nor is a special operation's aim, nor what the mood likes it by.
+    assert_eq!(worth(&picture, operation), whole);
+    let liked = super::liking::priority(&ego, &picture, &picture.templates(piece), true);
+    let d = super::liking::distance_factor(&ego, &w, picture.side_centre, at);
+    assert!(d < 1.0);
+    assert!(
+        ((far - liked) - (whole - liked) * d).abs() < 1e-3,
+        "{far} {whole}"
+    );
+}

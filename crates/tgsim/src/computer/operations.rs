@@ -217,7 +217,7 @@ impl Weighing<'_> {
             Target::Building(b) => liking::things(picture, crate::Piece::Building(b)),
         };
         let ego = self.planner.ego();
-        let w = liking::worth(ego, picture, side, liking::Parts::TARGET, &things);
+        let w = liking::worth(ego, picture, side, liking::Parts::OPERATION, &things);
         self.worths.insert((t, side), w);
         w
     }

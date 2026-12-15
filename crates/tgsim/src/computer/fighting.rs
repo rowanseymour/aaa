@@ -467,7 +467,7 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let flared: Vec<usize> = explore_flares().filter_map(|f| f.region).collect();
     let unexplored = unexplored(picture, &island, kind.percent_to_count_region_explored);
     let hidden = hidden(picture, kind);
-    let centre = kingdom_centre(planner, picture, &ego.goal_engine.exploration);
+    let centre = picture.side_centre;
     let [from_centre, from_last, from_explorer] = kind.distance_factors();
     let mut out = Vec::new();
     for n in 0..kind.num_goals {
@@ -690,29 +690,19 @@ fn hidden(picture: &Picture, kind: &tgdata::sai::Explore) -> BTreeMap<usize, u32
 }
 
 /// Where its side's centre is: the middle of the buildings it has held
-/// for long enough, a settlement's as one unless they each count.
-fn kingdom_centre(
-    planner: &Planner,
-    picture: &Picture,
-    e: &tgdata::sai::Exploration,
-) -> Option<[f32; 2]> {
+/// for long enough, its settlements' among them if the mood says so
+/// ([computer-players#side-centre]).
+///
+/// [computer-players#side-centre]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/computer-players.toml
+pub(super) fn side_centre(planner: &Planner, picture: &Picture) -> Option<[f32; 2]> {
     let world = picture.world;
-    let long_enough = e.kingdom_center_min_time_owned;
-    let mut settlements = HashSet::new();
-    let mut at: Vec<[f32; 2]> = Vec::new();
-    for &b in &picture.buildings {
+    let e = &planner.ego().goal_engine.exploration;
+    let held = (picture.buildings.iter().copied()).filter(|&b| {
         let since = planner.keeping.held_since(Piece::Building(b));
-        if since.is_none_or(|t| world.time < t + long_enough) {
-            continue;
-        }
-        if let Some(s) = world.settlement_of(b)
-            && !e.kingdom_center_count_settlement_bldgs
-            && !settlements.insert(s)
-        {
-            continue;
-        }
-        at.push(world.buildings[b].position);
-    }
+        since.is_some_and(|t| world.time >= t + e.kingdom_center_min_time_owned)
+            && (e.kingdom_center_count_settlement_bldgs || world.settlement_of(b).is_none())
+    });
+    let at: Vec<[f32; 2]> = held.map(|b| world.buildings[b].position).collect();
     let n = at.len() as f32;
     (n > 0.0).then(|| {
         let sum = at

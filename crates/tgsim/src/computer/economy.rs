@@ -887,7 +887,7 @@ fn best_building(ego: &Ego, picture: &Picture, has: &[usize]) -> Option<(f32, Id
 /// it has a spot for it.
 fn building_worth(ego: &Ego, picture: &Picture, template: &Id, at: Option<[f32; 2]>) -> f32 {
     let one = liking::to_build(picture.world, template, at);
-    let parts = liking::Parts::ALL;
+    let parts = liking::Parts::KEPT;
     liking::worth(ego, picture, picture.player, parts, &[one])
         + liking::priority(ego, picture, &[template], false)
 }
