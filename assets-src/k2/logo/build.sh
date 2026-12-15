@@ -1,9 +1,9 @@
 #!/bin/sh
-# Rebuilds K2's logo and app icons.
+# Rebuilds K2's logo, app icons and README banner.
 #
 #   assets-src/k2/logo/build.sh
 #
-# Needs ImageMagick 7 (`magick`).
+# Needs ImageMagick 7 (`magick`) and python3.
 
 src=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$src/../../.." && pwd)
@@ -15,4 +15,5 @@ logo=$root/data/k2/Modern/logo.png
 icons=$root/packaging/k2/icons
 . "$root/assets-src/logo.sh"
 
-echo "wrote $logo and $icons"
+python3 "$root/assets-src/banner.py" "$logo" "$root/docs/banner-k2.jpg" "$work" 2304 "rgb(59,50,73)"
+echo "wrote $logo, $icons and docs/banner-k2.jpg"

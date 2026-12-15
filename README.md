@@ -1,4 +1,7 @@
-![aak2](docs/banner.jpg)
+<p>
+<img src="docs/banner-aa.jpg" width="49%" alt="AA's emblem">
+<img src="docs/banner-k2.jpg" width="49%" alt="K2's emblem">
+</p>
 
 [![CI](https://github.com/rowanseymour/aak2/actions/workflows/ci.yml/badge.svg)](https://github.com/rowanseymour/aak2/actions/workflows/ci.yml)
 [![License: GPL v3+](https://img.shields.io/badge/license-GPL%20v3%2B-blue.svg)](LICENSE)
