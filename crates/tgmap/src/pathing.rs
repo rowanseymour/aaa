@@ -289,6 +289,15 @@ impl Pathing {
             .is_some_and(|i| self.blockers[i] == 0 && self.tiles[i] & bits(domain) != 0)
     }
 
+    /// As [`passable`](Self::passable), were `o`, which stands on the map,
+    /// not there: a tile it alone blocks counts as open.
+    pub fn passable_without(&self, tile: Tile, domain: Domain, o: &Obstacle) -> bool {
+        tile.index(self.side).is_some_and(|i| {
+            let others = self.blockers[i].saturating_sub(u16::from(o.covers(tile)));
+            others == 0 && self.tiles[i] & bits(domain) != 0
+        })
+    }
+
     /// Whether the tile's terrain is `domain`'s, whatever stands on it.
     pub fn crossable(&self, tile: Tile, domain: Domain) -> bool {
         tile.index(self.side)
@@ -838,6 +847,19 @@ mod tests {
         assert!(!p.passable(Tile::new(5, 5), Domain::Land));
         p.unblock(&b);
         assert!(p.passable(Tile::new(5, 5), Domain::Land));
+    }
+
+    #[test]
+    fn a_tile_is_open_without_an_obstacle_only_where_nothing_else_blocks_it() {
+        let o = |x| Obstacle::new([x, 11.0], [0.0, -1.0], Shape::Circle { radius: 1.0 });
+        let mut p = Pathing::uniform(10, Domain::Land);
+        let (a, b) = (o(11.0), o(11.5));
+        p.block(&a);
+        let tile = Tile::new(5, 5);
+        assert!(p.passable_without(tile, Domain::Land, &a));
+        assert!(!p.passable_without(tile, Domain::Naval, &a));
+        p.block(&b);
+        assert!(!p.passable_without(tile, Domain::Land, &a));
     }
 
     #[test]

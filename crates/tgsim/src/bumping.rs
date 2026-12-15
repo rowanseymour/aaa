@@ -126,8 +126,22 @@ impl Surroundings {
     /// the world's, the unit's own left out.
     ///
     /// [movement#step-tested]: ../../../docs/spec/movement.toml
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn blocker<'a>(
+        &self,
+        pathing: &Pathing,
+        units: impl Fn(usize) -> Option<&'a Unit>,
+        unit: &Unit,
+        place: ([f32; 2], [f32; 2]),
+        here: Option<&Obstacle>,
+        others: Others,
+    ) -> Option<Blocker> {
+        self.blocker_but(pathing, units, unit, place, here, others, None)
+    }
+
+    /// As [`blocker`](Self::blocker), with the building or scenery
+    /// `except` no obstacle.
+    #[allow(clippy::too_many_arguments)]
+    fn blocker_but<'a>(
         &self,
         pathing: &Pathing,
         units: impl Fn(usize) -> Option<&'a Unit>,
@@ -135,6 +149,7 @@ impl Surroundings {
         (to, facing): ([f32; 2], [f32; 2]),
         here: Option<&Obstacle>,
         others: Others,
+        except: Option<Blocker>,
     ) -> Option<Blocker> {
         // On its walk out nothing is tested ([recruiting#walk-out]).
         //
@@ -160,7 +175,7 @@ impl Surroundings {
         };
         let building = near(&self.by_tile, 0.0).into_iter().find_map(|i| {
             let (b, o) = &self.statics[i];
-            caught(o).then_some(*b)
+            (Some(*b) != except && caught(o)).then_some(*b)
         });
         if building.is_some() || others == Others::None {
             return building;
@@ -345,7 +360,8 @@ impl World {
             return;
         };
         let own = unit.course.detours > 0;
-        if matches!(b, Blocker::Unit(_)) || own || self.room_at(around, u, next) {
+        let onto = self.onto_left_out(u);
+        if matches!(b, Blocker::Unit(_)) || own || self.room_at(around, u, next, onto) {
             self.go_round(around, u, b);
             return;
         }
@@ -358,7 +374,7 @@ impl World {
         };
         let found = crate::movement::pulled_back(next, towards, step)
             .skip(1)
-            .find(|&p| self.room_at(around, u, p))
+            .find(|&p| self.room_at(around, u, p, onto))
             .filter(|&p| {
                 (p[0] - at[0]).abs() + (p[1] - at[1]).abs() >= crate::movement::SAME_POINT
             });
@@ -386,18 +402,46 @@ impl World {
         (unit.course.path.len() <= route.len()).then_some(source)
     }
 
+    /// The building the unit at `u` is going onto, which its points' room
+    /// is tested without ([movement#destination-made-standable]). None
+    /// where it's going onto nothing that blocks tiles.
+    ///
+    /// [movement#destination-made-standable]: ../../../docs/spec/movement.toml
+    fn onto_left_out(&self, u: usize) -> Option<usize> {
+        match self.units[u].course.onto {
+            Some(Target::Building(b)) if self.buildings[b].obstacle.is_some() => Some(b),
+            _ => None,
+        }
+    }
+
     /// Whether the unit at `u` would have room to stand at `at`, as a
     /// destination is made standable: on a tile open to it that nothing
     /// blocks, its shape there over no tile closed to it and in no
-    /// building or scenery. Units don't count.
-    fn room_at(&self, around: &Surroundings, u: usize, at: [f32; 2]) -> bool {
+    /// building or scenery. Units don't count, nor does the building
+    /// `onto`, the one it's [going onto](Self::onto_left_out).
+    fn room_at(&self, around: &Surroundings, u: usize, at: [f32; 2], onto: Option<usize>) -> bool {
         let unit = &self.units[u];
-        if !self.pathing.passable(Tile::at(at), unit.domain) {
+        let tile = Tile::at(at);
+        let open = match onto.and_then(|b| self.buildings[b].obstacle.as_ref()) {
+            Some(o) => self.pathing.passable_without(tile, unit.domain, o),
+            None => self.pathing.passable(tile, unit.domain),
+        };
+        if !open {
             return false;
         }
         let units = |_: usize| None;
         let place = (at, unit.facing);
-        (around.blocker(&self.pathing, units, unit, place, None, Others::None)).is_none()
+        let except = onto.map(Blocker::Building);
+        (around.blocker_but(
+            &self.pathing,
+            units,
+            unit,
+            place,
+            None,
+            Others::None,
+            except,
+        ))
+        .is_none()
     }
 
     /// The way the unit at `u` measures going round something against:
@@ -692,7 +736,35 @@ mod tests {
             next[0] < 10.0 && next[0] >= 9.0 && next[1] == 30.0,
             "{next:?}"
         );
-        assert!(w.room_at(&around, 1, next));
+        assert!(w.room_at(&around, 1, next, None));
+    }
+
+    #[test]
+    fn a_unit_blocked_short_of_the_building_its_going_onto_goes_round() {
+        // Its only point is in the house it's going onto, the hut in its
+        // way.
+        let mut w = housed([10.0, 30.0]);
+        let hut = building(3, 3, [10.0, 20.0]);
+        w.pathing.block(hut.obstacle.as_ref().unwrap());
+        w.add_buildings(&[hut]);
+        w.units[0].position = [10.0, 16.0];
+        let sent = |w: &mut World, onto| {
+            w.units[0].take(vec![[10.0, 30.0]], true);
+            w.units[0].course.onto = onto;
+            let around = Surroundings::new(w);
+            w.blocked(&around, 0, Blocker::Building(1));
+            w.units[0].course.path.clone()
+        };
+        // Going round, it keeps the point and takes one of its own first.
+        let path = sent(&mut w, Some(Target::Building(0)));
+        assert_eq!(path[0], [10.0, 30.0], "{path:?}");
+        assert!(w.units[0].course.detours > 0, "{path:?}");
+        // Not going onto it, it has no room there, and the point's moved.
+        let path = sent(&mut w, None);
+        assert_ne!(path[0], [10.0, 30.0], "{path:?}");
+        // Another building on the point still leaves it no room.
+        let path = sent(&mut w, Some(Target::Building(1)));
+        assert_ne!(path[0], [10.0, 30.0], "{path:?}");
     }
 
     #[test]
