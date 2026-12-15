@@ -43,19 +43,6 @@ The events and when they happen:
 '''
 
 [[topic.rule]]
-id = "when-constructed"
-tags = ["code", "data"]
-text = '''
-`View` `WhenConstructed` plays for a unit or a building whenever it is in the world complete, not only when a building is finished:
-- as it is made, however it is made (placed by a trigger or the console, recruited, delivered, summoned, a placeholder's replacement), unless it is made as a construction site;
-- for a site, when its construction is finished ([construction](construction.toml#the-site));
-- when a packing or unpacking building, or an upgrade, hands over to its new form, for the new form;
-- as a map loads, new or saved, for every unit and building in it that isn't a site still being built ([Ground decals](#decals-not-saved) has the timing).
-
-Scenery and other things that aren't units or buildings never play it. So a ship flies its flag from the moment it is on the map: the USA battleship's `WhenConstructed` puts `usa_waving_flag` on its `flag_dummy` point (`FlagDummy` in its model, `Game/bones_AA.tgi`), and every nation's battleship and carrier does the same with its own nation's flag. The flag is the one the template names whoever owns the ship: no flag model has a part that takes a side colour ([lighting](lighting.toml#repcolor-parts)).
-'''
-
-[[topic.rule]]
 id = "stored-damage-effects"
 tags = ["code", "game"]
 text = '''
@@ -78,6 +65,19 @@ note = "a threshold equal to the stored health plays"
 id = "stored-states-not-entered"
 tags = ["code", "game"]
 text = '''A state a map stores for a thing, such as `out_of_supply`, is held from the start without being entered: no `WhenEnter` command plays for it, then or later, until the thing leaves the state and enters it again. Leaving it plays its `WhenLeave` commands as usual. So a building stored out of supply shows no out-of-supply tint while it stays out ([supply](supply.toml#out-of-supply-tint)).'''
+
+[[topic.rule]]
+id = "when-constructed"
+tags = ["code", "data"]
+text = '''
+`View` `WhenConstructed` plays for a unit or a building whenever it is in the world complete, not only when a building is finished:
+- as it is made, however it is made (placed by a trigger or the console, recruited, delivered, summoned, a placeholder's replacement), unless it is made as a construction site;
+- for a site, when its construction is finished ([construction](construction.toml#the-site));
+- when a packing or unpacking building, or an upgrade, hands over to its new form, for the new form;
+- as a map loads, new or saved, for every unit and building in it that isn't a site still being built ([Ground decals](#decals-not-saved) has the timing).
+
+Scenery and other things that aren't units or buildings never play it. So a ship flies its flag from the moment it is on the map: the USA battleship's `WhenConstructed` puts `usa_waving_flag` on its `flag_dummy` point (`FlagDummy` in its model, `Game/bones_AA.tgi`), and every nation's battleship and carrier does the same with its own nation's flag. The flag is the one the template names whoever owns the ship: no flag model has a part that takes a side colour ([lighting](lighting.toml#repcolor-parts)).
+'''
 
 [[topic.rule]]
 id = "per-target-events"

@@ -747,7 +747,7 @@ by = "analysis"
 asked = 2026-12-07
 
 [[open]]
-q = '''Why the computer players give no orders at all after AA loads a save written by aaa (aaa#807's (2v2)Berlin, minds unscheduled), when after AA's own saves they give orders within seconds. Ruled out: their sides' outcome (0), the side records' heads, and the players being made and bound (both logged as usual). Seen in that load only: the start-up step every side goes through on loading didn't run for the first two sides, the player's and one computer player's.'''
+q = '''Why the computer players give no orders at all after AA loads a save written by aak2 (aak2#807's (2v2)Berlin, minds unscheduled), when after AA's own saves they give orders within seconds. Ruled out: their sides' outcome (0), the side records' heads, and the players being made and bound (both logged as usual). Seen in that load only: the start-up step every side goes through on loading didn't run for the first two sides, the player's and one computer player's.'''
 by = "analysis"
 asked = 2026-12-09
 
