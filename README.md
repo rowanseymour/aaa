@@ -20,6 +20,18 @@ It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org).
 > original games' behavior, not their code. That behavior is written up as specs, and the code
 > here is written from those specs, the data files and the games themselves, played.
 
+## Goals
+
+- Each game plays like the original: the same rules giving the same results. Anywhere it looks or
+  controls differently on purpose, that's listed in [divergences](docs/divergences.toml).
+- Playable on macOS, Linux and Windows.
+- Stay driven by the data files so the originals' maps and mods keep working, and new ones are easier to make.
+- Thorough documentation including [behavior spec](docs/spec/README.md), [file formats](docs/formats/README.md), [console commands](docs/console.md).
+
+## Axis and Allies
+
+Started with this because this is the game I know and love.
+
 <p>
 <a href="docs/screenshots/main-menu.jpg"><img src="docs/screenshots/main-menu.jpg" width="32%" alt="The main menu"></a>
 <a href="docs/screenshots/stalingrad.jpg"><img src="docs/screenshots/stalingrad.jpg" width="32%" alt="A match on the Stalingrad map"></a>
@@ -31,16 +43,6 @@ It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org).
 <a href="docs/screenshots/lobby.jpg"><img src="docs/screenshots/lobby.jpg" width="32%" alt="A custom game's lobby, with each side's nation chosen"></a>
 <a href="docs/screenshots/berlin-editor.jpg"><img src="docs/screenshots/berlin-editor.jpg" width="32%" alt="The Berlin map in tgeditor, with a window open on an object"></a>
 </p>
-
-## Goals
-
-- Each game plays like the original: the same rules giving the same results. Anywhere it looks or
-  controls differently on purpose, that's listed in [divergences](docs/divergences.toml).
-- Playable on macOS, Linux and Windows.
-- Stay driven by the data files so the originals' maps and mods keep working, and new ones are easier to make.
-- Exhaustive documentation including [behavior spec](docs/spec/README.md), [file formats](docs/formats/README.md), [console commands](docs/console.md).
-
-## Status
 
 | Feature | Status |
 |---------------------|---------|
@@ -57,7 +59,10 @@ It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org).
 | Map editor          | 🟡 Basic viewing of maps and placed objects |
 | Saved games         | 🟡 AA's saves played on from the menus, campaign screen and lobby, and ours loaded by AA |
 | AI                  | 🟡 Computer players that recruit, research, build, attack, defend and use special operations |
-| K2                  | 🟡 The engine run on K2's data, short of company designs and structures |
+
+## Kohan II
+
+TODO
 
 ## Running
 
