@@ -240,8 +240,8 @@ id = "connection-dialog-lower-panel"
 tags = ["code", "data"]
 text = '''
 The lower panel shows only during a hold:
-- Status, the Kick toggle for the drop vote, and "%d/%d Votes" (votes so far, then votes needed).
-- "Disconnecting in %d seconds", the countdown in whole seconds, once enough have voted and there's time left on it.
+- The Kick toggle for the drop vote, and "%d/%d Votes" (votes so far, then votes needed).
+- "Disconnecting in %d seconds", the countdown in whole seconds, once enough have voted and there's time left on it; nothing shows in its place otherwise ([connection dialog](connection-dialog.toml#countdown)).
 '''
 
 [[topic.rule]]

@@ -60,6 +60,11 @@ id = "kick-no-side"
 tags = ["code", "data"]
 text = '''For a player with no side the slots' Kick toggles are disabled, and none of their pictures is for a disabled toggle, so only the word "Kick" shows there, in its usual colour, and clicking it does nothing. On the player's own slot the toggle is hidden and its place left empty; the votes beside it still show whenever the column does.'''
 
+[[topic.rule]]
+id = "countdown"
+tags = ["code", "data"]
+text = '''The countdown, "Disconnecting in %d seconds", is the lower panel's status label (`StatusLabel`): at its left end, 18 in from the panel's left and 14 down, 334 wide, in the `small` font, white, left-justified. The label shows only while the countdown runs and holds only the countdown, so its own word "Status" never appears; the rest of the time that end of the panel is empty, with just the Kick toggle and the votes showing.'''
+
 [[topic]]
 title = "Chat panel"
 
