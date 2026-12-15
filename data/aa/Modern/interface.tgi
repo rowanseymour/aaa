@@ -5,7 +5,7 @@
 
 [ModernInterface]
 {
-	title = AAA
+	title = AA
 	logo = logo.png
 	tint = 0.059, 0.078, 0.047
 	light = 0.863, 0.851, 0.776
