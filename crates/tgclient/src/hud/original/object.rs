@@ -764,9 +764,9 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
         }
     }
 
-    /// What a building is commissioning: the first in the big place with
-    /// its progress, those waiting in the small ones.
-    fn queue(&mut self, b: usize) {
+    /// What a building or unit is commissioning: the first in the big
+    /// place with its progress, those waiting in the small ones.
+    fn queue(&mut self, of: shown::Recruiter) {
         let Some(panel) = self.display.child("QueuePanel") else {
             return;
         };
@@ -774,9 +774,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
         let most = number("max_queue_widgets").unwrap_or(shown::MAX_QUEUED);
         let across = number("max_queue_widgets_horizontal").unwrap_or(3).max(1);
         let at = panel.bounds(self.area);
-        let queue: Vec<String> = (self.shows.sim.buildings[b].queue.iter())
-            .map(|c| c.template().to_string())
-            .collect();
+        let queue = self.shows.detail.queued.clone();
         let child = |name: &str| panel.child(name);
         let (Some(current), Some(progress), Some(waiting)) =
             (child("CurrentButton"), child("Progress"), child("Queue"))
@@ -784,18 +782,18 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
             return;
         };
         let held = |place| Says::Queued {
-            building: b,
+            of,
             place,
             held: false,
         };
         let parts = self.painter.paint(self.s, current, at, &[]);
         let picture = queue.first().and_then(|t| self.shows.picture(t));
         self.show(&parts, "UnitButtonDecal/Decal", picture);
-        self.button(&parts, Queued(0), held(0), "object.queued.1");
+        self.button(&parts, Queued(of, 0), held(0), "object.queued.1");
         let parts = self
             .painter
             .paint(self.s, progress, at, &["TargetPercentage"]);
-        self.fill(&parts, "StatusBar", Fill::Progress(b));
+        self.fill(&parts, "StatusBar", Fill::Progress(of));
         self.says(&parts, "", held(0));
         let Some(button) = waiting.child("QueueButton") else {
             return;
@@ -811,7 +809,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
             let picture = self.shows.picture(template);
             self.show(&parts, "UnitButtonDecal/Decal", picture);
             let id = format!("object.queued.{}", place + 1);
-            self.button(&parts, Queued(place), held(place), &id);
+            self.button(&parts, Queued(of, place), held(place), &id);
         }
         if queue.len() > most
             && let Some(more) = waiting.child("QueueMoreIndicator")
@@ -950,7 +948,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
                     fill(
                         self,
                         "RecruitProgress",
-                        (n == 0).then_some(Fill::Progress(b)),
+                        (n == 0).then_some(Fill::Progress(shown::Recruiter::Building(b))),
                     );
                 }
                 shown::Holding::Flown(picture, ..) => {

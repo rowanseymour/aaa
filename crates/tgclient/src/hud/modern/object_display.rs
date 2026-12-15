@@ -863,7 +863,7 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
                         let node = at(left, top, width, height);
                         // Only the first is under way.
                         match n {
-                            0 => bar(card, node, Fill::Progress(b), None),
+                            0 => bar(card, node, Fill::Progress(Recruiter::Building(b)), None),
                             _ => drop(card.spawn(meter(node, Gauge::Progress))),
                         }
                     });
@@ -988,11 +988,11 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
         });
     }
 
-    /// What a building is commissioning, the first with its progress.
-    fn queue(&mut self, b: usize) {
-        let queue = self.shows.sim.buildings[b].queue.iter();
-        let queue: Vec<String> = queue.map(|c| c.template().to_string()).collect();
-        // Commissions are trucks, which show their building's button.
+    /// What a building or unit is commissioning, the first with its
+    /// progress.
+    fn queue(&mut self, of: Recruiter) {
+        let queue = self.shows.detail.queued.clone();
+        // A truck commissioned shows its building's button.
         let pictures: Vec<_> = queue.iter().map(|t| self.shows.picture(t)).collect();
         self.commands.entity(self.root).with_children(|display| {
             for (i, picture) in pictures.into_iter().enumerate().take(MAX_QUEUED) {
@@ -1008,23 +1008,23 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
                         )
                     }
                 };
-                let of = Says::Queued {
-                    building: b,
+                let says_of = Says::Queued {
+                    of,
                     place: i,
                     held: false,
                 };
-                let card = (framed(node), picture_node(picture), Button, Queued(i));
+                let card = (framed(node), picture_node(picture), Button, Queued(of, i));
                 let id = ui::called(format!("object.queued.{}", i + 1));
-                display.spawn((card, id, says(of))).observe(cancel);
+                display.spawn((card, id, says(says_of))).observe(cancel);
             }
             if !queue.is_empty() {
-                let of = Says::Queued {
-                    building: b,
+                let says_of = Says::Queued {
+                    of,
                     place: 0,
                     held: false,
                 };
                 let node = at(240.0, 110.0, 64.0, 4.0);
-                bar(display, node, Fill::Progress(b), Some(of));
+                bar(display, node, Fill::Progress(of), Some(says_of));
             }
             // How many more are waiting than there are places for.
             if let Some(more) = queue.len().checked_sub(MAX_QUEUED).filter(|n| *n > 0) {
