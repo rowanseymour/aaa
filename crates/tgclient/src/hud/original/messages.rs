@@ -5,31 +5,24 @@
 //! layout's message line says, as the log on screen's are by its own.
 //! Where the layouts have no such window, ours is drawn instead.
 
-use bevy::image::CompressedImageFormatSupport;
 use bevy::prelude::*;
-use bevy::text::Font as Face;
 use tgdata::widgets::{Rect, Widget};
 
-use super::laid::{self, Kit, Laid, Stage};
+use super::laid::{self, Kit};
 use super::lettering::{self, Letters};
 use super::{DRAWN, Frame};
+use super::{Drawing, windows};
+use crate::Loaded;
 use crate::displays::{Displays, Panel, PanelWindow};
-use crate::intent::Asks;
 use crate::messages::{ICON, ICON_GAP, ICON_MARGIN, LINE_GAP, Paged, Shade, WholeLog};
 use crate::ui::Docks;
-use crate::{Loaded, Local, Sim};
 
 const WIDGET: &str = "SideMessageLogPanel";
 /// A line of the log, and its parts: the icon's button and the words.
 const LINE: &str = "MessageWidget";
 const LINE_ICON: &str = "MessageWidgetButton";
 const LINE_TEXT: &str = "MessageWidgetText";
-/// The close button in the top corner and the "Close" button at the
-/// bottom, each with what it's [`called`](crate::ui::called).
-const CLOSES: [(&str, &str); 2] = [
-    ("ButtonClose", "panel.close.corner"),
-    ("SecondaryButtonClose", "panel.close"),
-];
+const PANEL: Panel = Panel::MessageLog;
 
 /// How the lines of a log are lettered and placed: the font of their
 /// words, where in a line its icon goes, and how far in its words start.
@@ -73,22 +66,15 @@ impl LogLetters {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn spawn(
     mut commands: Commands,
     loaded: Res<Loaded>,
-    sim: Res<Sim>,
-    local: Res<Local>,
-    mut images: ResMut<Assets<Image>>,
-    mut faces: ResMut<Assets<Face>>,
-    formats: Res<CompressedImageFormatSupport>,
-    mut letters: ResMut<Letters>,
+    mut drawing: Drawing,
     displays: Res<Displays>,
     log: Res<crate::messages::MessageLog>,
     frames: Query<&Docks, With<Frame>>,
 ) {
-    let game = &loaded.game;
-    let widgets = game.game_widgets();
+    let widgets = loaded.game.game_widgets();
     let named = |w: &'_ Widget| match w.name == WIDGET {
         true => Some(w.clone()),
         false => w.find(WIDGET).cloned(),
@@ -97,61 +83,31 @@ pub(super) fn spawn(
         crate::messages::our_window(&mut commands, &log, &displays, DRAWN);
         return;
     };
-    let skin = super::skin(game, &sim, &local);
-    let strings = game.strings();
-    let mut pictures = super::Pictures::new(game, skin.as_ref(), &mut images, formats.0);
-    let mut kit = Kit {
-        pictures: &mut pictures,
-        letters: &mut letters,
-        faces: &mut faces,
-        strings: &strings,
-    };
-    let window = commands
-        .spawn((
-            Stage,
-            PanelWindow(Panel::MessageLog),
-            Node {
-                position_type: PositionType::Absolute,
-                // Up already where it was open in the interface before.
-                display: crate::ui::display(displays.is_open(Panel::MessageLog)),
-                ..default()
-            },
-            GlobalZIndex(crate::ui::layer::DIALOG),
-            DespawnOnExit(DRAWN),
-            Pickable::IGNORE,
-        ))
-        .id();
-    // Its icons' tooltips are said where the game screen's are.
-    if let Ok(docks) = frames.single() {
-        commands.entity(window).insert(Docks(docks.0));
-    }
-    let at = widget.bounds(Rect::SCREEN);
-    // Clicks on the window aren't the map's.
-    commands.spawn((
-        Laid::over(at, Vec2::ZERO),
-        Node::default(),
-        crate::ui::Blocks,
-        ChildOf(window),
-    ));
-    if let Some(view) = &widget.view {
-        laid::elements(&mut commands, window, view, Rect::SCREEN, &mut kit);
-    }
-    let column = laid::scrolling(&mut commands, window, &widget, at, kit.pictures);
-    let line = laid::viewport(&widget, at).0.and_then(|v| v.find(LINE));
-    let look = line.map_or_else(LogLetters::on_screen, |l| LogLetters::of(l, &mut kit));
-    let gap = lettering::Measured {
-        row_gap: Some(LINE_GAP),
-        ..default()
-    };
-    commands
-        .entity(column)
-        .insert((WholeLog::default(), Paged, look, gap));
-    for child in &widget.children {
-        if let Some(&(_, called)) = CLOSES.iter().find(|(name, _)| child.name == *name) {
-            let close = Asks::new(Panel::MessageLog.keys().1);
-            laid::button(&mut commands, window, (child, at), called, false, &mut kit).insert(close);
+    drawing.draw(|kit| {
+        // Up already where it was open in the interface before.
+        let display = crate::ui::display(displays.is_open(PANEL));
+        let mut window = windows::window(&mut commands, &widget, display, kit);
+        window.insert(PanelWindow(PANEL));
+        // Its icons' tooltips are said where the game screen's are.
+        if let Ok(docks) = frames.single() {
+            window.insert(Docks(docks.0));
         }
-    }
+        let window = window.id();
+        let at = widget.bounds(Rect::SCREEN);
+        let column = laid::scrolling(&mut commands, window, &widget, at, kit.pictures);
+        let line = laid::viewport(&widget, at).0.and_then(|v| v.find(LINE));
+        let look = line.map_or_else(LogLetters::on_screen, |l| LogLetters::of(l, kit));
+        let gap = lettering::Measured {
+            row_gap: Some(LINE_GAP),
+            ..default()
+        };
+        commands
+            .entity(column)
+            .insert((WholeLog::default(), Paged, look, gap));
+        for child in &widget.children {
+            windows::close(&mut commands, window, (child, at), PANEL, kit);
+        }
+    });
 }
 
 /// Letters and places the lines of each log drawn with [`LogLetters`] as

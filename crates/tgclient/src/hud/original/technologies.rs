@@ -4,32 +4,24 @@
 //! the object display spec's technology display says how each line's
 //! laid out, and its tooltip goes in the game screen's anchored pane.
 
-use bevy::image::CompressedImageFormatSupport;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::text::Font as Face;
 use tgdata::widgets::{Rect, Widget};
 
-use super::laid::{self, Kit, Laid, Stage};
+use super::laid::{self, Kit};
 use super::lettering::Letters;
-use super::{DRAWN, Frame};
+use super::{Drawing, Frame, windows};
+use crate::Loaded;
 use crate::displays::{Displays, Panel, PanelWindow};
-use crate::intent::Asks;
 use crate::technologies::Listed;
 use crate::ui::{Docks, Hint, Marked};
-use crate::{Loaded, Local, Sim};
 
 const WIDGET: &str = "TechnologyDisplay";
 /// The line each technology's drawn as, and its parts.
 const LINE: &str = "Technology";
 const LINE_ICON: &str = "Icon";
 const LINE_NAME: &str = "Name";
-/// The close button in the top corner and the "Close" button at the
-/// bottom, each with what it's [`called`](crate::ui::called).
-const CLOSES: [(&str, &str); 2] = [
-    ("ButtonClose", "panel.close.corner"),
-    ("SecondaryButtonClose", "panel.close"),
-];
+const PANEL: Panel = Panel::Technologies;
 
 /// The window's column of lines.
 #[derive(Component)]
@@ -44,74 +36,39 @@ pub struct Lines {
     name: Option<(Rect, String, Color)>,
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn spawn(
     mut commands: Commands,
     loaded: Res<Loaded>,
-    sim: Res<Sim>,
-    local: Res<Local>,
-    mut images: ResMut<Assets<Image>>,
-    mut faces: ResMut<Assets<Face>>,
-    formats: Res<CompressedImageFormatSupport>,
-    mut letters: ResMut<Letters>,
+    mut drawing: Drawing,
     displays: Res<Displays>,
     frames: Query<&Docks, With<Frame>>,
 ) {
-    let game = &loaded.game;
-    let widgets = game.game_widgets();
+    let widgets = loaded.game.game_widgets();
     let Some(widget) = widgets.iter().find(|w| w.name == WIDGET) else {
         return;
     };
-    let skin = super::skin(game, &sim, &local);
-    let strings = game.strings();
-    let mut pictures = super::Pictures::new(game, skin.as_ref(), &mut images, formats.0);
-    let mut kit = Kit {
-        pictures: &mut pictures,
-        letters: &mut letters,
-        faces: &mut faces,
-        strings: &strings,
-    };
-    let window = commands
-        .spawn((
-            Stage,
-            PanelWindow(Panel::Technologies),
-            Node {
-                position_type: PositionType::Absolute,
-                // Up already where it was open in the interface before.
-                display: crate::ui::display(displays.is_open(Panel::Technologies)),
-                ..default()
-            },
-            GlobalZIndex(crate::ui::layer::DIALOG),
-            DespawnOnExit(DRAWN),
-            Pickable::IGNORE,
-        ))
-        .id();
-    // Its lines' tooltips are said where the game screen's are.
-    if let Ok(docks) = frames.single() {
-        commands.entity(window).insert(Docks(docks.0));
-    }
-    let at = widget.bounds(Rect::SCREEN);
-    // Clicks on the window aren't the map's.
-    commands.spawn((
-        Laid::over(at, Vec2::ZERO),
-        Node::default(),
-        crate::ui::Blocks,
-        ChildOf(window),
-    ));
-    if let Some(view) = &widget.view {
-        laid::elements(&mut commands, window, view, Rect::SCREEN, &mut kit);
-    }
-    let column = laid::scrolling(&mut commands, window, widget, at, kit.pictures);
-    commands.entity(column).insert(List);
-    let width = laid::items(widget, at).width();
-    for child in &widget.children {
-        if let Some(&(_, called)) = CLOSES.iter().find(|(name, _)| child.name == *name) {
-            let close = Asks::new(Panel::Technologies.keys().1);
-            laid::button(&mut commands, window, (child, at), called, false, &mut kit).insert(close);
-        } else if child.name == LINE {
-            commands.insert_resource(line_look(child, width, &mut kit));
+    drawing.draw(|kit| {
+        // Up already where it was open in the interface before.
+        let display = crate::ui::display(displays.is_open(PANEL));
+        let mut window = windows::window(&mut commands, widget, display, kit);
+        window.insert(PanelWindow(PANEL));
+        // Its lines' tooltips are said where the game screen's are.
+        if let Ok(docks) = frames.single() {
+            window.insert(Docks(docks.0));
         }
-    }
+        let window = window.id();
+        let at = widget.bounds(Rect::SCREEN);
+        let column = laid::scrolling(&mut commands, window, widget, at, kit.pictures);
+        commands.entity(column).insert(List);
+        let width = laid::items(widget, at).width();
+        for child in &widget.children {
+            if child.name == LINE {
+                commands.insert_resource(line_look(child, width, kit));
+            } else {
+                windows::close(&mut commands, window, (child, at), PANEL, kit);
+            }
+        }
+    });
 }
 
 /// How `line` draws each technology, in a list `width` across.

@@ -3,17 +3,14 @@
 //! it's for, the edit box and Send. What it shows and
 //! does is the [`Chat`] both interfaces share; this only draws it.
 
-use bevy::image::CompressedImageFormatSupport;
 use bevy::prelude::*;
-use bevy::text::Font as Face;
 use tgdata::widgets::{Rect, Widget};
 
-use super::DRAWN;
-use super::laid::{self, Kit, Laid, Stage};
-use super::lettering::Letters;
+use super::laid::{self, Kit, Laid};
+use super::{Drawing, windows};
 use crate::chat::{self, Chat, Words};
 use crate::messages::MessageLog;
-use crate::{Leaders, Loaded, Local, Sim};
+use crate::{Leaders, Loaded, Sim};
 
 const WIDGET: &str = "GameChatPanel";
 const FILTER: &str = "FilterDropdown";
@@ -36,80 +33,34 @@ pub(super) struct Shown;
 #[derive(Component)]
 pub(super) struct Typed;
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn spawn(
-    mut commands: Commands,
-    loaded: Res<Loaded>,
-    sim: Res<Sim>,
-    local: Res<Local>,
-    mut images: ResMut<Assets<Image>>,
-    mut faces: ResMut<Assets<Face>>,
-    formats: Res<CompressedImageFormatSupport>,
-    mut letters: ResMut<Letters>,
-) {
-    let game = &loaded.game;
-    let widgets = game.game_widgets();
+pub(super) fn spawn(mut commands: Commands, loaded: Res<Loaded>, mut drawing: Drawing) {
+    let widgets = loaded.game.game_widgets();
     let Some(widget) = widgets.iter().find(|w| w.name == WIDGET) else {
         return;
     };
-    let skin = super::skin(game, &sim, &local);
-    let strings = game.strings();
-    let mut pictures = super::Pictures::new(game, skin.as_ref(), &mut images, formats.0);
-    let mut kit = Kit {
-        pictures: &mut pictures,
-        letters: &mut letters,
-        faces: &mut faces,
-        strings: &strings,
-    };
-    let bar = commands
-        .spawn((
-            Bar,
-            Stage,
-            Node {
-                position_type: PositionType::Absolute,
-                display: Display::None,
-                ..default()
-            },
-            GlobalZIndex(crate::ui::layer::DIALOG),
-            DespawnOnExit(DRAWN),
-            Pickable::IGNORE,
-        ))
-        .id();
-    let at = widget.bounds(Rect::SCREEN);
-    // Clicks on the bar aren't the map's.
-    commands.spawn((
-        Laid::over(at, Vec2::ZERO),
-        Node::default(),
-        crate::ui::Blocks,
-        ChildOf(bar),
-    ));
-    if let Some(view) = &widget.view {
-        laid::elements(&mut commands, bar, view, Rect::SCREEN, &mut kit);
-    }
-    for child in &widget.children {
-        if child.name == FILTER {
-            filter(&mut commands, bar, child, at, &mut kit);
-        } else if child.name == EDIT_BOX {
-            let label = child.child(EDIT_LABEL);
-            if let Some(holder) =
-                label.and_then(|l| words(&mut commands, bar, l, child.bounds(at), &mut kit))
-            {
-                commands.entity(holder).insert(Typed);
+    drawing.draw(|kit| {
+        let bar = (windows::window(&mut commands, widget, Display::None, kit))
+            .insert(Bar)
+            .id();
+        let at = widget.bounds(Rect::SCREEN);
+        for child in &widget.children {
+            if child.name == FILTER {
+                filter(&mut commands, bar, child, at, kit);
+            } else if child.name == EDIT_BOX {
+                let label = child.child(EDIT_LABEL);
+                if let Some(holder) =
+                    label.and_then(|l| words(&mut commands, bar, l, child.bounds(at), kit))
+                {
+                    commands.entity(holder).insert(Typed);
+                }
+            } else if child.name == SEND {
+                laid::button(&mut commands, bar, (child, at), "chat.send", false, kit)
+                    .observe(chat::send_pressed);
             }
-        } else if child.name == SEND {
-            laid::button(
-                &mut commands,
-                bar,
-                (child, at),
-                "chat.send",
-                false,
-                &mut kit,
-            )
-            .observe(chat::send_pressed);
+            // Its buddy list button is left out: the list was the online
+            // service's, which this project doesn't offer.
         }
-        // Its buddy list button is left out: the list was the online
-        // service's, which this project doesn't offer.
-    }
+    });
 }
 
 /// The filter dropdown, shut: who the bar's for, and the button stepping
