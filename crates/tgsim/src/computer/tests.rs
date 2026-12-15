@@ -319,6 +319,8 @@ fn engineers_offered() -> World {
     testing::recruits(&mut w, "house", company, 1.0);
     let house = w.rules.economies.get_mut(&Id::from("house")).unwrap();
     house.production.set("unit_limit_provided", 5.0);
+    let site = testing::building_of("bunker", 0, 0, [0.0, 0.0]);
+    w.rules.buildable.insert(Id::from("bunker"), site);
     w
 }
 
@@ -2105,6 +2107,26 @@ fn it_sends_its_engineer_back_to_a_site_left_unfinished() {
         piece: site_of(&w),
     };
     assert!(orders.contains(&repair), "{orders:?}");
+}
+
+#[test]
+fn it_builds_the_next_best_building_where_the_best_has_no_spot() {
+    let mut w = builder();
+    let u = w.organizations[0].units[0];
+    let engineer = w.units[u].fighter.as_mut().unwrap();
+    engineer.builds.insert(0, Id::from("tower"));
+    let mut ego = likes_bunkers();
+    likes(&mut ego, "tower", 1000.0);
+    // A tower, liked best, has nowhere it could stand.
+    let orders = planner(vec![ego.clone()]).thought(&w, 1);
+    let built = |orders: &[Command], template: &str| {
+        (orders.iter()).any(|o| matches!(o, Command::Build { template: t, .. } if t == template))
+    };
+    assert!(built(&orders, "bunker"), "{orders:?}");
+    let site = w.rules.buildable[&Id::from("bunker")].clone();
+    w.rules.buildable.insert(Id::from("tower"), site);
+    let orders = planner(vec![ego]).thought(&w, 1);
+    assert!(built(&orders, "tower"), "{orders:?}");
 }
 
 #[test]
