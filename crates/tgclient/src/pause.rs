@@ -1,15 +1,17 @@
 //! The menu Escape opens over a match, which holds the match still while
 //! it's up.
 
+use bevy::ecs::observer::IntoEntityObserver;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 
 use crate::actions::Page;
+use crate::drawn::{self, Drawn, Picture};
 use crate::intent::Intent;
 use crate::loading::LoadingScreen;
 use crate::marks::SelectionBox;
 use crate::options::Options;
-use crate::ui::{self, Font, SpawnButton};
+use crate::ui::{self, Font};
 use crate::{Focus, Local, Orders, Screen, Sim, console};
 use crate::{confirm, menu};
 use tgsim::Action;
@@ -22,36 +24,106 @@ pub struct PauseMenu {
     was_paused: bool,
 }
 
-/// What the menu is put up on, which goes when it closes.
+/// What the menu is put up on, which goes when it closes. Its
+/// [`Entries`] are what it offers; either interface draws it
+/// ([`drawn`](crate::drawn)).
 #[derive(Component)]
 pub(crate) struct Overlay;
 
-/// The column the menu's entries go in.
-#[derive(Component)]
-pub(crate) struct Entries;
-
-/// One of the menu's entries: the slot it fills in the layout's game menu,
-/// named as the layout names it, and its words. Greyed entries have no
-/// [`ButtonId`](ui::ButtonId).
-#[derive(Component, Clone)]
-pub(crate) struct Entry {
-    pub slot: &'static str,
-    pub words: String,
+/// What one of the menu's entries does, in the order the menu lists them.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub(crate) enum Role {
+    Options,
+    Load,
+    Save,
+    Connection,
+    Resign,
+    /// Leaving for the debriefing, or the game.
+    Leave,
+    Quit,
+    Return,
 }
 
-impl Entry {
-    pub(crate) fn new(slot: &'static str, words: impl Into<String>) -> Self {
-        Entry {
-            slot,
-            words: words.into(),
+impl Role {
+    /// What the entry is [`called`](ui::called), to press it by.
+    pub(crate) fn id(self) -> &'static str {
+        match self {
+            Role::Options => "pause.options",
+            Role::Load => "pause.load",
+            Role::Save => "pause.save",
+            Role::Connection => "pause.connection",
+            Role::Resign => "pause.resign",
+            Role::Leave => "pause.leave",
+            Role::Quit => "pause.quit",
+            Role::Return => "pause.return",
         }
     }
+}
+
+/// One of the menu's entries: what it does, its words, and whether it's
+/// greyed, so does nothing. Pressing it is triggering [`Activate`] on it.
+#[derive(Component, Clone, Debug)]
+pub(crate) struct Entry {
+    pub role: Role,
+    pub words: String,
+    pub greyed: bool,
+}
+
+/// The menu an [`Entry`] is in.
+#[derive(Component)]
+#[relationship(relationship_target = Entries)]
+pub(crate) struct EntryOf(pub Entity);
+
+/// The menu's entries.
+#[derive(Component)]
+#[relationship_target(relationship = EntryOf, linked_spawn)]
+pub(crate) struct Entries(Vec<Entity>);
+
+impl Entries {
+    /// The entries, in the order the menu lists them.
+    pub(crate) fn listed<'q>(&self, entries: &'q Query<&Entry>) -> Vec<(Entity, &'q Entry)> {
+        let mut listed: Vec<_> = (self.0.iter())
+            .filter_map(|&e| Some((e, entries.get(e).ok()?)))
+            .collect();
+        listed.sort_by_key(|(_, entry)| entry.role);
+        listed
+    }
+}
+
+/// Adds an entry to the menu on `overlay` that does `then` when pressed.
+pub(crate) fn offer<M>(
+    commands: &mut Commands,
+    overlay: Entity,
+    role: Role,
+    words: impl Into<String>,
+    then: impl IntoEntityObserver<M>,
+) {
+    let entry = Entry {
+        role,
+        words: words.into(),
+        greyed: false,
+    };
+    commands.spawn((entry, EntryOf(overlay))).observe(then);
+}
+
+/// Adds a greyed entry to the menu on `overlay`.
+pub(crate) fn grey(commands: &mut Commands, overlay: Entity, role: Role, words: impl Into<String>) {
+    let entry = Entry {
+        role,
+        words: words.into(),
+        greyed: true,
+    };
+    commands.spawn((entry, EntryOf(overlay)));
 }
 
 /// What the menu says that the game's data has words for.
 #[derive(Resource)]
 pub struct Words {
+    options: String,
     connection: String,
+    resign: String,
+    quit: String,
+    back: String,
     /// The entry that leaves for the debriefing: once the match is over,
     /// before then alone, and as an observer.
     end: String,
@@ -63,7 +135,14 @@ impl Words {
     pub fn of(strings: &tgdata::Strings) -> Self {
         let said = ui::said(strings);
         Words {
+            options: said("game_menu_ButtonOptions_Client_View_text", "Options"),
             connection: crate::connection::Words::menu_entry(strings),
+            resign: said("ui_game_menu_resign_resign", "Resign"),
+            quit: said("game_menu_ButtonQuit_Client_View_text", "Quit to Desktop"),
+            back: said(
+                "game_menu_ButtonReturnToGame_Client_View_text",
+                "Return to Game",
+            ),
             end: said("ui_game_menu_leave_game_host_game_over", "End Mission"),
             abort: said(
                 "ui_game_menu_leave_game_host_game_not_over_only_ai_left",
@@ -106,6 +185,10 @@ impl Plugin for PausePlugin {
             .init_resource::<Words>()
             .init_resource::<crate::connection::Dialog>()
             .add_systems(OnEnter(Screen::Match), reset)
+            .add_systems(
+                PostUpdate,
+                draw.in_set(Draw).before(bevy::ui::UiSystems::Prepare),
+            )
             .add_systems(
                 Update,
                 (
@@ -221,10 +304,6 @@ fn toggle(
     }
 }
 
-/// The slots resigning and leaving fill.
-pub(crate) const RESIGN: &str = "ButtonResign";
-pub(crate) const LEAVE: &str = "ButtonFinished";
-
 /// Puts the menu up, offering to resign `side` if it's the player's to.
 fn open(
     commands: &mut Commands,
@@ -249,72 +328,73 @@ fn open(
             ui::scrim(ui::layer::DIALOG),
         ))
         .id();
-    let column = commands
-        .spawn((ChildOf(overlay), ui::dialog(), Entries))
-        .id();
-    commands
-        .spawn_button(column, "Options", Font::Large, "pause.options", options)
-        .insert(Entry::new("ButtonOptions", "Options"));
-    commands.queue(move |world: &mut World| crate::saves::game_menu::add_buttons(world, column));
-    let connection = words.connection.clone();
-    let entry = Entry::new("ButtonConnectionStatus", connection.clone());
+    offer(commands, overlay, Role::Options, &words.options, options);
+    commands.queue(move |world: &mut World| crate::saves::game_menu::add_entries(world, overlay));
+    let connection = &words.connection;
     // Greyed where there's nobody else to be connected to.
-    if crate::connection::openable(&orders) {
-        commands
-            .spawn_button(
-                column,
-                connection,
-                Font::Large,
-                "pause.connection",
-                connection_status,
-            )
-            .insert(entry);
-    } else {
-        let greyed = ui::disabled(connection, Font::Large);
-        commands.spawn((greyed, entry, ChildOf(column)));
+    match crate::connection::openable(&orders) {
+        true => offer(
+            commands,
+            overlay,
+            Role::Connection,
+            connection,
+            connection_status,
+        ),
+        false => grey(commands, overlay, Role::Connection, connection),
     }
     if let Some(side) = side {
-        commands
-            .spawn_button(
-                column,
-                "Resign",
-                Font::Large,
-                "pause.resign",
-                ask_resign(side),
-            )
-            .insert(Entry::new(RESIGN, "Resign"));
+        offer(
+            commands,
+            overlay,
+            Role::Resign,
+            &words.resign,
+            ask_resign(side),
+        );
     }
     if let Some(leaving) = leaving {
-        let entry = Entry::new(LEAVE, leaving.clone());
-        commands
-            .spawn_button(
-                column,
-                leaving,
-                Font::Large,
-                "pause.leave",
-                crate::leaving::ask_end,
-            )
-            .insert(entry);
+        offer(
+            commands,
+            overlay,
+            Role::Leave,
+            leaving,
+            crate::leaving::ask_end,
+        );
     }
-    commands
-        .spawn_button(
-            column,
-            "Quit to Desktop",
-            Font::Large,
-            "pause.quit",
-            ask_quit,
-        )
-        .insert(Entry::new("ButtonQuit", "Quit to Desktop"));
-    commands
-        .spawn_button(
-            column,
-            "Return to Game",
-            Font::Large,
-            "pause.return",
-            resume,
-        )
-        .insert(Entry::new("ButtonReturnToGame", "Return to Game"));
+    offer(commands, overlay, Role::Quit, &words.quit, ask_quit);
+    offer(commands, overlay, Role::Return, &words.back, resume);
 }
+
+/// A menu that's up and not drawn yet.
+pub(crate) type Undrawn = (With<Overlay>, Without<Drawn>);
+
+/// Draws in our look each menu that's up and not drawn yet: a column of
+/// its entries.
+fn draw(mut commands: Commands, menus: Query<(Entity, &Entries), Undrawn>, entries: Query<&Entry>) {
+    for (overlay, offered) in &menus {
+        let column = (commands.spawn((ChildOf(overlay), ui::dialog(), Picture))).id();
+        for (pressed, entry) in offered.listed(&entries) {
+            let words = entry.words.clone();
+            if entry.greyed {
+                commands.spawn((ui::disabled(words, Font::Large), ChildOf(column)));
+            } else {
+                let button = (ui::button(words, Font::Large), ui::called(entry.role.id()));
+                (commands.spawn((button, ChildOf(column)))).observe(drawn::presses(pressed));
+            }
+        }
+        commands.entity(overlay).insert((Drawn, ui::Surface::Scrim));
+    }
+}
+
+/// Takes down how each menu that's up is drawn, for the interface up next
+/// to draw it.
+pub(crate) fn redraw(mut commands: Commands) {
+    commands.run_system_cached(drawn::redraw::<Overlay>);
+}
+
+/// Where menus are drawn, after the original's interface has drawn those
+/// it draws.
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Draw;
 
 /// Opens the connection dialog over the menu.
 fn connection_status(_: On<Activate>, mut dialog: ResMut<crate::connection::Dialog>) {
@@ -639,6 +719,43 @@ mod tests {
             !ids.iter()
                 .any(|id| id == "pause.save" || id == "pause.load")
         );
+    }
+
+    #[test]
+    fn ours_lists_the_entries_in_the_menu_s_order_and_draws_it_afresh() {
+        let mut app = playing(Some(1));
+        escape(&mut app);
+        let listed = |app: &mut App| {
+            let world = app.world_mut();
+            let mut columns = world.query_filtered::<&Children, With<Picture>>();
+            let columns: Vec<Vec<Entity>> = columns.iter(world).map(|c| c.to_vec()).collect();
+            let mut texts = world.query::<(&Text, &ChildOf)>();
+            let texts: Vec<(String, Entity)> = (texts.iter(world))
+                .map(|(t, of)| (t.0.clone(), of.parent()))
+                .collect();
+            let said = |entry: &Entity| {
+                let text = texts.iter().find(|(_, of)| of == entry);
+                text.map(|(t, _)| t.clone())
+            };
+            (columns.iter())
+                .map(|c| c.iter().filter_map(said).collect::<Vec<_>>())
+                .collect::<Vec<_>>()
+        };
+        let menu = [
+            "Options",
+            "Load",
+            "Save",
+            "Connection Status",
+            "Resign",
+            "Abort Mission",
+            "Quit to Desktop",
+            "Return to Game",
+        ]
+        .map(String::from);
+        assert_eq!(listed(&mut app), vec![menu.clone()]);
+        app.world_mut().run_system_cached(redraw).unwrap();
+        app.update();
+        assert_eq!(listed(&mut app), [menu], "drawn again, once");
     }
 
     #[test]

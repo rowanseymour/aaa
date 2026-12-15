@@ -51,6 +51,7 @@ mod control_groups;
 mod curtains;
 mod deliveries;
 mod displays;
+mod drawn;
 mod drive;
 mod effects;
 mod emblem;
