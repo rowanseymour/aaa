@@ -106,8 +106,23 @@ options() {
     echo "$work/$1.toml"
 }
 
-# game <name> <map> [seconds [hud]], with the script on stdin. Regiment ids
-# are the ones `create` gives on that map, which are the same every run.
+# created <name> <map>: the ids the scene's `create` lines answer with, in
+# order, from playing its script that far with nothing drawn. They're the
+# same every run of a build, but not from one build to the next.
+created() {
+    last=$(grep -n '^create ' "$work/$1.txt" | tail -n 1 | cut -d: -f1)
+    [ -n "$last" ] || return 0
+    {
+        head -n "$last" "$work/$1.txt"
+        echo quit
+    } >"$work/$1.create.txt"
+    "$prog" "$dir" "$2" --headless --dev --exec "$work/$1.create.txt" \
+        --options "$(options modern)" 2>&1 |
+        sed -n 's/.*console: [^ ]* \([0-9][0-9]*\) of [0-9]* units at .*/\1/p' | tr '\n' ' '
+}
+
+# game <name> <map> [seconds [hud]], with the script on stdin, in which $1 is
+# the first organization its `create` lines raise, $2 the second and so on.
 # Effects only play as frames are drawn, not through `advance`, so seconds
 # plays on that long before the shot. Campaign maps open on a scripted scene,
 # which scripts skip first, since it plays on through frames rather than
@@ -124,6 +139,20 @@ game() {
         exit 2
         ;;
     esac
+    if grep -q '\$[0-9]' "$work/$1.txt"; then
+        ids=$(created "$1" "$2")
+        # One that wasn't raised would leave the later ones misnumbered.
+        if [ "$(echo "$ids" | wc -w)" -ne "$(grep -c '^create ' "$work/$1.txt")" ]; then
+            echo "$1: not everything its script creates was raised" >&2
+            failed="$failed $1"
+            return 0
+        fi
+        awk -v ids="$ids" '
+            BEGIN { n = split(ids, id, " ") }
+            { for (i = n; i >= 1; i--) gsub("\\$" i, id[i]); print }
+        ' "$work/$1.txt" >"$work/$1.ids.txt"
+        mv "$work/$1.ids.txt" "$work/$1.txt"
+    fi
     shoot "$1" "$prog" "$dir" "$2" --dev --exec "$work/$1.txt" --shot-after "${3:-0}" \
         --options "$(options "$hud")" --screenshot "$work/$1.png"
 }
@@ -162,7 +191,7 @@ EOF
 skipcutscene
 create regiment_usa_infantry_flame 334 224
 create regiment_usa_infantry 342 226
-select 72191 72201
+select $1 $2
 lookat 336 230
 zoom 0.6
 advance 3
@@ -176,7 +205,7 @@ placementkingdom kingdom_1
 create regiment_ger_tank_heavy 330 280
 create regiment_ger_halftrack_at 342 278
 advance 4
-select 10744
+select $1
 lookat 342 289
 zoom 0.6
 EOF
