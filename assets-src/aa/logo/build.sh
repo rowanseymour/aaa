@@ -8,7 +8,7 @@
 src=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$src/../../.." && pwd)
 emblem=$src/emblem.jpg
-text=AA pointsize=235
+text=AA pointsize=280
 font=$root/data/common/Fonts/TrueType/BigShouldersStencilDisplay-800.ttf
 outer=452 inner=230
 logo=$root/data/aa/Modern/logo.png
