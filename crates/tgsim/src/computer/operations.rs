@@ -11,7 +11,7 @@ use super::air::fighting;
 use super::liking;
 use super::picture::Picture;
 use super::planner::{Goal, Key, Planner, Work};
-use crate::{Balance, Command, Piece, Seen, Target, World};
+use crate::{Command, Piece, Seen, Target, World};
 
 /// What a ratio of friendly to enemy influence is taken as where there's
 /// no enemy influence, per point of friendly.
@@ -44,7 +44,6 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         picture,
         things: things(world),
         engaged: Default::default(),
-        balances: HashMap::new(),
         worths: HashMap::new(),
     };
     let mut left = budget;
@@ -194,8 +193,7 @@ struct Weighing<'a> {
     things: Vec<Target>,
     /// Whether each organization, and building, is fighting, as it's asked.
     engaged: std::cell::RefCell<HashMap<Piece, bool>>,
-    /// Each side's economy, as its things' worth is reckoned for it.
-    balances: HashMap<u32, Balance>,
+    /// Each thing's worth, by the side whose income it's reckoned by.
     worths: HashMap<(Target, u32), f32>,
 }
 
@@ -213,11 +211,13 @@ impl Weighing<'_> {
         if let Some(&w) = self.worths.get(&(t, side)) {
             return w;
         }
-        let value = self.world().target_value(t);
-        let world = self.picture.world;
-        let balance = (self.balances.entry(side)).or_insert_with(|| world.balance(side));
-        let template = world.target_template(t);
-        let w = liking::worth(self.planner.ego(), world, balance, &[template], None, value);
+        let picture = self.picture;
+        let things = match t {
+            Target::Unit(u) => vec![liking::unit(picture.world, u)],
+            Target::Building(b) => liking::things(picture, crate::Piece::Building(b)),
+        };
+        let ego = self.planner.ego();
+        let w = liking::worth(ego, picture, side, liking::Parts::OPERATION, &things);
         self.worths.insert((t, side), w);
         w
     }

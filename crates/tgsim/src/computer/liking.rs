@@ -93,26 +93,112 @@ pub(super) fn most_per_think(ego: &Ego, world: &World, templates: &[&Id]) -> u32
     set.unwrap_or(engine.default_max_recruited_per_think)
 }
 
-/// A thing's worth, by `templates` (what it unpacks into, if anything,
-/// among them): what it makes and uses of each resource, by how much the
-/// side needs it, and its strength, scaled.
-pub(super) fn worth(
-    ego: &Ego,
-    world: &World,
-    balance: &crate::Balance,
-    templates: &[&Id],
-    unpacks: Option<&Id>,
-    combat_value: f32,
-) -> f32 {
-    let own: Vec<&Id> = (templates.iter().copied())
-        .filter(|t| Some(*t) != unpacks)
-        .collect();
-    let mut economic = economic(ego, world, balance, &own);
-    // A packed building counts what it unpacks into, if that's worth more.
-    if let Some(building) = unpacks {
-        economic = economic.max(self::economic(ego, world, balance, &[building]));
+/// Which parts of a thing's worth a use weighs besides what it brings
+/// (`computer-players#worth-uses`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Parts {
+    /// Its own side's and its enemies' strength where it is.
+    pub enemy: bool,
+    /// The computer player's things it supplies.
+    pub supplies: bool,
+    /// Its strength.
+    pub military: bool,
+    /// How far it is from the computer player's centre.
+    pub distance: bool,
+}
+
+impl Parts {
+    /// What it brings alone: its economic worth.
+    pub const ECONOMIC: Parts = Parts {
+        enemy: false,
+        supplies: false,
+        military: false,
+        distance: false,
+    };
+    /// A target to attack.
+    pub const TARGET: Parts = Parts {
+        distance: true,
+        ..Parts::OPERATION
+    };
+    /// A thing to aim a special operation at.
+    pub const OPERATION: Parts = Parts {
+        enemy: false,
+        supplies: true,
+        military: true,
+        distance: false,
+    };
+    /// A thing to defend, or one a request is for.
+    pub const MILITARY: Parts = Parts {
+        enemy: false,
+        supplies: false,
+        military: true,
+        distance: false,
+    };
+    /// A thing of its own kept: repaired or built.
+    pub const KEPT: Parts = Parts {
+        enemy: true,
+        supplies: true,
+        military: true,
+        distance: false,
+    };
+    /// A thing of its own got rid of: sold or disbanded.
+    pub const ALL: Parts = Parts {
+        distance: true,
+        ..Parts::KEPT
+    };
+}
+
+/// One thing weighed: a building, a unit, or what an organization's own
+/// template brings.
+#[derive(Clone, Debug)]
+pub(super) struct One<'a> {
+    pub template: &'a Id,
+    /// What it unpacks into, for a packed building.
+    pub unpacks: Option<&'a Id>,
+    /// Where it's weighed, if anywhere.
+    pub at: Option<[f32; 2]>,
+    /// Whether its template can move.
+    pub mobile: bool,
+    /// Its strength as it stands, which a thing that can't move is worth.
+    pub strength: f32,
+    /// Whether it stands yet, rather than being weighed for building.
+    pub standing: bool,
+    /// What's left out of what it supplies: itself, and its regiment or
+    /// settlement.
+    pub own: Vec<Piece>,
+}
+
+/// What `things`, together one thing of `side`'s, are worth to the
+/// computer player with `parts` weighed, reckoned by `side`'s income.
+pub(super) fn worth(ego: &Ego, picture: &Picture, side: u32, parts: Parts, things: &[One]) -> f32 {
+    let balance = picture.balance_of(side);
+    let mut out = 0.0;
+    for one in things {
+        let mut brings = brings(ego, picture.world, &balance, one);
+        if parts.enemy
+            && let Some(at) = one.at
+        {
+            let factor = enemy_factor(ego, picture, at);
+            brings = match brings < 0.0 {
+                true => brings / factor,
+                false => brings * factor,
+            };
+        }
+        let supplies = match parts.supplies {
+            true => supplied(ego, picture, side, one),
+            false => 0.0,
+        };
+        let military = match parts.military {
+            true => military(ego, picture.world, one),
+            false => 0.0,
+        };
+        let distance = match (parts.distance, one.at) {
+            (true, Some(at)) => distance_factor(ego, picture.world, picture.side_centre, at),
+            _ => 1.0,
+        };
+        out += (brings + supplies + military) * distance * ego.goal_engine.actor_value.scaling_mult;
     }
-    scaled(ego, economic, combat_value)
+    out
 }
 
 /// What a thing's worth is scaled by at `at`, by how far that is from
@@ -137,11 +223,176 @@ pub(super) fn distance_factor(
     v.distance_mult_min + (v.distance_mult_max - v.distance_mult_min) * near
 }
 
-/// A thing's `economic` worth and its strength together, scaled.
-fn scaled(ego: &Ego, economic: f32, combat_value: f32) -> f32 {
+/// What one thing makes and uses, by how much a side whose economy stands
+/// at `balance` needs it. A packed building counts what it unpacks into,
+/// if that's worth more.
+fn brings(ego: &Ego, world: &World, balance: &crate::Balance, one: &One) -> f32 {
+    let own = economic(ego, world, balance, &[one.template]);
+    match one.unpacks {
+        Some(building) => own.max(economic(ego, world, balance, &[building])),
+        None => own,
+    }
+}
+
+/// What the computer player's own and its enemies' strength in the region
+/// holding `at` make of what a thing there brings
+/// (`computer-players#worth-enemy-strength`).
+fn enemy_factor(ego: &Ego, picture: &Picture, at: [f32; 2]) -> f32 {
+    let Some(region) = picture.region(at) else {
+        return 1.0;
+    };
+    let own = picture.owned[region];
+    let enemy = picture.enemy[region] + picture.enemy_static[region];
+    strength_factor(&ego.goal_engine.actor_value, own, enemy)
+}
+
+/// What a thing brings is multiplied by where its own side has `own`
+/// strength and its enemies `enemy`.
+pub(super) fn strength_factor(v: &tgdata::sai::ActorValue, own: f32, enemy: f32) -> f32 {
+    if own > 0.0 {
+        let share = (1.0 - v.enemy_influence_mult * enemy / own).max(v.min_influence_factor);
+        libm::powf(share, v.influence_exponent)
+    } else if enemy > 0.0 {
+        v.min_influence_factor
+    } else {
+        1.0
+    }
+}
+
+/// The economic worth of the computer player's own things that need supply
+/// within reach of a source weighed at its spot: for one of `side`'s that
+/// gives supply, when `side` is the computer player's or an ally's
+/// (`computer-players#supplied-buildings-worth`).
+fn supplied(ego: &Ego, picture: &Picture, side: u32, one: &One) -> f32 {
+    let world = picture.world;
+    let player = picture.player;
+    let range = (world.rules.supplies.get(one.template)).map_or(0.0, |s| s.range);
+    let (Some(at), true) = (one.at, range > 0.0) else {
+        return 0.0;
+    };
+    if side != player && !world.sides.friendly(player, side) {
+        return 0.0;
+    }
+    let buildings = (picture.buildings.iter()).map(|&b| Piece::Building(b));
+    let organizations = (picture.organizations.iter()).map(|&r| Piece::Organization(r));
+    let mut out = 0.0;
+    for piece in buildings.chain(organizations) {
+        let template = match piece {
+            Piece::Building(b) => &world.buildings[b].template,
+            Piece::Organization(r) => &world.organizations[r].template,
+        };
+        if one.own.contains(&piece) || !world.economy_of(template).supply_required {
+            continue;
+        }
+        let there = world.middle(piece);
+        if crate::distance(there, at) >= range {
+            continue;
+        }
+        // A source yet to be built counts only what's going without.
+        if !one.standing && world.supplied(player, there) {
+            continue;
+        }
+        out += worth(
+            ego,
+            picture,
+            player,
+            Parts::ECONOMIC,
+            &things(picture, piece),
+        );
+    }
+    out
+}
+
+/// One thing's strength, as a computer player values it: by its
+/// template's combat value for one that can move, or one weighed nowhere
+/// (`computer-players#mobile-military-worth`),
+/// else by its strength as it stands.
+fn military(ego: &Ego, world: &World, one: &One) -> f32 {
     let v = &ego.goal_engine.actor_value;
-    let military = combat_value * v.military_cv_mult * v.military_value_scaling_mult;
-    (economic + military) * v.scaling_mult
+    let value = match one.mobile || one.at.is_none() {
+        true => world.template_value(one.template),
+        false => one.strength,
+    };
+    value * v.military_cv_mult * v.military_value_scaling_mult
+}
+
+/// The things a piece is weighed as: a building; or an organization's own
+/// template at its centre and each of its members at its own spot, a
+/// single unit as just the one.
+pub(super) fn things<'w>(picture: &Picture<'w>, piece: Piece) -> Vec<One<'w>> {
+    let world = picture.world;
+    match piece {
+        Piece::Building(b) => {
+            let building = &world.buildings[b];
+            let mut own = vec![piece];
+            let settlement = world.settlement_of(b).and_then(|s| world.centre_of(s));
+            own.extend(settlement.map(Piece::Building));
+            vec![One {
+                template: &building.template,
+                unpacks: None,
+                at: Some(building.position),
+                mobile: false,
+                strength: super::picture::combat_value(world, piece),
+                standing: building.standing(),
+                own,
+            }]
+        }
+        Piece::Organization(r) => {
+            let o = &world.organizations[r];
+            let unpacks = o.unpacks.as_ref().map(|u| &u.building.template);
+            let survivors: Vec<usize> = world.survivors(r).collect();
+            let units = &o.units;
+            let lone = matches!(&units[..], [u] if world.units[*u].template == o.template);
+            let mut out = Vec::new();
+            if !lone {
+                out.push(One {
+                    template: &o.template,
+                    unpacks,
+                    at: Some(world.centre(r)),
+                    mobile: true,
+                    strength: 0.0,
+                    standing: true,
+                    own: vec![piece],
+                });
+            }
+            for u in survivors {
+                out.push(One {
+                    unpacks: unpacks.filter(|_| lone),
+                    ..unit(world, u)
+                });
+            }
+            out
+        }
+    }
+}
+
+/// The unit at `u` weighed on its own, at its spot.
+pub(super) fn unit(world: &World, u: usize) -> One<'_> {
+    let unit = &world.units[u];
+    let t = crate::Target::Unit(u);
+    One {
+        template: &unit.template,
+        unpacks: None,
+        at: Some(unit.position),
+        mobile: unit.speed_max > 0.0,
+        strength: world.target_value(t) * world.health_share(t).unwrap_or(1.0),
+        standing: true,
+        own: vec![Piece::Organization(unit.organization)],
+    }
+}
+
+/// A building of `template` weighed for building, at `at` if it has a
+/// spot yet.
+pub(super) fn to_build<'a>(world: &World, template: &'a Id, at: Option<[f32; 2]>) -> One<'a> {
+    One {
+        template,
+        unpacks: None,
+        at,
+        mobile: false,
+        strength: world.template_value(template),
+        standing: false,
+        own: Vec::new(),
+    }
 }
 
 /// What `templates`' production less upkeep is worth to a side whose

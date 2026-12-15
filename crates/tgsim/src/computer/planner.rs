@@ -10,7 +10,7 @@ use tgdata::sai::{Ego, Profile};
 use super::picture::{Known, Picture};
 use super::{
     Batch, ComputerPlayer, Turns, air, bombarding, choosing, delivering, economy, fighting, flares,
-    keeping, learning, operations,
+    keeping, learning, liking, operations,
 };
 use crate::{Command, Piece, World};
 
@@ -453,7 +453,7 @@ impl Planner {
         let n = &engine.internal_flares;
         let best = (picture.known.iter())
             .filter(|k| picture.region(k.at) == Some(region))
-            .map(|k| fighting::target_worth(self.ego(), picture, k.piece, k.at))
+            .map(|k| fighting::piece_worth(self.ego(), picture, k.piece, liking::Parts::TARGET))
             .fold(0.0f32, f32::max);
         let priority = match best * n.occluded_target_flare_priority_mult {
             p if p > 0.0 => p,

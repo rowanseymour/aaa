@@ -1733,16 +1733,142 @@ fn a_target_is_worth_what_its_own_side_makes_of_it() {
     ) = (30.0, 1.0);
     let picture = super::picture::Picture::new(&w, 1, &mut Vec::new());
     let piece = crate::Piece::Building(house);
+    let parts = super::liking::Parts::TARGET;
     let worth = |side: u32| {
-        let templates = picture.templates(piece);
-        let value = super::picture::combat_value(&w, piece);
-        let balance = w.balance(side);
-        super::liking::worth(&ego, &w, &balance, &templates, None, value)
+        let things = super::liking::things(&picture, piece);
+        super::liking::worth(&ego, &picture, side, parts, &things)
     };
     assert_ne!(worth(1), worth(2));
     let liked = super::liking::priority(&ego, &picture, &picture.templates(piece), true);
-    let reckoned = super::fighting::piece_worth(&ego, &picture, piece);
+    let reckoned = super::fighting::piece_worth(&ego, &picture, piece, parts);
     assert_eq!(reckoned, worth(2) + liked);
+}
+
+#[test]
+fn enemy_strength_where_a_thing_stands_scales_what_it_brings() {
+    let v = mood().goal_engine.actor_value;
+    let factor = |own, enemy| super::liking::strength_factor(&v, own, enemy);
+    assert!((factor(100.0, 60.0) - 0.49).abs() < 1e-6);
+    // Held to the minimum before the exponent.
+    assert_eq!(factor(100.0, 300.0), 0.25);
+    // With no strength of its own, the minimum itself.
+    assert_eq!(factor(0.0, 10.0), 0.5);
+    assert_eq!(factor(0.0, 0.0), 1.0);
+}
+
+#[test]
+fn a_thing_that_brings_less_than_nothing_is_divided_by_enemy_strength() {
+    let rifle = || testing::soldier(vec![testing::rifle(12.0, 10.0)]);
+    let mut w = testing::battle(&[1, 2], vec![rifle(), rifle()], testing::at_war());
+    rated_halves(&mut w);
+    // Its soldiers cost upkeep and bring nothing.
+    let upkeep = tgdata::Economy {
+        upkeep: testing::amounts(&[("money", 10.0)]),
+        ..Default::default()
+    };
+    let soldier = w.units[w.organizations[0].units[0]].template.clone();
+    w.rules.economies.insert(soldier, upkeep);
+    w.rules.economy = testing::economy().rules.economy;
+    let ego = mood();
+    let picture = super::picture::Picture::new(&w, 1, &mut Vec::new());
+    let piece = crate::Piece::Organization(0);
+    let things = super::liking::things(&picture, piece);
+    let worth = |parts| super::liking::worth(&ego, &picture, 1, parts, &things);
+    let brings = worth(super::liking::Parts::ECONOMIC);
+    let region = picture.region(w.centre(0)).unwrap();
+    let own = picture.owned[region];
+    let enemy = picture.enemy[region] + picture.enemy_static[region];
+    let factor = super::liking::strength_factor(&ego.goal_engine.actor_value, own, enemy);
+    assert!(brings < 0.0 && factor < 1.0, "{brings} {factor}");
+    let parts = super::liking::Parts {
+        enemy: true,
+        ..super::liking::Parts::ECONOMIC
+    };
+    assert!((worth(parts) - brings / factor).abs() < 1e-3);
+}
+
+#[test]
+fn a_source_of_supply_is_worth_what_it_supplies_of_its_own() {
+    let ego = mood();
+    let with_supplies = |w: &World| {
+        let picture = super::picture::Picture::new(w, 1, &mut Vec::new());
+        let things = super::liking::things(&picture, crate::Piece::Building(0));
+        let worth = |parts| super::liking::worth(&ego, &picture, 1, parts, &things);
+        let parts = super::liking::Parts {
+            supplies: true,
+            ..super::liking::Parts::ECONOMIC
+        };
+        let depot = super::liking::things(&picture, crate::Piece::Building(1));
+        let economic = super::liking::Parts::ECONOMIC;
+        let depot = super::liking::worth(&ego, &picture, 1, economic, &depot);
+        (worth(parts) - worth(economic), depot)
+    };
+    let scaling = ego.goal_engine.actor_value.scaling_mult;
+    let (added, depot) = with_supplies(&depot_at([30.0, 20.0]));
+    assert!(depot > 0.0);
+    assert!((added - depot * scaling).abs() < 1e-3, "{added} {depot}");
+    // Nothing out of its reach.
+    let (added, _) = with_supplies(&depot_at([60.0, 60.0]));
+    assert_eq!(added, 0.0);
+}
+
+#[test]
+fn an_enemys_source_of_supply_is_worth_nothing_for_what_it_supplies() {
+    let mut w = depot_at([30.0, 20.0]);
+    w.buildings[0].owner = 2;
+    let ego = mood();
+    let picture = super::picture::Picture::new(&w, 1, &mut Vec::new());
+    let things = super::liking::things(&picture, crate::Piece::Building(0));
+    let worth = |parts| super::liking::worth(&ego, &picture, 2, parts, &things);
+    let parts = super::liking::Parts::TARGET;
+    let none = super::liking::Parts {
+        supplies: false,
+        ..parts
+    };
+    assert_eq!(worth(parts), worth(none));
+}
+
+#[test]
+fn a_unit_is_worth_its_templates_strength_however_hurt() {
+    let rifle = || testing::soldier(vec![testing::rifle(12.0, 10.0)]);
+    let mut w = testing::battle(&[1, 2], vec![rifle(), rifle()], testing::at_war());
+    rated_halves(&mut w);
+    let ego = mood();
+    let worth = |w: &World| {
+        let picture = super::picture::Picture::new(w, 1, &mut Vec::new());
+        let things = super::liking::things(&picture, crate::Piece::Organization(0));
+        let parts = super::liking::Parts::MILITARY;
+        super::liking::worth(&ego, &picture, 1, parts, &things)
+    };
+    let whole = worth(&w);
+    w.units[0].health /= 2.0;
+    assert_eq!(worth(&w), whole);
+    // One that can't move goes by its strength as it stands.
+    w.units[0].speed_max = 0.0;
+    assert!(worth(&w) < whole);
+}
+
+#[test]
+fn a_building_is_weighed_for_building_by_enemy_strength_at_its_spot() {
+    let rifle = || testing::soldier(vec![testing::rifle(12.0, 10.0)]);
+    let mut w = testing::battle(&[1, 2], vec![rifle(), rifle()], testing::at_war());
+    rated_halves(&mut w);
+    let economy = testing::economy();
+    w.rules.economy = economy.rules.economy.clone();
+    w.rules.economies = economy.rules.economies.clone();
+    let ego = mood();
+    let picture = super::picture::Picture::new(&w, 1, &mut Vec::new());
+    let house = Id::from("house");
+    let at = w.centre(1);
+    let region = picture.region(at).unwrap();
+    assert!(picture.enemy[region] > 0.0);
+    let worth = |at| {
+        let one = super::liking::to_build(&w, &house, at);
+        super::liking::worth(&ego, &picture, 1, super::liking::Parts::ALL, &[one])
+    };
+    let anywhere = worth(None);
+    assert!(anywhere > 0.0);
+    assert!(worth(Some(at)) < anywhere);
 }
 
 /// [`mood`] boosting repairs as AA's does, liking houses by 100.
@@ -2136,12 +2262,17 @@ fn dropped(
     w.regions.at(to)
 }
 
-/// A company of player 1's at `at`, engaged with one of player 2's.
+/// A company of player 1's at `at`, engaged with one of player 2's
+/// beside it.
 fn engaged_at(w: &mut World, at: [f32; 2]) -> usize {
     let mut company = testing::raised_company(w, 1);
     company.place(at, [0.0, 1.0]);
     let ours = w.add_organization(&company);
-    let enemy = testing::company(w, 2);
+    // The enemy it fights beside it, as a regiment that can move is
+    // worth nothing to defend.
+    let mut enemy = testing::raised_company(w, 2);
+    enemy.place(at, [0.0, -1.0]);
+    let enemy = w.add_organization(&enemy);
     w.organizations[ours].engaged = vec![crate::Piece::Organization(enemy)];
     ours
 }
@@ -2442,17 +2573,22 @@ fn a_target_is_worth_less_the_farther_it_is_from_its_centre() {
     likes(&mut ego, "house", 100.0);
     let mut picture = super::picture::Picture::new(&w, 1, &mut Vec::new());
     let at = w.buildings[w.buildings.len() - 1].position;
-    let whole = super::fighting::target_worth(&ego, &picture, piece, at);
-    assert_eq!(whole, super::fighting::piece_worth(&ego, &picture, piece));
-    picture.side_centre = Some(at);
-    assert_eq!(
-        super::fighting::target_worth(&ego, &picture, piece, at),
-        whole
+    let worth = |picture: &super::picture::Picture, parts| {
+        super::fighting::piece_worth(&ego, picture, piece, parts)
+    };
+    let (target, operation) = (
+        super::liking::Parts::TARGET,
+        super::liking::Parts::OPERATION,
     );
+    let whole = worth(&picture, target);
+    assert_eq!(whole, worth(&picture, operation));
+    picture.side_centre = Some(at);
+    assert_eq!(worth(&picture, target), whole);
     let size = w.pathing.size();
     picture.side_centre = Some([size, size]);
-    let far = super::fighting::target_worth(&ego, &picture, piece, at);
-    // What the mood likes it by isn't scaled.
+    let far = worth(&picture, target);
+    // Nor is a special operation's aim, nor what the mood likes it by.
+    assert_eq!(worth(&picture, operation), whole);
     let liked = super::liking::priority(&ego, &picture, &picture.templates(piece), true);
     let d = super::liking::distance_factor(&ego, &w, picture.side_centre, at);
     assert!(d < 1.0);
