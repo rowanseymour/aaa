@@ -51,7 +51,7 @@ asked = <date asked>
   tagged yet.
 - A `quirk` marks a rule where the game evidently does something it didn't
   mean (a crash, a doubled entry, a stale value). The rule still says what
-  the game does; whether ours copies it or fixes it is aaa's decision, in
+  the game does; whether ours copies it or fixes it is aak2's decision, in
   its divergences.
 - Examples are worked cases of their rule, in the rule's own terms, for
   tests to load and check.
