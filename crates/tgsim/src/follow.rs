@@ -9,10 +9,10 @@ const SHORT: f32 = 0.99;
 
 impl World {
     /// Where the organization at `r` makes for to be near `piece`: its
-    /// place round it in its group, or else on the way there,
-    /// [`PURSUIT_REACH`] of its control range short of it, or for a
-    /// regiment moved onto a building, the building's own position
-    /// ([movement#regiment-onto-thing]); and the way it faces there.
+    /// place round it in its group, or else the thing's own position
+    /// ([movement#regiment-onto-thing]), or for a unit on its own, on the
+    /// way there, [`PURSUIT_REACH`] of its control range short of it; and
+    /// the way it faces there.
     ///
     /// [movement#regiment-onto-thing]: ../../../docs/spec/movement.toml
     pub(crate) fn near(&self, r: usize, piece: Piece) -> ([f32; 2], [f32; 2]) {
@@ -20,10 +20,10 @@ impl World {
         let (here, there) = (self.centre(r), self.middle(piece));
         let way = heading(here, there);
         let way = way.unwrap_or(self.organizations[r].facing);
-        match (within(here, there, reach), self.group_aim(r)) {
+        match (self.in_reach(r, piece), self.group_aim(r)) {
             (true, _) => (here, way),
             (false, Some(aim)) => (aim, way),
-            (false, None) if matches!(piece, Piece::Building(_)) && !self.lone(r) => (there, way),
+            (false, None) if !self.lone(r) => (there, way),
             (false, None) => (ahead(there, way, -reach), way),
         }
     }
@@ -33,35 +33,55 @@ impl World {
         PURSUIT_REACH * self.organizations[r].control(&self.rules.guard_rules)
     }
 
-    /// Has each organization moved onto something stop once it's near,
+    /// Whether the organization at `r` is within reach of `piece`, which
+    /// it was moved onto. A regiment is by its own position, which trails
+    /// its leader, with the thing in its control zone, as an attack has
+    /// it ([movement#regiment-onto-thing]); a unit on its own by where it
+    /// stands.
+    ///
+    /// [movement#regiment-onto-thing]: ../../../docs/spec/movement.toml
+    fn in_reach(&self, r: usize, piece: Piece) -> bool {
+        let reach = self.reach_of(r);
+        if self.lone(r) {
+            return within(self.centre(r), self.middle(piece), reach);
+        }
+        let there = match piece {
+            Piece::Organization(e) => self.organizations[e].banner.at,
+            Piece::Building(b) => self.buildings[b].position,
+        };
+        within(self.organizations[r].banner.at, there, reach) && self.pursued_in_control(r, piece)
+    }
+
+    /// Whether the organization at `r` keeps company with something: moved
+    /// onto it, with no fight on, and both still there. What it was moved
+    /// onto is forgotten once gone.
+    fn company(&mut self, r: usize) -> Option<Piece> {
+        let piece = self.organizations[r].task.follow?;
+        if self.destroyed(r) {
+            return None;
+        }
+        if self.left(piece) {
+            self.organizations[r].task.follow = None;
+            return None;
+        }
+        self.organizations[r].engaged.is_empty().then_some(piece)
+    }
+
+    /// Has each unit on its own moved onto something stop once it's near,
     /// done with a building, and on its beat set off again after what's
-    /// moved [`PURSUIT_DRIFT`](crate::PURSUIT_DRIFT) off where it was headed. Done once what it's near
-    /// is gone; a fight comes first.
+    /// moved [`PURSUIT_DRIFT`](crate::PURSUIT_DRIFT) off where it was
+    /// headed. A regiment sees to it at its [looks](Self::look_at_company).
     pub(crate) fn keep_company(&mut self) {
         for r in 0..self.organizations.len() {
-            let Some(piece) = self.organizations[r].task.follow else {
+            let Some(piece) = self.company(r).filter(|_| self.lone(r)) else {
                 continue;
             };
-            if self.destroyed(r) {
-                continue;
-            }
-            if self.left(piece) {
-                self.organizations[r].task.follow = None;
-                continue;
-            }
-            if !self.organizations[r].engaged.is_empty() {
-                continue;
-            }
             let (here, there) = (self.centre(r), self.middle(piece));
-            let reach = self.reach_of(r);
-            if within(here, there, reach) {
+            if self.in_reach(r, piece) {
                 let organization = &self.organizations[r];
                 // It stops as soon as it's near, even short of where it was
-                // headed should what it's near have come its way; a
-                // regiment headed for a building's own position always is.
-                let onto = matches!(piece, Piece::Building(_)) && !self.lone(r);
-                let short = onto && organization.travelling && self.group_aim(r).is_none();
-                if short || !within(organization.position, there, reach) {
+                // headed should what it's near have come its way.
+                if !within(organization.position, there, self.reach_of(r)) {
                     let facing = organization.facing;
                     self.send(r, here, facing);
                 }
@@ -78,6 +98,46 @@ impl World {
                 self.send(r, to, facing);
             }
         }
+    }
+
+    /// Has the regiment at `r`, at a look, see to what it was moved onto
+    /// before anything else ([movement#regiment-onto-thing]): within
+    /// reach it stops where it is, done with a building, its look over
+    /// if that stopped a move, which this returns; otherwise it sets off
+    /// again after what's
+    /// moved [`PURSUIT_DRIFT`](crate::PURSUIT_DRIFT) off where it was
+    /// headed. One whose group is timing its arrival carries on to its
+    /// place.
+    ///
+    /// [movement#regiment-onto-thing]: ../../../docs/spec/movement.toml
+    pub(crate) fn look_at_company(&mut self, r: usize) -> bool {
+        let Some(piece) = self.company(r).filter(|_| !self.lone(r)) else {
+            return false;
+        };
+        if self.in_reach(r, piece) {
+            // Its group timing its arrival, it carries on to its place.
+            if self.group_aim(r).is_some() && self.organizations[r].taking_part {
+                return false;
+            }
+            // Only a move under way or yet to be planned is stopped: one
+            // standing looks on as usual.
+            let organization = &mut self.organizations[r];
+            let moving = organization.route_end.is_some() || organization.task.pending.is_some();
+            organization.task.pending = None;
+            if moving {
+                let (here, facing) = (self.centre(r), self.organizations[r].facing);
+                self.send_now(r, here, facing);
+            }
+            if matches!(piece, Piece::Building(_)) {
+                self.organizations[r].task.follow = None;
+            }
+            return moving;
+        }
+        let (to, facing) = self.near(r, piece);
+        if drifted(self.sent_to(r), to, self.centre(r)) {
+            self.send(r, to, facing);
+        }
+        false
     }
 }
 
@@ -137,6 +197,29 @@ mod tests {
     }
 
     #[test]
+    fn a_regiment_heads_for_the_thing_itself_and_is_in_reach_by_its_own_position() {
+        let mut w = pair();
+        let onto = Command::MoveOnto {
+            organization: 0,
+            piece: Piece::Organization(1),
+        };
+        w.apply(1, onto).unwrap();
+        w.plan_pending();
+        assert_eq!(w.organizations[0].route_end, Some([10.0, 40.0]));
+        // Its members beside the other regiment, its own position still
+        // trailing out of reach, it isn't there yet.
+        w.units[0].position = [10.0, 35.0];
+        w.organizations[0].banner.at = [10.0, 29.1];
+        assert!(!w.in_reach(0, Piece::Organization(1)));
+        // The boundary counts.
+        w.organizations[0].banner.at = [10.0, 29.2];
+        assert!(w.in_reach(0, Piece::Organization(1)));
+        // By the other's own position too, not where its members stand.
+        w.organizations[1].banner.at = [10.0, 41.0];
+        assert!(!w.in_reach(0, Piece::Organization(1)));
+    }
+
+    #[test]
     fn it_stops_as_soon_as_whatever_its_moved_onto_comes_its_way() {
         let mut w = pair();
         let onto = Command::MoveOnto {
@@ -151,9 +234,10 @@ mod tests {
         };
         order(&mut w, 1, towards);
         run(&mut w, 7.0);
-        // Within reach well short of where it set off for, it's stopped.
+        // Within reach well short of where it set off for, it's stopped
+        // at its first look after.
         assert!(distance(w.centre(0), w.centre(1)) <= 10.8);
-        assert!(w.organizations[0].position[1] < 22.0);
+        assert!(w.organizations[0].position[1] < 25.0);
         assert!(!w.underway(0));
     }
 
