@@ -3,20 +3,19 @@
 //! tiled frames, strips, pictures, labels, scrolling boxes and buttons,
 //! each node placed and sized by [`Laid`] and kept to the [`LayoutScale`].
 
-use bevy::picking::events::{PointerDrag, PointerDragStart, PointerPress};
+use bevy::picking::events::{PointerClick, PointerDrag, PointerDragStart, PointerPress};
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
 use bevy::text::Font as Face;
-use bevy::ui::{InteractionDisabled, RelativeCursorPosition, ScrollPosition};
-use bevy::ui_widgets::{Activate, Button, ScrollArea};
+use bevy::ui::{InteractionDisabled, RelativeCursorPosition, ScrollPosition, UiGlobalTransform};
+use bevy::ui_widgets::{Button, ScrollArea};
 use tgdata::widgets::{Rect, Tiles, ViewElement, Widget};
 
 use super::Pictures;
 use super::lettering::{LayoutScale, Letters, PLAIN};
 
-/// How far one press of a scroll bar's arrow scrolls, a row's height, and
-/// the least a row of a list is.
+/// The least a row of a list is.
 pub(crate) const ROW: f32 = 20.0;
 
 const ITEMS: &str = "ItemPanel";
@@ -76,11 +75,13 @@ pub(crate) struct Scrolled {
     travel: [f32; 2],
 }
 
-/// A scroll bar's arrow, scrolling its box by `by` layout pixels.
+/// A scroll bar's arrow, stepping its box on through the items of
+/// `content`, or back.
 #[derive(Component)]
 pub(crate) struct Arrow {
     area: Entity,
-    by: f32,
+    content: Entity,
+    more: bool,
 }
 
 /// A scroll bar's grip, dragged to scroll its box, and how far the box was
@@ -602,11 +603,7 @@ pub(crate) fn scroller(
                     }
                 }
                 Some("PUSH_BUTTON") => {
-                    let by = if child.name == "LessButton" {
-                        -ROW
-                    } else {
-                        ROW
-                    };
+                    let more = child.name != "LessButton";
                     let faces: Vec<_> = (child.view.iter().flat_map(|v| &v.children))
                         .filter_map(|f| Some((f.clone(), pictures.sized(f.texture.as_deref()?)?.0)))
                         .collect();
@@ -614,7 +611,11 @@ pub(crate) fn scroller(
                         .spawn((
                             Laid::over(rel(child_at), Vec2::ZERO),
                             Node::default(),
-                            Arrow { area, by },
+                            Arrow {
+                                area,
+                                content,
+                                more,
+                            },
                             Button,
                             crate::ui::Click::PUSH,
                             Hovered::default(),
@@ -654,22 +655,84 @@ fn fill() -> Node {
     }
 }
 
-/// Scrolls an arrow's box by a row.
+/// Steps an arrow's box as the arrow is clicked with the left button:
+/// [interface](../../../../docs/spec/interface.toml#scroll-arrows).
 fn scroll_by(
-    activate: On<Activate>,
+    click: On<PointerClick>,
     arrows: Query<&Arrow>,
     scale: Res<LayoutScale>,
     mut areas: Query<(&mut ScrollPosition, &ComputedNode)>,
+    holders: Query<&Children>,
+    nodes: Query<(&ComputedNode, &UiGlobalTransform)>,
 ) {
-    let Ok(arrow) = arrows.get(activate.entity) else {
+    if click.button != PointerButton::Primary {
+        return;
+    }
+    let Ok(arrow) = arrows.get(click.entity) else {
         return;
     };
+    // Where each item starts and ends down the screen, as it's laid out.
+    let span = |entity: Entity| {
+        let (node, at) = nodes.get(entity).ok()?;
+        let (middle, half) = (at.translation.y, node.size().y / 2.0);
+        let inverse = node.inverse_scale_factor();
+        Some([(middle - half) * inverse, (middle + half) * inverse])
+    };
+    let spans: Vec<[f32; 2]> = (holders.get(arrow.content).into_iter().flatten())
+        .filter_map(|&item| span(item))
+        .collect();
+    let top = span(arrow.content).map_or(0.0, |[top, _]| top);
+    let items = heights(top, &spans);
     if let Ok((mut at, node)) = areas.get_mut(arrow.area) {
+        let inverse = node.inverse_scale_factor();
+        let shown = node.size().y * inverse;
         // Layout keeps what's drawn within the content but not the position
         // asked for, which would otherwise run on past the end.
-        let end = (node.content_size().y - node.size().y).max(0.0) * node.inverse_scale_factor();
-        at.y = (at.y + arrow.by * scale.0).clamp(0.0, end);
+        let end = (node.content_size().y * inverse - shown).max(0.0);
+        at.y = stepped(at.y, arrow.more, scale.0, shown, &items).clamp(0.0, end);
     }
+}
+
+/// How tall each of a box's items is, with the space between it and the
+/// next, and for the first the space before it: the items stacked from
+/// `top`, each given by where it starts and ends.
+fn heights(top: f32, spans: &[[f32; 2]]) -> Vec<f32> {
+    let starts = |i: usize| if i == 0 { top } else { spans[i][0] };
+    (0..spans.len())
+        .map(|i| match spans.get(i + 1) {
+            Some(next) => next[0] - starts(i),
+            None => spans[i][1] - starts(i),
+        })
+        .collect()
+}
+
+/// How far a box `shown` tall, scrolled `at` over items of these heights
+/// stacked from its top, is scrolled once an arrow steps it on (`more`) or
+/// back, a layout pixel being `unit`: to the top of the next item, or of
+/// the one it's in or before, and by a unit where the item found is taller
+/// than the box or is the last. It may be past the box's end.
+fn stepped(at: f32, more: bool, unit: f32, shown: f32, items: &[f32]) -> f32 {
+    let by = if more { unit } else { -unit };
+    let point = at + by;
+    // The item the point is in, one on the line between two being in the
+    // upper.
+    let mut top = 0.0;
+    let mut found = None;
+    for (i, &height) in items.iter().enumerate() {
+        if point <= top + height || i + 1 == items.len() {
+            found = Some((i, top, height));
+            break;
+        }
+        top += height;
+    }
+    let to = match found {
+        Some((i, top, height)) if height <= shown && i + 1 < items.len() => match more {
+            true => top + height,
+            false => top,
+        },
+        _ => point,
+    };
+    to.max(0.0)
 }
 
 /// Notes how far a grip's box is scrolled as a drag of it begins.
@@ -1025,6 +1088,96 @@ mod tests {
         assert_eq!(dragged(200.0, 500.0, 100.0, 300.0), 300.0);
         assert_eq!(dragged(200.0, -500.0, 100.0, 300.0), 0.0);
         assert_eq!(dragged(200.0, 10.0, 0.0, 300.0), 200.0);
+    }
+
+    #[test]
+    fn an_arrow_steps_a_box_by_its_items() {
+        // interface#scroll-arrows's examples.
+        let items = [40.0, 20.0, 60.0, 20.0];
+        assert_eq!(stepped(0.0, true, 1.0, 80.0, &items), 40.0);
+        assert_eq!(stepped(50.0, false, 1.0, 80.0, &items), 40.0);
+        assert_eq!(stepped(40.0, false, 1.0, 80.0, &items), 0.0);
+        // Held to either end.
+        assert_eq!(stepped(0.0, false, 1.0, 80.0, &items), 0.0);
+        assert_eq!(stepped(40.0, true, 1.0, 80.0, &items), 60.0);
+        // A layout pixel being two of the interface's.
+        assert_eq!(stepped(80.0, false, 2.0, 80.0, &[80.0, 40.0, 120.0]), 0.0);
+    }
+
+    #[test]
+    fn an_item_is_as_tall_as_to_the_next_ones_start() {
+        // A space of 5 before the first, and 2 between each.
+        let spans = [[15.0, 35.0], [37.0, 57.0], [59.0, 99.0]];
+        assert_eq!(heights(10.0, &spans), [27.0, 22.0, 40.0]);
+        assert_eq!(heights(10.0, &[]), [0.0; 0]);
+    }
+
+    #[test]
+    fn an_arrow_steps_a_unit_through_a_tall_or_last_item() {
+        // interface#scroll-arrows-tall-item's example.
+        assert_eq!(stepped(50.0, true, 1.0, 100.0, &[300.0]), 51.0);
+        assert_eq!(stepped(50.0, false, 1.0, 100.0, &[300.0]), 49.0);
+        assert_eq!(stepped(50.0, true, 2.0, 100.0, &[300.0]), 52.0);
+        // The last of several.
+        assert_eq!(stepped(45.0, true, 1.0, 30.0, &[40.0, 20.0]), 46.0);
+    }
+
+    #[test]
+    fn clicking_an_arrow_steps_its_box_with_the_left_button_only() {
+        use bevy::camera::NormalizedRenderTarget;
+        use bevy::picking::backend::HitData;
+        use bevy::picking::events::Pointer;
+        use bevy::picking::pointer::{Location, PointerId};
+
+        let mut world = World::new();
+        world.insert_resource(LayoutScale(1.0, 1.0));
+        let sized = |height: f32| ComputedNode {
+            size: Vec2::new(100.0, height),
+            inverse_scale_factor: 1.0,
+            ..default()
+        };
+        let middle = |y: f32| UiGlobalTransform::from_xy(50.0, y);
+        let node = ComputedNode {
+            content_size: Vec2::new(100.0, 140.0),
+            ..sized(80.0)
+        };
+        let area = world.spawn((ScrollPosition::default(), node)).id();
+        let content = (world.spawn((sized(140.0), middle(70.0), ChildOf(area)))).id();
+        for (height, at) in [(40.0, 20.0), (20.0, 50.0), (60.0, 90.0), (20.0, 130.0)] {
+            world.spawn((sized(height), middle(at), ChildOf(content)));
+        }
+        let mut arrow = |more| {
+            let arrow = Arrow {
+                area,
+                content,
+                more,
+            };
+            world.spawn(arrow).observe(scroll_by).id()
+        };
+        let (less, more) = (arrow(false), arrow(true));
+        let click = |world: &mut World, entity, button| {
+            let target = NormalizedRenderTarget::None {
+                width: 0,
+                height: 0,
+            };
+            let position = Vec2::ZERO;
+            world.trigger(PointerClick {
+                entity,
+                pointer: Pointer::new(PointerId::Mouse, Location { target, position }),
+                button,
+                hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+                duration: default(),
+                count: 1,
+            });
+            world.flush();
+            world.get::<ScrollPosition>(area).unwrap().y
+        };
+        assert_eq!(click(&mut world, more, PointerButton::Secondary), 0.0);
+        assert_eq!(click(&mut world, more, PointerButton::Primary), 40.0);
+        assert_eq!(click(&mut world, more, PointerButton::Primary), 60.0);
+        // Held to the end.
+        assert_eq!(click(&mut world, more, PointerButton::Primary), 60.0);
+        assert_eq!(click(&mut world, less, PointerButton::Primary), 40.0);
     }
 
     #[test]
