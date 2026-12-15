@@ -171,7 +171,8 @@ mod tests {
             .insert_resource(Sim(sim))
             .insert_resource(Local(Some(1)))
             .insert_resource(Words::default())
-            .insert_resource(confirm::Words::default());
+            .insert_resource(confirm::Words::default())
+            .add_systems(PostUpdate, confirm::draw);
         app.update();
         app
     }

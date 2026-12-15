@@ -2,18 +2,18 @@
 //! from its layout's `GameMessageBox`: the tiled box sized to the question
 //! and centred on the screen, the question's lines, and a row of the
 //! layout's buttons. What's asked, and what each answer does, is the
-//! [`Question`](crate::confirm::Question) both interfaces share;
+//! [`Asking`](crate::confirm::Asking) both interfaces share;
 //! the box is laid out as [message-boxes](../../../../docs/spec/message-boxes.toml#size) has it.
 
 use bevy::prelude::*;
-use bevy::ui_widgets::Activate;
 use tgdata::widgets::{Rect, SCREEN, ViewElement, Widget};
 
 use super::laid::{self, Kit, Laid};
 use super::{Drawing, windows};
 use crate::Loaded;
-use crate::confirm::{Answer, Asking};
-use crate::ui::{ButtonId, Surface};
+use crate::confirm::{Answer, Answers, Asking};
+use crate::drawn::{self, Drawn, Picture};
+use crate::ui::Surface;
 
 const WIDGET: &str = "GameMessageBox";
 const LABEL: &str = "MessageBoxLabel";
@@ -127,10 +127,6 @@ pub(super) struct Look {
     button: Option<Widget>,
 }
 
-/// A question drawn in the original's look.
-#[derive(Component)]
-pub(super) struct Restyled;
-
 pub(super) fn read(mut commands: Commands, loaded: Res<Loaded>) {
     let widgets = loaded.game.game_widgets();
     // Without the box in its layout, questions keep our look.
@@ -165,58 +161,49 @@ pub(super) fn read(mut commands: Commands, loaded: Res<Loaded>) {
     });
 }
 
-/// Draws each question that's up in the original's look in place of ours,
-/// its buttons answering as ours would.
-pub(super) fn restyle(
+/// Draws each question that's up and not drawn yet in the original's
+/// look, its buttons pressing its answers.
+pub(super) fn draw(
     mut commands: Commands,
     look: Res<Look>,
     mut drawing: Drawing,
-    asked: Query<(Entity, &Asking), Without<Restyled>>,
-    rows: Query<&Children>,
+    questions: Query<(Entity, &Asking, Option<&Answers>), Without<Drawn>>,
+    bodies: Query<&Children>,
     answers: Query<&Answer>,
 ) {
-    if asked.is_empty() {
+    if questions.is_empty() {
         return;
     }
     drawing.draw(|kit| {
-        for (root, asking) in &asked {
-            // What has more in it than words and answers, such as a field to
-            // type in, keeps our look, which draws it.
-            if rows.get(asking.body).is_ok_and(|b| !b.is_empty()) {
-                commands.entity(root).insert(Restyled);
+        for (root, question, offered) in &questions {
+            // What has more in it than words and answers, such as a field
+            // to type in, keeps our look, which draws it.
+            if bodies.get(question.body).is_ok_and(|b| !b.is_empty()) {
                 continue;
             }
-            let offered: Vec<(Entity, &Answer)> = (rows.get(asking.row).into_iter().flatten())
-                .filter_map(|&a| Some((a, answers.get(a).ok()?)))
+            let offered: Vec<(Entity, &Answer)> = (offered.into_iter())
+                .flat_map(Answers::iter)
+                .filter_map(|a| Some((a, answers.get(a).ok()?)))
                 .collect();
-            draw(&mut commands, root, asking, &offered, &look, kit);
-            // Ours stays, hidden, to answer as it would; its ids are the
-            // drawn buttons' now.
-            if let Ok(mut panel) = commands.get_entity(asking.panel) {
-                panel
-                    .entry::<Node>()
-                    .and_modify(|mut n| n.display = Display::None);
-            }
-            for (answer, _) in &offered {
-                commands.entity(*answer).remove::<ButtonId>();
-            }
+            boxed(&mut commands, root, &question.words, &offered, &look, kit);
             // Nothing's drawn behind the box.
-            commands.entity(root).insert((Restyled, Surface::Clear));
+            commands.entity(root).insert((Drawn, Surface::Clear));
         }
     });
 }
 
-/// Draws `asking` over `root` in the original's look, `offered` its
+/// Draws `words` over `root` in the original's look, `offered` its
 /// answers in order.
-fn draw(
+fn boxed(
     commands: &mut Commands,
     root: Entity,
-    asking: &Asking,
+    words: &str,
     offered: &[(Entity, &Answer)],
     look: &Look,
     kit: &mut Kit,
 ) {
     let stage = windows::stage(commands, root);
+    commands.entity(stage).insert(Picture);
     let (font, line) = match &look.label {
         Some(label) => {
             let font = kit.font(label);
@@ -226,9 +213,7 @@ fn draw(
         None => (None, 0.0),
     };
     let broken = match &font {
-        Some(font) => lines(&asking.words, look.sizes.max.x, |l| {
-            kit.letters.measure(font, l).0
-        }),
+        Some(font) => lines(words, look.sizes.max.x, |l| kit.letters.measure(font, l).0),
         None => vec![],
     };
     let widest = (broken.iter())
@@ -257,7 +242,7 @@ fn draw(
         // the box was sized for ([message-boxes](../../../../docs/spec/message-boxes.toml#text-drawn-lines)).
         let area = placed.text.right - placed.text.left;
         let words = match &font {
-            Some(font) => lines(&asking.words, area, |l| kit.letters.measure(font, l).0),
+            Some(font) => lines(words, area, |l| kit.letters.measure(font, l).0),
             None => vec![],
         };
         let words = words.join("\n");
@@ -278,9 +263,7 @@ fn draw(
         });
         let answer = *answer;
         let id = laid::button(commands, stage, (button, button_at), &said.id, false, kit)
-            .observe(move |_: On<Activate>, mut commands: Commands| {
-                commands.trigger(Activate { entity: answer });
-            })
+            .observe(drawn::presses(answer))
             .id();
         if let Some((label, part)) = words {
             let label_at = label.bounds(button_at);
@@ -299,30 +282,8 @@ fn draw(
     }
 }
 
-/// Gives each question ours to draw again as the original's interface
-/// comes down, its drawn box going with it.
-pub(super) fn leave(
-    mut commands: Commands,
-    asked: Query<(Entity, &Asking), With<Restyled>>,
-    rows: Query<&Children>,
-    answers: Query<&Answer>,
-    mut nodes: Query<&mut Node>,
-) {
-    for (root, asking) in &asked {
-        if let Ok(mut panel) = nodes.get_mut(asking.panel) {
-            panel.display = Display::Flex;
-        }
-        for &answer in rows.get(asking.row).into_iter().flatten() {
-            if let Ok(said) = answers.get(answer) {
-                commands
-                    .entity(answer)
-                    .insert(crate::ui::called(said.id.clone()));
-            }
-        }
-        (commands.entity(root))
-            .remove::<Restyled>()
-            .insert(Surface::Scrim);
-    }
+/// Forgets the box's layout as the original's interface comes down.
+pub(super) fn leave(mut commands: Commands) {
     commands.remove_resource::<Look>();
 }
 
@@ -365,40 +326,6 @@ mod tests {
         assert_eq!(p.size, Vec2::new(800.0, 600.0));
         assert_eq!(p.text.right - p.text.left, 704.0);
         assert_eq!(p.text.bottom - p.text.top, 600.0 - 96.0 - 96.0);
-    }
-
-    #[test]
-    fn leaving_gives_the_question_back_to_our_look() {
-        let mut app = App::new();
-        app.add_systems(Update, leave);
-        let world = app.world_mut();
-        let panel = world
-            .spawn(Node {
-                display: Display::None,
-                ..default()
-            })
-            .id();
-        let row = world.spawn_empty().id();
-        let said = Answer {
-            words: "Ok".into(),
-            id: "confirm.ok".into(),
-        };
-        let answer = world.spawn((said, ChildOf(row))).id();
-        let words = "Sure?".to_string();
-        let body = world.spawn_empty().id();
-        let asking = Asking {
-            words,
-            panel,
-            body,
-            row,
-        };
-        let root = world.spawn((asking, Restyled, Surface::Clear)).id();
-        app.update();
-        let world = app.world();
-        assert_eq!(world.get::<Node>(panel).unwrap().display, Display::Flex);
-        assert_eq!(world.get::<ButtonId>(answer).unwrap().0, "confirm.ok");
-        assert!(world.get::<Restyled>(root).is_none());
-        assert_eq!(world.get::<Surface>(root), Some(&Surface::Scrim));
     }
 
     #[test]

@@ -70,6 +70,9 @@ impl Plugin for OriginalHudPlugin {
                 chat::spawn.after(spawn),
                 confirm::read,
                 game_menu::read,
+                // What either interface drew before is drawn again in ours.
+                crate::confirm::redraw,
+                crate::pause::redraw,
                 connection::read,
                 file_dialog::read,
                 grey_icons,
@@ -84,6 +87,8 @@ impl Plugin for OriginalHudPlugin {
                 technologies::leave,
                 confirm::leave,
                 game_menu::leave,
+                crate::confirm::redraw,
+                crate::pause::redraw,
                 connection::leave,
                 file_dialog::leave,
             ),
@@ -96,8 +101,10 @@ impl Plugin for OriginalHudPlugin {
             (
                 match_textures,
                 (
-                    confirm::restyle.run_if(resource_exists::<confirm::Look>),
-                    game_menu::restyle.run_if(resource_exists::<game_menu::Look>),
+                    (confirm::draw.run_if(resource_exists::<confirm::Look>))
+                        .before(crate::confirm::Draw),
+                    (game_menu::draw.run_if(resource_exists::<game_menu::Look>))
+                        .before(crate::pause::Draw),
                     fit_view,
                     messages::letter,
                     lettering::scale,

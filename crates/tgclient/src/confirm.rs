@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 
 use crate::Screen;
+use crate::drawn::{self, Drawn, Picture};
 use crate::ui::{self, Font, layer};
 
 /// What the dialog's buttons say, and the game's question.
@@ -37,28 +38,51 @@ impl Words {
 
 words_default!(Words);
 
-/// The scrim a question is asked on, which goes when it's answered.
+/// The scrim a question, or a dialog asked like one, is up on, which
+/// Escape takes down.
 #[derive(Component)]
 pub(crate) struct Question;
 
-/// What a [`Question`] asks, for an interface that draws it its own way:
-/// its words, the box our interface draws it in, what else is put in that
-/// box, and the row its answers go in.
+/// What a [`Question`] asks, and what's put in its box with it, such as a
+/// field to type in. Its [`Answers`] are what it can be answered with.
+/// Either interface draws it ([`drawn`](crate::drawn)), and it goes when
+/// answered.
 #[derive(Component)]
 pub(crate) struct Asking {
     pub words: String,
-    pub panel: Entity,
     pub body: Entity,
-    pub row: Entity,
 }
 
-/// An answer to a [`Question`]: its words and what it's
-/// [`called`](ui::called).
+/// One of a [`Question`]'s answers: its words, what it's
+/// [`called`](ui::called), and whether it's the one marked as the
+/// default. Pressing it is triggering [`Activate`] on it.
 #[derive(Component)]
 pub(crate) struct Answer {
     pub words: String,
     pub id: String,
+    pub default: bool,
 }
+
+/// The [`Question`] an [`Answer`] answers.
+#[derive(Component)]
+#[relationship(relationship_target = Answers)]
+pub(crate) struct AnswerTo(pub Entity);
+
+/// A [`Question`]'s answers, in the order they're offered.
+#[derive(Component)]
+#[relationship_target(relationship = AnswerTo, linked_spawn)]
+pub(crate) struct Answers(Vec<Entity>);
+
+impl Answers {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = Entity> + '_ {
+        self.0.iter().copied()
+    }
+}
+
+/// Where questions are drawn, after the original's interface has drawn
+/// those it draws.
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Draw;
 
 pub struct ConfirmPlugin;
 
@@ -67,10 +91,15 @@ impl Plugin for ConfirmPlugin {
         // Ahead of everything else that reads Escape, so the press that
         // cancels a question doesn't also close what it was asked over; but
         // not under the console, whose Escape it is.
-        app.init_resource::<Confirming>().add_systems(
-            PreUpdate,
-            cancel.after(InputSystems).run_if(crate::console::closed),
-        );
+        app.init_resource::<Confirming>()
+            .add_systems(
+                PreUpdate,
+                cancel.after(InputSystems).run_if(crate::console::closed),
+            )
+            .add_systems(
+                PostUpdate,
+                draw.in_set(Draw).before(bevy::ui::UiSystems::Prepare),
+            );
     }
 }
 
@@ -104,24 +133,26 @@ pub fn confirm<M>(
         nothing,
     );
     // Escape answers Cancel, so it's the one marked as the default.
-    commands.entity(cancel).insert(ui::Chosen(true));
+    commands
+        .entity(cancel)
+        .entry::<Answer>()
+        .and_modify(|mut a| a.default = true);
 }
 
 /// What an answer that only takes its question down does.
 pub fn nothing(_: On<Activate>) {}
 
-/// A question put up, and the row its answers go in.
+/// A question put up.
 #[derive(Clone, Copy)]
 pub struct Asked {
     root: Entity,
-    row: Entity,
-    dialog: Entity,
+    body: Entity,
 }
 
 impl Asked {
-    /// The box the question is in, to put more in under it.
+    /// Where to put more in the question's box, under the question.
     pub fn dialog(&self) -> Entity {
-        self.dialog
+        self.body
     }
 
     /// What takes the question down when despawned.
@@ -133,33 +164,13 @@ impl Asked {
 /// Puts `question` up on `screen` with no answers yet: [`offer`] adds
 /// them. Escape or leaving the screen takes it down.
 pub fn ask(commands: &mut Commands, screen: Screen, question: impl Into<String>) -> Asked {
-    let question = question.into();
     let root = commands
         .spawn((Question, DespawnOnExit(screen), ui::scrim(layer::QUESTION)))
         .id();
-    let dialog = commands
-        .spawn((
-            ChildOf(root),
-            ui::panel(
-                ui::Surface::Panel,
-                Node {
-                    width: px(480),
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
-                    padding: UiRect::all(px(32)),
-                    row_gap: px(32),
-                    border: UiRect::all(px(1)),
-                    ..default()
-                },
-            ),
-            ui::Edge::Card,
-        ))
-        .id();
-    commands.spawn((ui::text(question.clone(), Font::Question), ChildOf(dialog)));
     // What's put in the box goes between the question and the answers.
     let body = commands
         .spawn((
-            ChildOf(dialog),
+            ChildOf(root),
             Node {
                 width: percent(100),
                 flex_direction: FlexDirection::Column,
@@ -168,27 +179,11 @@ pub fn ask(commands: &mut Commands, screen: Screen, question: impl Into<String>)
             },
         ))
         .id();
-    let row = commands
-        .spawn((
-            ChildOf(dialog),
-            Node {
-                width: percent(100),
-                column_gap: px(32),
-                ..default()
-            },
-        ))
-        .id();
     commands.entity(root).insert(Asking {
-        words: question,
-        panel: dialog,
+        words: question.into(),
         body,
-        row,
     });
-    Asked {
-        root,
-        row,
-        dialog: body,
-    }
+    Asked { root, body }
 }
 
 /// Adds an answer saying `words` to a question, called `id` for the
@@ -200,20 +195,85 @@ pub fn offer<M>(
     id: &str,
     then: impl IntoEntityObserver<M>,
 ) -> Entity {
-    let Asked { root, row, .. } = asked;
+    let root = asked.root;
     // Already gone if Escape or another answer took it down this frame.
     let dismiss = move |_: On<Activate>, mut commands: Commands| {
         commands.entity(root).try_despawn();
     };
-    let said = Answer {
-        words: words.clone(),
+    let answer = Answer {
+        words,
         id: id.to_string(),
+        default: false,
     };
     commands
-        .spawn((answer(words), ui::called(id), said, ChildOf(row)))
+        .spawn((answer, AnswerTo(root)))
         .observe(then)
         .observe(dismiss)
         .id()
+}
+
+/// Draws in our look each question that's up and not drawn yet: a box
+/// with the question, what's put in with it, and a row of its answers.
+pub(crate) fn draw(
+    mut commands: Commands,
+    questions: Query<(Entity, &Asking, Option<&Answers>), Without<Drawn>>,
+    answers: Query<&Answer>,
+) {
+    for (root, question, offered) in &questions {
+        let dialog = commands
+            .spawn((
+                ChildOf(root),
+                Picture,
+                ui::panel(
+                    ui::Surface::Panel,
+                    Node {
+                        width: px(480),
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Center,
+                        padding: UiRect::all(px(32)),
+                        row_gap: px(32),
+                        border: UiRect::all(px(1)),
+                        ..default()
+                    },
+                ),
+                ui::Edge::Card,
+            ))
+            .id();
+        let words = ui::text(question.words.clone(), Font::Question);
+        commands.spawn((words, ChildOf(dialog)));
+        commands.entity(dialog).add_child(question.body);
+        let row = commands
+            .spawn((
+                ChildOf(dialog),
+                Node {
+                    width: percent(100),
+                    column_gap: px(32),
+                    ..default()
+                },
+            ))
+            .id();
+        for entity in offered.into_iter().flat_map(Answers::iter) {
+            let Ok(said) = answers.get(entity) else {
+                continue;
+            };
+            let button = (answer(said.words.clone()), ui::called(&said.id));
+            let mut button = commands.spawn((button, ChildOf(row)));
+            if said.default {
+                button.insert(ui::Chosen(true));
+            }
+            button.observe(drawn::presses(entity));
+        }
+        commands.entity(root).insert((Drawn, ui::Surface::Scrim));
+    }
+}
+
+/// Takes down how each question that's up is drawn, for the interface up
+/// next to draw it, keeping what was put in its box.
+pub(crate) fn redraw(mut commands: Commands, questions: Query<(Entity, &Asking), With<Drawn>>) {
+    for (root, question) in &questions {
+        commands.entity(question.body).try_insert(ChildOf(root));
+    }
+    commands.run_system_cached(drawn::redraw::<Asking>);
 }
 
 /// A [`ui::button`] sharing its row equally with the other answers.
@@ -273,6 +333,7 @@ mod tests {
             },
         );
         world.flush();
+        app.update();
         app
     }
 
@@ -318,5 +379,24 @@ mod tests {
         assert!(!answered(&app) && !asking(&mut app));
         let keys = app.world().resource::<ButtonInput<KeyCode>>();
         assert!(!keys.just_pressed(KeyCode::Escape));
+    }
+
+    #[test]
+    fn drawing_it_afresh_keeps_what_was_put_in_its_box() {
+        let mut app = app();
+        let world = app.world_mut();
+        let mut asked = world.query_filtered::<&Asking, With<Drawn>>();
+        let body = asked.single(world).unwrap().body;
+        let field = world.spawn(ChildOf(body)).id();
+        world.run_system_cached(redraw).unwrap();
+        app.update();
+        let world = app.world_mut();
+        assert!(world.get_entity(field).is_ok());
+        let mut pictures = world.query_filtered::<&Children, With<Picture>>();
+        let pictures: Vec<_> = pictures.iter(world).collect();
+        assert_eq!(pictures.len(), 1, "drawn again, once");
+        assert!(pictures[0].contains(&body));
+        press(&mut app, "Ok");
+        assert!(answered(&app) && !asking(&mut app));
     }
 }

@@ -11,8 +11,7 @@ use bevy::ui_widgets::Activate;
 use super::{Opening, Purpose, SINGLE_MAP_EXTENSION, Words};
 use crate::campaigns::{Campaigns, Playing, Progress};
 use crate::messages::MessageLog;
-use crate::pause::Entry;
-use crate::ui::{self, Font, SpawnButton};
+use crate::pause::{self, Role};
 use crate::{Data, Loaded, Orders, Raising, Screen, Sim, lobby};
 
 /// The user folder: where the options are kept, which saves go beside.
@@ -56,32 +55,23 @@ pub(crate) fn can_load(world: &World) -> bool {
     !world.resource::<Orders>().multiplayer() && folder(world).is_some()
 }
 
-/// Puts Load and Save in the game menu's `column`, after its first entry,
-/// greyed where they can't be used.
-pub(crate) fn add_buttons(world: &mut World, column: Entity) {
+/// Adds Load and Save to the game menu on `overlay`, greyed where they
+/// can't be used.
+pub(crate) fn add_entries(world: &mut World, overlay: Entity) {
     let strings = (world.get_resource::<Data>()).map_or_else(Default::default, |d| d.0.strings());
     let said = crate::ui::said(&strings);
     let load = said("game_menu_ButtonLoad_Client_View_text", "Load");
     let save = said("game_menu_ButtonSave_Client_View_text", "Save");
     let (loadable, savable) = (can_load(world), can_save(world));
     let mut commands = world.commands();
-    let load_entry = Entry::new("ButtonLoad", load.clone());
-    let load = match loadable {
-        true => (commands.spawn_button(column, load, Font::Large, "pause.load", open_load)).id(),
-        false => commands
-            .spawn((ui::disabled(load, Font::Large), ChildOf(column)))
-            .id(),
-    };
-    let save_entry = Entry::new("ButtonSave", save.clone());
-    let save = match savable {
-        true => (commands.spawn_button(column, save, Font::Large, "pause.save", open_save)).id(),
-        false => commands
-            .spawn((ui::disabled(save, Font::Large), ChildOf(column)))
-            .id(),
-    };
-    commands.entity(load).insert(load_entry);
-    commands.entity(save).insert(save_entry);
-    commands.entity(column).insert_children(1, &[load, save]);
+    match loadable {
+        true => pause::offer(&mut commands, overlay, Role::Load, load, open_load),
+        false => pause::grey(&mut commands, overlay, Role::Load, load),
+    }
+    match savable {
+        true => pause::offer(&mut commands, overlay, Role::Save, save, open_save),
+        false => pause::grey(&mut commands, overlay, Role::Save, save),
+    }
     world.flush();
 }
 
