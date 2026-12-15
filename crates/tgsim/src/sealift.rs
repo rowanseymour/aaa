@@ -29,6 +29,12 @@ const ARRIVED: f32 = 0.1;
 /// before it's sent after it again.
 const FOLLOW: f32 = 1.0;
 
+/// How often an unloading boat looks to put the next out, or whether
+/// all it put out are at their places ([deliveries#deployment-delay]).
+///
+/// [deliveries#deployment-delay]: ../../../docs/spec/deliveries.toml
+const LOOK: f32 = 0.3;
+
 /// What a boat has aboard.
 #[derive(Clone)]
 enum Aboard {
@@ -59,6 +65,8 @@ pub enum Leg {
     Out,
     /// Putting out what it brings, the next at this game time.
     Unloading(f32),
+    /// All put out, waiting till none is still walking to its place.
+    Waiting,
     /// Sailing back to where it came from.
     Back,
     /// Back where it came from with what it brought still aboard, which
@@ -73,6 +81,7 @@ pub enum Leg {
 crate::hash::digest_enum!(Leg {
     Out,
     Unloading(at),
+    Waiting,
     Back,
     Stranded,
     Adrift,
@@ -103,6 +112,9 @@ pub struct Boat {
     released: usize,
     /// Whether what it put out has been sent on.
     sent: bool,
+    /// When, unloading, it next looks to put the next out or to go.
+    look: f32,
+    walkers: Walkers,
     sealift: Sealift,
     /// The template of what it brings.
     template: Id,
@@ -111,10 +123,33 @@ pub struct Boat {
 }
 
 crate::hash::digest!(Boat {
-    unit, owner, from, ship, landing, sent_to, paid, leg, aboard, released, sent, template, name,
+    unit, owner, from, ship, landing, sent_to, paid, leg, aboard, released, sent, look, walkers,
+    template, name,
 } skip {
     // Fixed by the game's data.
     sealift,
+});
+
+/// What a boat put out that's still walking to its place, as its actor
+/// state `unloading` tells it: held while any is, by a count of them,
+/// which a save doesn't keep ([saved-games#load-walking-out]).
+///
+/// [saved-games#load-walking-out]: ../../../docs/spec/saved-games.toml
+#[derive(Clone, Default)]
+struct Walkers {
+    /// How many it's put out that haven't yet ended their walks, as it
+    /// counts them, from none after loading.
+    count: usize,
+    /// How many were walking out of it when last looked at.
+    seen: usize,
+    /// Whether it holds the state.
+    holding: bool,
+}
+
+crate::hash::digest!(Walkers {
+    count,
+    seen,
+    holding
 });
 
 /// What a save keeps of a boat's trip ([saved-games#save-boat]).
@@ -141,8 +176,9 @@ pub struct SavedTrip {
     pub regiment: Option<u32>,
     /// When it puts the next out, if it's unloading.
     pub unloading: Option<f32>,
-    /// Whether any it's put out is still walking to its place.
-    pub walking: bool,
+    /// Whether it holds the actor state `unloading`, any it's put out
+    /// still walking to its place.
+    pub holding: bool,
     /// The name a trigger gave what it brings, empty for none.
     pub name: String,
 }
@@ -217,6 +253,8 @@ impl World {
             aboard: Aboard::Cargo(Cargo::Organization(Box::new(organization))),
             released: 0,
             sent: false,
+            look: 0.0,
+            walkers: Walkers::default(),
             sealift,
             template: template.clone(),
             name: name.to_string(),
@@ -292,6 +330,8 @@ impl World {
             aboard: Aboard::Cargo(Cargo::Organization(Box::new(organization))),
             released: 0,
             sent: false,
+            look: 0.0,
+            walkers: Walkers::default(),
             sealift,
             template: template.clone(),
             name: String::new(),
@@ -371,6 +411,7 @@ impl World {
                 (false, members, unloading)
             }
             (_, Leg::Unloading(due)) => (true, boat.released, Some(due)),
+            (_, Leg::Waiting) => (true, members, Some(self.time)),
             _ => (true, members, None),
         };
         SavedTrip {
@@ -388,7 +429,7 @@ impl World {
                 .filter(|&r| !self.lone(r))
                 .map(|r| self.organizations[r].id),
             unloading,
-            walking: self.walking_out_of(self.units[boat.unit].id),
+            holding: boat.walkers.holding,
             name: boat.name.clone(),
         }
     }
@@ -451,6 +492,7 @@ impl World {
                     None => (Aboard::Lost, transport.delivered as usize),
                 };
                 let leg = match saved.unloading {
+                    Some(_) if all_out => Leg::Waiting,
                     Some(due) => Leg::Unloading(due),
                     None => Leg::Back,
                 };
@@ -477,6 +519,11 @@ impl World {
                 aboard,
                 released,
                 sent,
+                look: self.time,
+                walkers: Walkers {
+                    holding: saved.holding,
+                    ..Default::default()
+                },
                 sealift,
                 template,
                 name: transport.delivered_name.clone().unwrap_or_default(),
@@ -535,9 +582,10 @@ impl World {
             match boat.leg {
                 Leg::Out if !self.underway(r) => {
                     self.boats[b].leg = Leg::Unloading(self.time);
+                    self.boats[b].look = self.time;
                     self.unload(b);
                 }
-                Leg::Unloading(_) => self.unload(b),
+                Leg::Unloading(_) | Leg::Waiting => self.unload(b),
                 // One that put nothing ashore stays, as the game has it.
                 Leg::Back if !self.underway(r) && self.boats[b].cargo().is_some() => {
                     self.boats[b].leg = Leg::Stranded;
@@ -562,26 +610,68 @@ impl World {
         }
     }
 
-    /// Puts out what the boat at `b` brings that's due, and sends it back
-    /// once there's no more.
+    /// Has the boat at `b`, unloading, look every [`LOOK`] for the next
+    /// to put out once `deployment_delay` has passed since the last, and
+    /// once there's no more and none it put out is still walking to its
+    /// place, sends it back ([deliveries#deployment-delay],
+    /// [deliveries#boat-returns], [deliveries#trigger-boat-returns]).
+    ///
+    /// [deliveries#deployment-delay]: ../../../docs/spec/deliveries.toml
+    /// [deliveries#boat-returns]: ../../../docs/spec/deliveries.toml
+    /// [deliveries#trigger-boat-returns]: ../../../docs/spec/deliveries.toml
     fn unload(&mut self, b: usize) {
-        while let Leg::Unloading(due) = self.boats[b].leg {
-            if due > self.time + crate::TICK / 100.0 {
-                return;
-            }
-            let more = self.put_ashore(b);
-            let boat = &mut self.boats[b];
-            if !more {
-                boat.leg = Leg::Back;
-                let (r, from) = (self.units[boat.unit].organization, boat.from);
-                match boat.ship {
-                    Some(_) => self.sail_home(b),
-                    None => self.order_move(r, from, None),
-                }
-                return;
-            }
-            boat.leg = Leg::Unloading(due + boat.sealift.delay);
+        self.count_walkers(b);
+        let soon = self.time + crate::TICK / 100.0;
+        let boat = &mut self.boats[b];
+        if boat.look > soon {
+            return;
         }
+        while boat.look <= soon {
+            boat.look += LOOK;
+        }
+        if let Leg::Unloading(due) = boat.leg {
+            if due > soon {
+                return;
+            }
+            if self.put_ashore(b) {
+                let boat = &mut self.boats[b];
+                boat.leg = Leg::Unloading(self.time + boat.sealift.delay);
+                return;
+            }
+            self.boats[b].leg = Leg::Waiting;
+        }
+        let boat = &mut self.boats[b];
+        if boat.walkers.holding {
+            return;
+        }
+        boat.leg = Leg::Back;
+        let (r, from) = (self.units[boat.unit].organization, boat.from);
+        match boat.ship {
+            Some(_) => self.sail_home(b),
+            None => self.order_move(r, from, None),
+        }
+    }
+
+    /// Counts off those the boat at `b` put out that have ended their
+    /// walks, or died on them, since it last looked, letting go of the
+    /// state `unloading` once its count of them is down to none, even
+    /// with some it didn't count, saved walking, still on their way
+    /// ([saved-games#load-walking-out]).
+    ///
+    /// [saved-games#load-walking-out]: ../../../docs/spec/saved-games.toml
+    fn count_walkers(&mut self, b: usize) {
+        let id = self.units[self.boats[b].unit].id;
+        let walking = (self.units.iter())
+            .filter(|u| u.alive() && u.moving() && u.walked_out_of == Some(id))
+            .count();
+        let walkers = &mut self.boats[b].walkers;
+        if walking < walkers.seen {
+            walkers.count = walkers.count.saturating_sub(walkers.seen - walking);
+            if walkers.count == 0 {
+                walkers.holding = false;
+            }
+        }
+        walkers.seen = walking;
     }
 
     /// Puts out the next of what the boat at `b` brings, its organization
@@ -621,6 +711,9 @@ impl World {
         unit.take(vec![place], true);
         (unit.walking_out, unit.walked_out_of) = (true, Some(out_of));
         unit.stepped_from = Some((made, facing));
+        let walkers = &mut self.boats[b].walkers;
+        (walkers.count, walkers.seen, walkers.holding) =
+            (walkers.count + 1, walkers.seen + 1, true);
         true
     }
 
@@ -820,10 +913,10 @@ mod tests {
         assert_eq!(w.organizations[r].hq, None);
         let named = ("Marines".to_string(), w.organizations[r].id);
         assert!(w.triggers.names.contains(&named));
-        // One more every half second.
-        run(&mut w, 0.5);
+        // One more at the boat's look after each half second.
+        run(&mut w, 0.7);
         assert_eq!(out(&w), 2);
-        run(&mut w, 0.5);
+        run(&mut w, 0.7);
         assert_eq!(out(&w), 3);
         // Then back where it came from, and gone.
         run_until(&mut w, 30.0, |w| w.boats[0].leg == Leg::Over);
@@ -834,6 +927,55 @@ mod tests {
         run_until(&mut w, 60.0, |w| !w.underway(r));
         let at = w.organizations[r].position;
         assert!(at[0] > 54.0 && at[0] < 61.0, "{at:?}");
+    }
+
+    /// When each of what the boat at `b` brings was put out, by running
+    /// `w` until all are out.
+    fn put_out_times(w: &mut World, b: usize) -> Vec<f32> {
+        let mut times = Vec::new();
+        run_until(w, 60.0, |w| {
+            while times.len() < w.boats[b].released {
+                times.push(w.time);
+            }
+            w.boats[b].released == 3
+        });
+        while times.len() < w.boats[b].released {
+            times.push(w.time);
+        }
+        times
+    }
+
+    #[test]
+    fn a_boat_puts_its_cargo_out_at_its_looks_after_each_delay() {
+        // `deliveries#deployment-delay`
+        let mut w = coast();
+        assert!(sail(&mut w, "company", [70.0, 40.0], [30.0, 40.0], ""));
+        let times = put_out_times(&mut w, 0);
+        for pair in times.windows(2) {
+            let apart = pair[1] - pair[0];
+            assert!((0.55..=0.7).contains(&apart), "{times:?}");
+        }
+    }
+
+    #[test]
+    fn a_boat_waits_for_all_it_put_out_to_reach_their_places_before_sailing_back() {
+        // `deliveries#trigger-boat-returns`
+        let mut w = coast();
+        assert!(sail(&mut w, "company", [70.0, 40.0], [30.0, 40.0], ""));
+        put_out_times(&mut w, 0);
+        let boat = w.units[w.boats[0].unit].id;
+        let mut walked = false;
+        run_until(&mut w, 30.0, |w| {
+            if w.boats[0].leg == Leg::Back {
+                return true;
+            }
+            walked |= w.walking_out_of(boat);
+            assert!(matches!(w.boats[0].leg, Leg::Unloading(_) | Leg::Waiting));
+            false
+        });
+        assert!(walked);
+        assert!(!w.walking_out_of(boat));
+        assert!(!w.saved_trip(0).holding);
     }
 
     #[test]
@@ -923,6 +1065,7 @@ mod tests {
                 hq: Some(0),
             },
             unloading: trip.unloading,
+            holding: trip.holding,
         }
     }
 
@@ -1007,6 +1150,34 @@ mod tests {
     }
 
     #[test]
+    fn a_boat_saved_waiting_sails_back_once_the_first_it_put_out_is_in_place() {
+        // `saved-games#load-boat-waits`
+        let mut w = resumed(|w| w.boats[0].leg == Leg::Waiting);
+        assert_eq!(w.boats[0].leg, Leg::Waiting);
+        let boat = w.units[w.boats[0].unit].id;
+        let walking = |w: &World| {
+            (w.units.iter())
+                .filter(|u| u.alive() && u.moving() && u.walked_out_of == Some(boat))
+                .count()
+        };
+        let before = walking(&w);
+        assert!(before > 1, "{before}");
+        run_until(&mut w, 30.0, |w| w.boats[0].leg == Leg::Back);
+        assert!(walking(&w) > 0, "it waited for all of them");
+        assert!(walking(&w) < before);
+
+        // Saved holding it with none walking, it waits for good.
+        let mut w = resumed(|w| w.boats[0].leg == Leg::Waiting);
+        for unit in &mut w.units {
+            if unit.walked_out_of == Some(boat) {
+                unit.halt();
+            }
+        }
+        run(&mut w, 10.0);
+        assert_eq!(w.boats[0].leg, Leg::Waiting);
+    }
+
+    #[test]
     fn a_saved_boat_tells_its_way_out_from_its_way_back() {
         let w = coast();
         let mut sailing = w.clone();
@@ -1020,14 +1191,14 @@ mod tests {
         run(&mut sailing, 1.0);
         let out = sailing.saved_trip(0);
         assert!(!out.started && out.delivered == 0 && out.unloading.is_none());
-        assert!(!out.walking);
+        assert!(!out.holding);
         // `saved-games#save-walking-out`
         run_until(&mut sailing, 60.0, |w| w.boats[0].released == 1);
         let r = sailing.boats[0].organization().unwrap();
         let first = sailing.organizations[r].units[0];
         let deploy = sailing.unit_midway(first).deploy.unwrap();
         assert_eq!(deploy.from, sailing.units[sailing.boats[0].unit].id);
-        assert!(sailing.saved_trip(0).walking);
+        assert!(sailing.saved_trip(0).holding);
         run_until(&mut sailing, 60.0, |w| w.boats[0].leg == Leg::Back);
         let back = sailing.saved_trip(0);
         assert!(back.started && back.delivered == 3 && back.unloading.is_none());

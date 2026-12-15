@@ -59,11 +59,6 @@ const TRANSPORT: u32 = PLANE_OUT;
 /// [saved-games#save-walking-out]: ../../../docs/spec/saved-games.toml
 const WALKING_OUT: u32 = PLANE_OUT | 1 << 18;
 const BLOCKING: u32 = 1 << 10;
-/// The state bit, `unloading`, of a building or boat while what it put
-/// out is still walking to its place ([saved-games#save-walking-out]).
-///
-/// [saved-games#save-walking-out]: ../../../docs/spec/saved-games.toml
-const UNLOADING: u64 = 1 << 38;
 /// A projectile's reason for an attack and a bombardment
 /// ([combat#kinds-of-use]).
 ///
@@ -883,7 +878,7 @@ impl Saving<'_> {
         let Some(actor) = thing.actor_mut() else {
             return;
         };
-        mark_unloading(actor, trip.walking);
+        mark_unloading(actor, trip.holding);
         let arrangement = self.raising.arrangement(trip.cargo.as_str());
         // Empty slots are passed over, so the next is one past the slot
         // of the last put out.
@@ -1449,10 +1444,10 @@ fn mark_walking(thing: &mut Thing, was: bool, walking: bool) {
 
 /// Sets or clears a building's or boat's `unloading` state bit, as what
 /// it put out is still walking to its place or not.
-fn mark_unloading(actor: &mut Actor, walking: bool) {
-    match walking {
-        true => actor.states |= UNLOADING,
-        false => actor.states &= !UNLOADING,
+fn mark_unloading(actor: &mut Actor, holding: bool) {
+    match holding {
+        true => actor.states |= Actor::UNLOADING,
+        false => actor.states &= !Actor::UNLOADING,
     }
 }
 
@@ -1892,9 +1887,9 @@ mod tests {
         let actor = boat.actor_mut().unwrap();
         let before = actor.states;
         mark_unloading(actor, true);
-        assert_eq!(actor.states, before | UNLOADING);
+        assert_eq!(actor.states, before | Actor::UNLOADING);
         mark_unloading(actor, false);
-        assert_eq!(actor.states, before & !UNLOADING);
+        assert_eq!(actor.states, before & !Actor::UNLOADING);
     }
 
     #[test]

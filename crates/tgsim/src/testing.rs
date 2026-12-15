@@ -132,7 +132,7 @@ pub(crate) fn run(world: &mut World, seconds: f32) {
 }
 
 /// Ticks `w` until `done`, failing after `seconds`.
-pub(crate) fn run_until(w: &mut World, seconds: f32, done: impl Fn(&World) -> bool) {
+pub(crate) fn run_until(w: &mut World, seconds: f32, mut done: impl FnMut(&World) -> bool) {
     let end = w.time + seconds;
     while !done(w) {
         assert!(w.time < end, "not done in {seconds}s");
