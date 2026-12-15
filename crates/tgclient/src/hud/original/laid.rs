@@ -18,7 +18,7 @@ use super::lettering::{LayoutScale, Letters, PLAIN};
 pub(crate) const ROW: f32 = 20.0;
 
 const ITEMS: &str = "ItemPanel";
-const SCROLL_BAR: &str = "ScrollBar";
+const SCROLL_BAR: &str = "SCROLLBAR";
 
 /// A node standing for the layouts' screen, fitted to the window's
 /// largest rectangle of its shape, what's drawn by its layout within it.
@@ -321,7 +321,7 @@ fn strip(
 /// A horizontal strip's picture, its ends either side of its centre
 /// repeated, as wide as `at` and as tall as its ends, and where it goes:
 /// across `at`, centred down it.
-fn stripped(
+pub(crate) fn stripped(
     at: Rect,
     element: &ViewElement,
     pictures: &mut Pictures,
@@ -458,9 +458,27 @@ pub(crate) fn scrolling(
     pictures: &mut Pictures,
 ) -> Entity {
     let (viewport_widget, viewport_at) = viewport(panel, at);
-    let items_at = items(panel, at);
-    let bar = viewport_widget.and_then(|v| v.child(SCROLL_BAR));
-    let bar_at = bar.map(|b| b.bounds(viewport_at));
+    let bar = viewport_widget.and_then(scroll_bar);
+    let bar = bar.map(|b| (b, b.bounds(viewport_at)));
+    scroller(commands, stage, items(panel, at), bar, pictures)
+}
+
+/// The scroll bar among a widget's own.
+pub(crate) fn scroll_bar(widget: &Widget) -> Option<&Widget> {
+    (widget.children.iter()).find(|c| c.kind.as_deref() == Some(SCROLL_BAR))
+}
+
+/// A scrolling box over `items_at`, and the scroll bar `bar` at its
+/// place, hidden until what's in the box is taller than it. Gives the
+/// column its items go in.
+pub(crate) fn scroller(
+    commands: &mut Commands,
+    stage: Entity,
+    items_at: Rect,
+    bar: Option<(&Widget, Rect)>,
+    pictures: &mut Pictures,
+) -> Entity {
+    let (bar, bar_at) = (bar.map(|b| b.0), bar.map(|b| b.1));
     let bar_node = commands
         .spawn((
             Laid::over(bar_at.unwrap_or(items_at), Vec2::ZERO),

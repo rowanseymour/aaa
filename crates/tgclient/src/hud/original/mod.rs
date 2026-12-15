@@ -26,6 +26,7 @@ mod chat;
 mod confirm;
 pub(crate) mod connection;
 mod experience;
+pub(crate) mod file_dialog;
 mod game_menu;
 mod groups;
 pub(crate) mod laid;
@@ -69,6 +70,7 @@ impl Plugin for OriginalHudPlugin {
                 confirm::read,
                 game_menu::read,
                 connection::read,
+                file_dialog::read,
                 grey_icons,
                 crate::object_display::redraw,
             ),
@@ -82,6 +84,7 @@ impl Plugin for OriginalHudPlugin {
                 confirm::leave,
                 game_menu::leave,
                 connection::leave,
+                file_dialog::leave,
             ),
         )
         .add_systems(OnExit(crate::Screen::Match), |mut commands: Commands| {
@@ -135,6 +138,9 @@ impl Plugin for OriginalHudPlugin {
                         .run_if(resource_exists::<technologies::Lines>)
                         .run_if(resource_exists::<crate::technologies::Listed>),
                     chat::show,
+                    file_dialog::show_rows,
+                    file_dialog::fill_preview
+                        .run_if(resource_exists_and_changed::<crate::saves::Dialog>),
                     (laid::show_buttons, laid::show_bars),
                 )
                     .in_set(super::Draw),

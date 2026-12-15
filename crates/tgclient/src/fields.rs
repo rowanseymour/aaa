@@ -11,6 +11,12 @@ use crate::ui::{Font, Surface, Theme, card, clickable, padded, text};
 
 pub struct FieldsPlugin;
 
+/// The blue the original lights a box's selected text with
+/// ([file-dialogs#name-box]).
+///
+/// [file-dialogs#name-box]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/file-dialogs.toml
+const ORIGINAL_LIT: Color = Color::srgb(0.2, 0.3, 0.75);
+
 impl Plugin for FieldsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Focused>()
@@ -32,6 +38,9 @@ pub struct Field {
     /// Whether all of its text is selected, so the first key typed
     /// replaces it. Pressing the field lets it go.
     pub selected: bool,
+    /// Whether it's drawn as the original's boxes are: an upright caret,
+    /// and its text lit blue while selected.
+    pub original: bool,
 }
 
 /// The field that has the keyboard, if one has.
@@ -137,9 +146,10 @@ fn show(
             false => field.text.clone(),
         };
         if focused.0 == Some(entity) && !field.selected {
-            shown.push('_');
+            shown.push(if field.original { '|' } else { '_' });
         }
         let lit = match (field.selected, &theme) {
+            (true, _) if field.original => ORIGINAL_LIT,
             (true, Some(theme)) => theme.surface(Surface::Accent),
             _ => Color::NONE,
         };
