@@ -282,7 +282,14 @@ fn draw(
         laid::elements(commands, stage, frame, at, kit);
     }
     if let Some(label) = &look.label {
-        let words = broken.join("\n");
+        // Drawn broken to fit its area, which may take more lines than
+        // the box was sized for ([message-boxes](../../../../docs/spec/message-boxes.toml#text-drawn-lines)).
+        let area = placed.text.right - placed.text.left;
+        let words = match &font {
+            Some(font) => lines(&asking.words, area, |l| kit.letters.measure(font, l).0),
+            None => vec![],
+        };
+        let words = words.join("\n");
         let text_at = Laid::over(within(placed.text), Vec2::ZERO);
         laid::label(commands, stage, text_at, label, words, kit);
     }
