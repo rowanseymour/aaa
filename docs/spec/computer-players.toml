@@ -969,7 +969,12 @@ under = "Fighting"
 [[topic.rule]]
 id = "region-attack-target"
 tags = ["code"]
-text = '''A region's attack goal targets the most valuable enemy thing it knows of there: a unit or building it can see, or one it remembers seeing (a remembered one is attacked at the region's centre). A thing counts if its side is at war with the computer player's, it's alive and it can be attacked. A target in a city makes the city the target.'''
+text = '''A region's attack goal targets the most valuable enemy thing it knows of there: a unit or building it can see, or one it remembers seeing. A thing counts if its side is at war with the computer player's, it's alive and it can be attacked. Its units are each given a move onto the target ([move onto an enemy](combat.toml#move-onto-enemy)), which becomes an attack for those that can attack it; a remembered target, having no thing to aim at, gives a plain move to the region's centre. A target that has died by the time orders are given is picked afresh, and with nothing left to attack in the region no orders go out.'''
+
+[[topic.rule]]
+id = "region-attack-city-target"
+tags = ["code", "data"]
+text = '''In AA a target in a city is attacked where it stands, like any other: a city's building, the city centre and a unit inside the city's zone alike, whoever holds the city. Nothing turns the attack on the city as a whole or tries to take it; a building changes hands only as capture by damage has it ([buildings](buildings.toml)). In Kohan II, a target that is part of a settlement is attacked at that settlement's centre instead, the goal's priority still the target's own worth; AA has no settlements (its cities aren't one), so this never happens there.'''
 
 [[topic.rule]]
 id = "attack-priority"
@@ -979,7 +984,7 @@ text = '''Its priority is the target's worth ([Worth](#worth)) + its `[ActorPrio
 [[topic.rule]]
 id = "thing-attack-goal"
 tags = ["code"]
-text = '''A thing's attack goal (from an attack flare on it, unit or building alike) has the flares' priority + the thing's worth while it's seen or remembered; it ends when no flare is left. Its units go at the thing itself, a building in a city too (not at the city, as a region's attack does). The same flare also adds to the region attack goals around it, as above.'''
+text = '''A thing's attack goal (from an attack flare on it, unit or building alike) has the flares' priority + the thing's worth while it's seen or remembered; it ends when no flare is left. Its units go at the thing itself, in Kohan II a settlement's part too (not at its centre, as a region's attack does). The same flare also adds to the region attack goals around it, as above.'''
 
 [[topic]]
 title = "Defending"
