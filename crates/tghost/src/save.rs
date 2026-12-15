@@ -920,11 +920,14 @@ impl Saving<'_> {
         transport.to_deliver = trip.members as u32;
         transport.delivered = trip.delivered as u32;
         transport.next_slot = next_slot as u32;
-        // Its cargo's cost and upkeep go once it starts putting it out.
-        if trip.started {
-            transport.cargo_cost.clear();
-            transport.cargo_upkeep.clear();
-        }
+        // Its cargo's cost and upkeep go once it starts putting it out
+        // ([saved-state#cargo-cost-upkeep]).
+        //
+        // [saved-state#cargo-cost-upkeep]: ../../../docs/spec/saved-state.toml
+        (transport.cargo_cost, transport.cargo_upkeep) = match &trip.cargo_cost {
+            Some((paid, upkeep)) => cargo_amounts(&self.world.rules().economy, *paid, upkeep),
+            None => (Vec::new(), Vec::new()),
+        };
         if transport.version >= 4 {
             transport.last_delivered = Some(trip.regiment.unwrap_or(0));
         }
@@ -939,6 +942,12 @@ impl Saving<'_> {
         }
         if let (Some(next), Some(mind)) = (trip.unloading, actor.mind_mut()) {
             tgmap::put_unloading(mind, next);
+        }
+        // A ship's boat's mind names its ship, which it joins on its way
+        // back.
+        if let (Some(ship), Some(mind)) = (trip.ship, actor.mind_mut()) {
+            let home = trip.unloading.is_none() && trip.delivered >= trip.members;
+            tgmap::put_joining(mind, ship, home);
         }
         remove_components(actor, &["Transport"]);
         add_component(actor, Component::Transport(Box::new(transport)));
@@ -1442,6 +1451,25 @@ fn mark_walking(thing: &mut Thing, was: bool, walking: bool) {
     }
 }
 
+/// What a boat's cargo cost, `paid` in money, and its `upkeep`, as a
+/// transport holds them: one amount for each resource, in the order the
+/// data defines them ([saved-state#cargo-cost-upkeep]).
+///
+/// [saved-state#cargo-cost-upkeep]: ../../../docs/spec/saved-state.toml
+fn cargo_amounts(
+    economy: &tgdata::EconomyRules,
+    paid: f32,
+    upkeep: &tgdata::Amounts,
+) -> (Vec<f32>, Vec<f32>) {
+    let money = economy.stockpiled().next();
+    let resources = economy.resources.iter().map(|r| &r.id);
+    let cost = resources
+        .clone()
+        .map(|id| if Some(id) == money { paid } else { 0.0 });
+    let upkeep = resources.map(|id| upkeep.get(id.as_str()));
+    (cost.collect(), upkeep.collect())
+}
+
 /// Sets or clears a building's or boat's `unloading` state bit, as what
 /// it put out is still walking to its place or not.
 fn mark_unloading(actor: &mut Actor, holding: bool) {
@@ -1879,6 +1907,24 @@ mod tests {
         unit.head.flags = WALKING_OUT;
         mark_walking(&mut unit, false, false);
         assert_eq!(unit.head.flags, WALKING_OUT);
+    }
+
+    #[test]
+    fn a_boats_cargo_cost_and_upkeep_go_one_for_each_resource_in_order() {
+        // `saved-state#cargo-cost-upkeep`
+        let economy = tgdata::EconomyRules {
+            resources: vec![
+                tgdata::ResourceKind::stockpiled("money"),
+                tgdata::ResourceKind::upkeep("fuel", Default::default()),
+                tgdata::ResourceKind::upkeep("ammo", Default::default()),
+            ],
+            ..Default::default()
+        };
+        let mut upkeep = tgdata::Amounts::default();
+        upkeep.set("ammo", 10.0);
+        let (cost, upkeep) = cargo_amounts(&economy, 100.0, &upkeep);
+        assert_eq!(cost, [100.0, 0.0, 0.0]);
+        assert_eq!(upkeep, [0.0, 0.0, 10.0]);
     }
 
     #[test]

@@ -30,7 +30,7 @@ pub use buildings::Building;
 pub use cameras::Camera;
 pub use ground::{Ground, Tilt};
 pub use obstacle::Obstacle;
-pub use orders::{Carried, Orders, put_unloading};
+pub use orders::{Carried, Orders, put_joining, put_unloading};
 pub use outline::Outline;
 pub use path_areas::{Chain, MOST_AREAS, PathArea, PathAreas};
 pub use pathing::{Domain, Pathing, Zone};
@@ -232,6 +232,11 @@ pub struct Afloat {
     /// Whether it holds the state `unloading`, what it put out still
     /// walking to its place.
     pub holding: bool,
+    /// The thing id its mind names, which for a ship's boat is its ship
+    /// ([saved-games#save-boat]).
+    ///
+    /// [saved-games#save-boat]: ../../../docs/spec/saved-games.toml
+    pub target: Option<u32>,
 }
 
 impl Afloat {
@@ -248,6 +253,7 @@ impl Afloat {
             transport,
             unloading: actor.mind().and_then(orders::unloading),
             holding: actor.states & tgck::map::Actor::UNLOADING != 0,
+            target: (actor.mind()).and_then(orders::target),
         })
     }
 }

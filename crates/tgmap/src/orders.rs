@@ -455,6 +455,45 @@ pub fn put_unloading(mind: &mut Mind, next: f32) -> bool {
     true
 }
 
+/// The thing id a unit's `mind` names as its target, if any.
+pub(crate) fn target(mind: &Mind) -> Option<u32> {
+    let Mind::Element(ElementMind {
+        base: Some(base), ..
+    }) = mind
+    else {
+        return None;
+    };
+    (base.target != 0).then_some(base.target)
+}
+
+/// Names `ship` as the target of a ship's boat's `mind`, and, if
+/// `home`, sets it joining that ship, on its way back to it, in place of
+/// whatever else it was doing but its move ([saved-games#save-boat]);
+/// false, with nothing changed, for a mind with no unit's states.
+///
+/// [saved-games#save-boat]: ../../../docs/spec/saved-games.toml
+pub fn put_joining(mind: &mut Mind, ship: u32, home: bool) -> bool {
+    let Mind::Element(ElementMind {
+        base: Some(base),
+        rest: Some(rest),
+        ..
+    }) = mind
+    else {
+        return false;
+    };
+    base.target = ship;
+    if !home {
+        return true;
+    }
+    let moving = rest.move_activity;
+    for activity in unit_activities(rest) {
+        *activity = 0;
+    }
+    (rest.move_activity, rest.join_activity, rest.join_target) = (moving, ACTIVE, ship);
+    base.states = Some(vec!["uai_join".into()]);
+    true
+}
+
 /// Whether `unit`'s mind is new enough to keep `carried` as its state.
 fn unit_state_fits(unit: &ElementMind, carried: &Carried) -> bool {
     let mut rest = match &unit.rest {
@@ -743,6 +782,37 @@ mod tests {
             base: Some(MindBase::default()),
             rest: Some(ElementMindRest::empty(14)),
         })
+    }
+
+    #[test]
+    fn a_ships_boat_names_its_ship_and_joins_it_only_on_its_way_home() {
+        // `saved-games#save-boat`
+        let mut mind = unit_mind();
+        assert_eq!(target(&mind), None);
+        assert!(put_joining(&mut mind, 7, false));
+        assert_eq!(target(&mind), Some(7));
+        let Mind::Element(m) = &mind else {
+            unreachable!()
+        };
+        assert_eq!(m.rest.as_ref().unwrap().join_activity, 0);
+        Orders {
+            current: Some(Carried::Move {
+                to: [1.0, 2.0],
+                facing: None,
+            }),
+            queued: Vec::new(),
+        }
+        .put(&mut mind);
+        assert!(put_joining(&mut mind, 7, true));
+        let Mind::Element(m) = &mind else {
+            unreachable!()
+        };
+        let base = m.base.as_ref().unwrap();
+        assert_eq!(base.states, Some(vec!["uai_join".to_string()]));
+        let rest = m.rest.as_ref().unwrap();
+        let joining = (rest.join_activity, rest.join_target, rest.move_activity);
+        assert_eq!(joining, (ACTIVE, 7, ACTIVE));
+        assert_eq!(target(&mind), Some(7));
     }
 
     #[test]
