@@ -479,7 +479,7 @@ id = "num-military-goals"
 tags = ["code"]
 text = '''
 - `num_military_goals` requests for fighting strength, each for 10 combat value;
-- builder requests, from construct goals ([Building](#building)). Each construct goal weighs every building its side could have built: those its own things can build, and those that things its recruiting buildings offer now could build, as far as each one's requirements are met now. When the best of all of them isn't one a builder it has can build, the goal makes one builder request for that building; so at most one per construct goal, which is one per region it holds anything in, each think. This is how it gets engineers.
+- builder requests, from construct goals ([building-fallback](#building-fallback)), at most one per region each think. The buildings a side could build are those its own things can build, and those that things its recruiting buildings offer now could build, as far as each one's requirements are met now. This is how it gets engineers.
 '''
 
 [[topic.rule]]
@@ -760,8 +760,40 @@ text = '''Each region it holds anything in has a construct goal. With `construct
 
 [[topic.rule]]
 id = "building-choice"
-tags = ["code", "data", "guess"]
-text = '''It weighs each building it could build there: its worth + its `[ActorPriority]`, and for a defence building + `construct_supply_defense_bonus` (400) in a supply zone and + `construct_city_defense_max_bonus` (200) × (1 ÷ n)^`construct_city_defense_exponent` in a city's zone, n being its defence buildings there counting the new one; + build flares ([below](#construct-build-flares)). Each building is weighed at the one spot it finds for it in the region ([Finding a spot](#finding-a-spot)); one with no spot there isn't weighed. Once it has settled on a building it keeps that spot on later thinks rather than looking again. The best one a builder of its can build is the goal's priority; when the best of all needs a builder it hasn't got, it asks for one ([Recruiting](#recruiting)). A building under way gets `construct_in_progress_bonus` (2000).'''
+tags = ["code"]
+text = '''Each think, unless it's keeping a building it chose before ([building-kept](#building-kept)), the construct goal weighs every building its side could build ([num-military-goals](#num-military-goals)), including those no builder of its can build now. Each is weighed at the one spot it finds for it in this region ([Finding a spot](#finding-a-spot)): its worth there ([worth-uses](#worth-uses)) + its `[ActorPriority]` + the defence bonuses ([defence-bonuses](#defence-bonuses)), then + build flares ([below](#construct-build-flares)). A building with no spot in the region, or whose weight before flares is 0 or less, drops out. All of it counts before choosing, so `[ActorPriority]` and the bonuses can change which building wins; flares, adding the same to every building, can't.'''
+
+[[topic.rule]]
+id = "building-fallback"
+tags = ["code"]
+text = '''
+Of the buildings left it picks two, each the heaviest (of equals, the one weighed first, in no order the data sets):
+- the heaviest that one of its own things can build is built: the goal's priority is its weight, and builders are sent to its spot. So when the best building has no spot in a region, the next best that has one is built there instead;
+- the heaviest of all: when it isn't that one (it needs a builder the side hasn't got), the goal also asks for a builder for it ([num-military-goals](#num-military-goals)). So the region still builds the best it can now, and asks for at most one builder each think, for its own best building, not the side's.
+
+With nothing left that one of its things can build, the goal's priority is 0, though it may still ask for a builder.
+'''
+
+[[topic.rule]]
+id = "building-kept"
+tags = ["code"]
+text = '''Once a building is chosen, the goal keeps it and its spot, weighing nothing else, only while a site of it still going up stands at that spot; its priority then is that building's weight there before flares. Otherwise it chooses afresh each think. A building under way gets `construct_in_progress_bonus` (2000).'''
+
+[[topic.rule]]
+id = "defence-buildings"
+tags = ["code", "data"]
+text = '''A defence building is one whose template has any of: combat value of its own above 0, a garrison stock with combat value ([static-military-worth](#static-military-worth)), or a `[DefenderComponent]`. In AA every building an engineer builds is one ([construction](construction.toml#builders)): each nation's bunker, anti-aircraft battery and artillery battery, all of which have a `[DefenderComponent]`.'''
+
+[[topic.rule]]
+id = "defence-bonuses"
+tags = ["code", "data"]
+text = '''
+A defence building gets, at the spot found for it, tested by the tile under the spot:
+- + `construct_supply_defense_bonus` (400) when the tile is in a supply zone of its own side ([supply](supply.toml#supply-zones)). Unlike most supply tests, an ally's zone doesn't count;
+- + `construct_city_defense_max_bonus` (200) × (1 ÷ n)^`construct_city_defense_exponent` (1) when the tile is in a city's zone, the one that decides who holds it ([buildings](buildings.toml#city-centre-zone)), whoever holds the city: its own side, an ally, an enemy or no one. n is 1 (the new building) + that city's occupants ([buildings](buildings.toml#occupants)) that are buildings (things that can't move) of its side or an ally's. A site still going up isn't an occupant, having no weapons until it's finished, so it doesn't count; nor does a building that's a regiment's member, such as a Division HQ, which is in the city through its regiment, a thing that moves.
+
+The two add when the tile is in both: in AA, 400 + 200 in a city where no armed building of its side's or allies' stands yet, 400 + 100 where one does.
+'''
 
 [[topic.rule]]
 id = "construct-build-flares"
@@ -1673,3 +1705,8 @@ asked = 2026-12-12
 q = '''Which of its things make its centre when it has no building held long enough ([side-centre](#side-centre)): the fallback averages its things other than some it leaves out, and the test that leaves them out hasn't been identified.'''
 by = "analysis"
 asked = 2026-12-12
+
+[[open]]
+q = '''Whose site keeps a construct goal's choice ([building-kept](#building-kept)): a site of the chosen building at its spot does, but whether one of another side's would too hasn't been traced.'''
+by = "analysis"
+asked = 2026-12-14

@@ -734,8 +734,9 @@ fn attach(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     out
 }
 
-/// A goal for each region where it builds: the building worth most there
-/// that a builder of its own, not busy, can put up.
+/// A goal for each region where it builds: the building weighed heaviest
+/// at the spot it finds there that a builder of its own can put up, sent
+/// to a builder not busy; and the builders it asks for.
 fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
     let ego = planner.held_ego();
     let c = &ego.goal_engine.construction;
@@ -749,7 +750,12 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
             task.build.is_none() && task.mending.is_none()
         })
         .collect();
-    let best = best_building(&ego, picture, &has);
+    let buildable = buildable(&ego, picture, &has);
+    let cities = city_zones(world);
+    let weigh = |template: &Id, at: [f32; 2]| {
+        building_worth(&ego, picture, template, at)
+            + defence_bonus(&ego, picture, &cities, template, at)
+    };
     // The regions it builds in: those holding anything of its, or a
     // building it builds to defend, supplied or not, since supply is the
     // spot's to meet.
@@ -773,29 +779,16 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
         }
         by_region.extend(picture.region(building.position));
     }
+    let can_build = |template: &Id| has.iter().any(|&r| world.buildable(r).contains(template));
     let (mut out, mut wanted) = (Vec::new(), Vec::new());
     for region in by_region {
-        let Some((_, template)) = best.clone() else {
-            continue;
-        };
-        // One no builder of its can build asks for a builder that can.
-        if !has.iter().any(|&r| world.buildable(r).contains(&template)) {
-            wanted.push(template);
-            continue;
-        }
-        let Some(&r) = (builders.iter()).find(|&&r| world.buildable(r).contains(&template)) else {
-            continue;
-        };
-        let facing = tgmap::UNPACKED_FACING;
-        // A site of it already standing where it settled is worked on
-        // rather than built again.
-        let site = (planner.economy.sites.get(&region))
-            .filter(|(t, _)| *t == template)
-            .and_then(|&(_, at)| site_at(picture, &template, at));
-        if let Some(b) = site {
+        // A site of the building it settled on, still going up at its
+        // spot, keeps the choice and is worked on rather than built again.
+        let kept = (planner.economy.sites.get(&region))
+            .and_then(|(template, at)| Some((template.clone(), site_at(picture, template, *at)?)));
+        if let Some((template, b)) = kept {
             let piece = Piece::Building(b);
-            let priority =
-                building_worth(&ego, picture, &template, Some(world.buildings[b].position));
+            let priority = weigh(&template, world.buildings[b].position);
             let Some(&r) = builders
                 .iter()
                 .find(|&&r| world.mend_target(r, piece).is_some())
@@ -817,25 +810,38 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
             });
             continue;
         }
-        let needs_supply =
-            c.construct_in_supply_only || world.economy_of(&template).supply_required;
-        let fits = |at: [f32; 2]| {
-            (!needs_supply || world.supplied(picture.player, at))
-                && world.room_to_build(picture.player, &template, at, facing)
+        // Each building weighed at the spot it finds for it here: the
+        // heaviest of all, and the heaviest its own builders can build.
+        let mut best: Option<(f32, &Id)> = None;
+        let mut own: Option<(f32, &Id, [f32; 2])> = None;
+        for template in &buildable {
+            let Some(at) = spot_for(planner, picture, region, template) else {
+                continue;
+            };
+            let weight = weigh(template, at);
+            if weight <= 0.0 {
+                continue;
+            }
+            if best.is_none_or(|(b, _)| weight > b) {
+                best = Some((weight, template));
+            }
+            if can_build(template) && own.is_none_or(|(b, ..)| weight > b) {
+                own = Some((weight, template, at));
+            }
+        }
+        // The best of all needing a builder it hasn't got asks for one.
+        if let Some((_, template)) = best
+            && own.is_none_or(|(_, t, _)| t != template)
+        {
+            wanted.push(template.clone());
+        }
+        let Some((weight, template, at)) = own else {
+            continue;
         };
-        // A spot settled on before is kept while there's still room there.
-        let kept = (planner.economy.sites.get(&region))
-            .filter(|(t, at)| *t == template && fits(*at))
-            .map(|(_, at)| *at);
-        let shape = (world.rules.buildable.get(&template))
-            .and_then(|b| b.obstacle.as_ref())
-            .map_or(tgdata::Shape::Point, |o| o.shape);
-        let step = placement_step(&shape) + world.rules.building_padding;
-        let Some(at) = kept.or_else(|| find_spot(planner, world, region, step, fits)) else {
+        let Some(&r) = (builders.iter()).find(|&&r| world.buildable(r).contains(template)) else {
             continue;
         };
         planner.economy.sites.insert(region, (template.clone(), at));
-        let priority = building_worth(&ego, picture, &template, Some(at));
         // Build flares on places in the region raise whichever it builds,
         // until its site stands.
         let flared = (planner.flares.heeded().iter())
@@ -843,15 +849,15 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
         out.push(Goal {
             key: Key::Construct(region),
             kind: "CONSTRUCT",
-            priority: priority + strongest(flared),
-            cost: world.site_cost(&template),
+            priority: weight + strongest(flared),
+            cost: world.site_cost(template),
             work: Work::Unit {
                 organization: r,
                 order: Some(Command::Build {
                     organization: r,
-                    template,
+                    template: template.clone(),
                     at,
-                    facing,
+                    facing: tgmap::UNPACKED_FACING,
                 }),
             },
         });
@@ -859,10 +865,31 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
     (out, wanted)
 }
 
-/// The building it would best have built of all its side could: what its
-/// builders `has` can build, and what those its buildings offer now could,
-/// with its worth.
-fn best_building(ego: &Ego, picture: &Picture, has: &[usize]) -> Option<(f32, Id)> {
+/// A spot in `region` for a building of `template`, with room for it and
+/// in its side's supply where it has to be.
+fn spot_for(
+    planner: &mut Planner,
+    picture: &Picture,
+    region: usize,
+    template: &Id,
+) -> Option<[f32; 2]> {
+    let world = picture.world;
+    let c = &planner.ego().goal_engine.construction;
+    let needs_supply = c.construct_in_supply_only || world.economy_of(template).supply_required;
+    let fits = |at: [f32; 2]| {
+        (!needs_supply || world.supplied(picture.player, at))
+            && world.room_to_build(picture.player, template, at, tgmap::UNPACKED_FACING)
+    };
+    let shape = (world.rules.buildable.get(template))
+        .and_then(|b| b.obstacle.as_ref())
+        .map_or(tgdata::Shape::Point, |o| o.shape);
+    let step = placement_step(&shape) + world.rules.building_padding;
+    find_spot(planner, world, region, step, fits)
+}
+
+/// Every building its side could build: what its builders `has` can
+/// build, and what those its buildings offer now could.
+fn buildable(ego: &Ego, picture: &Picture, has: &[usize]) -> Vec<Id> {
     let world = picture.world;
     let mut all: Vec<Id> = Vec::new();
     let offered = (offers(ego, picture).into_iter())
@@ -873,23 +900,80 @@ fn best_building(ego: &Ego, picture: &Picture, has: &[usize]) -> Option<(f32, Id
             all.push(template);
         }
     }
-    let mut best: Option<(f32, Id)> = None;
-    for template in all {
-        let score = building_worth(ego, picture, &template, None);
-        if score > 0.0 && best.as_ref().is_none_or(|(b, _)| score > *b) {
-            best = Some((score, template));
-        }
-    }
-    best
+    all
 }
 
-/// What a building of `template` is worth to it to build, at `at` once
-/// it has a spot for it.
-fn building_worth(ego: &Ego, picture: &Picture, template: &Id, at: Option<[f32; 2]>) -> f32 {
-    let one = liking::to_build(picture.world, template, at);
+/// What a building of `template` at `at` is worth to it to build.
+fn building_worth(ego: &Ego, picture: &Picture, template: &Id, at: [f32; 2]) -> f32 {
+    let one = liking::to_build(picture.world, template, Some(at));
     let parts = liking::Parts::KEPT;
     liking::worth(ego, picture, picture.player, parts, &[one])
         + liking::priority(ego, picture, &[template], false)
+}
+
+/// Each city centre standing, with its zone.
+fn city_zones(world: &crate::World) -> Vec<(usize, tgmap::Zone)> {
+    (world.buildings.iter().enumerate())
+        .filter(|(_, b)| !b.gone())
+        .filter_map(|(c, b)| Some((c, world.pathing.zone(b.position, b.zone?))))
+        .collect()
+}
+
+/// What a building of `template` at `at` gains as a defence: in its own
+/// side's supply, and in a city's zone, less the more of its side's and
+/// allies' buildings already defend that city
+/// (`computer-players#defence-bonuses`).
+fn defence_bonus(
+    ego: &Ego,
+    picture: &Picture,
+    cities: &[(usize, tgmap::Zone)],
+    template: &Id,
+    at: [f32; 2],
+) -> f32 {
+    let world = picture.world;
+    if !defends(world, template) {
+        return 0.0;
+    }
+    let c = &ego.goal_engine.construction;
+    let player = picture.player;
+    let mut bonus = 0.0;
+    // An ally's supply doesn't count here.
+    let supplied = (world.buildings.iter())
+        .any(|b| b.owner == player && b.supply.zone.as_ref().is_some_and(|z| z.holds(at)));
+    if supplied {
+        bonus += c.construct_supply_defense_bonus;
+    }
+    if let Some((city, zone)) = cities.iter().find(|(_, z)| z.holds(at)) {
+        let defenders = (world.occupying(*city, zone))
+            .filter(|&(t, _)| match t {
+                crate::Target::Building(b) => {
+                    let building = &world.buildings[b];
+                    world.sides.friendly(player, building.owner)
+                        && !building.constructing
+                        && world
+                            .regiment_of(crate::targets::Thing::Building(b))
+                            .is_none()
+                }
+                crate::Target::Unit(_) => false,
+            })
+            .count();
+        let n = 1.0 + defenders as f32;
+        bonus += c.construct_city_defense_max_bonus
+            * libm::powf(1.0 / n, c.construct_city_defense_exponent);
+    }
+    bonus
+}
+
+/// Whether a building of `template` is a defence: it has strength of its
+/// own or in the aircraft it keeps, or defends itself
+/// (`computer-players#defence-buildings`).
+fn defends(world: &crate::World, template: &Id) -> bool {
+    let rules = &world.rules;
+    let stocked = (rules.airfields.get(template))
+        .is_some_and(|a| a.stock.iter().any(|s| world.template_value(s) > 0.0));
+    world.template_value(template) > 0.0
+        || stocked
+        || (rules.buildable.get(template)).is_some_and(|b| b.fighter.notice.is_some())
 }
 
 /// Its site of a building of `template` at `at`, if one stands there.
@@ -901,4 +985,45 @@ fn site_at(picture: &Picture, template: &Id, at: [f32; 2]) -> Option<usize> {
             && building.template == *template
             && crate::within(building.position, at, tgmap::pathing::CELL_SIZE / 2.0)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use tgdata::Id;
+
+    use crate::testing;
+
+    #[test]
+    fn a_defence_gains_in_its_own_supply_and_less_in_a_city_already_defended() {
+        let mut w = crate::construction::tests::engineers();
+        let at = [20.0, 20.0];
+        let bonus = |w: &crate::World, template: &str| {
+            let picture = super::Picture::new(w, 1, &mut Vec::new());
+            let cities = super::city_zones(w);
+            let ego = tgdata::sai::Ego::default();
+            super::defence_bonus(&ego, &picture, &cities, &Id::from(template), at)
+        };
+        let bunker = w.rules.buildable.get_mut(&Id::from("bunker")).unwrap();
+        bunker.fighter.notice = Some(5.0);
+        assert_eq!(bonus(&w, "bunker"), 0.0);
+        // Its enemy's supply is no help.
+        let zone = |w: &crate::World| Some(w.pathing.zone(at, 10.0));
+        w.add_buildings(&[testing::building(20, 2, [60.0, 60.0])]);
+        let theirs = w.buildings.len() - 1;
+        w.buildings[theirs].supply.zone = zone(&w);
+        assert_eq!(bonus(&w, "bunker"), 0.0);
+        w.buildings[theirs].owner = 1;
+        assert_eq!(bonus(&w, "bunker"), 400.0);
+        // A building that isn't a defence gains nothing.
+        assert_eq!(bonus(&w, "house"), 0.0);
+        // Anyone's city adds, less for each armed building of its side's
+        // already there.
+        let mut centre = testing::building(21, 2, at);
+        centre.zone = Some(10.0);
+        w.add_buildings(&[centre]);
+        assert_eq!(bonus(&w, "bunker"), 600.0);
+        testing::rate(&mut w, "tower", 50.0);
+        w.add_buildings(&[testing::building_of("tower", 22, 1, [24.0, 20.0])]);
+        assert_eq!(bonus(&w, "bunker"), 500.0);
+    }
 }

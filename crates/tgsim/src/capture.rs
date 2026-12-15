@@ -1,6 +1,8 @@
 //! Buildings falling and changing hands, and cities going to whoever
 //! holds their zone.
 
+use tgmap::Zone;
+
 use crate::triggers::Happening;
 use crate::{CAPTURE_HEALTH, Notice, Piece, Relation, State, Target, World};
 
@@ -137,17 +139,28 @@ impl World {
     /// nor does the centre, nor what flies.
     pub(crate) fn occupants(&self, c: usize, zone: f32) -> Vec<(u32, f32)> {
         let zone = self.pathing.zone(self.buildings[c].position, zone);
+        (self.occupying(c, &zone))
+            .map(|(t, weight)| (self.owner(t), weight))
+            .collect()
+    }
+
+    /// Each thing [`World::occupants`] counts in `zone`, the zone of the
+    /// city centred on `c`, with its weight.
+    pub(crate) fn occupying<'a>(
+        &'a self,
+        c: usize,
+        zone: &'a Zone,
+    ) -> impl Iterator<Item = (Target, f32)> + 'a {
         let flies =
             |t| matches!(t, Target::Unit(u) if self.rules.flying.contains(&self.units[u].template));
         self.targets()
-            .filter(|&t| t != Target::Building(c) && !flies(t) && self.in_zone(&zone, t))
+            .filter(move |&t| t != Target::Building(c) && !flies(t) && self.in_zone(zone, t))
             .filter(|&t| self.contends(self.owner(t)))
             .filter_map(|t| {
                 self.fighter(t)?;
                 let weight = self.target_value(t) * self.health_share(t)?;
-                (weight > 0.0).then_some((self.owner(t), weight))
+                (weight > 0.0).then_some((t, weight))
             })
-            .collect()
     }
 
     /// Who should hold the city centred on `c`: its owner while any of its
