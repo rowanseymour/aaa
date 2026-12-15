@@ -26,9 +26,14 @@ title = "Layout"
 
 [[topic.rule]]
 id = "text-size"
-tags = ["code"]
-text = '''The question is laid out with its lines broken to fit the maximum width, 800 layout units ([text-to-layout](interface.toml#text-to-layout)), not the room inside the border. The text area is as wide as its widest line, but no wider than the maximum width less two borders (704), and as tall as its lines ([text-block-height](interface.toml#text-block-height)). When that's taller than the room the maximum height leaves (600 less two borders, less the button height and a spacing when there are buttons, less the number box's height and a spacing when there's one), the text area is cut to that height.'''
-quirk = '''Lines are broken for 800 but the text has at most 704 to sit in, so a line between 704 and 800 wide is wider than its area. Breaking at 704 was evidently meant.'''
+tags = ["code", "game"]
+text = '''The box is sized for the question with its lines broken to fit the maximum width, 800 layout units ([text-to-layout](interface.toml#text-to-layout)), not the room inside the border. The text area is as wide as the question on one line, but no wider than the maximum width less two borders (704), and as tall as those lines ([text-block-height](interface.toml#text-block-height)). When that's taller than the room the maximum height leaves (600 less two borders, less the button height and a spacing when there are buttons, less the number box's height and a spacing when there's one), the text area is cut to that height.'''
+quirk = '''The text is then drawn with its lines broken to fit its area (next rule), so a question that breaks into more lines at 704 than at 800 is drawn with more lines than the box was sized for. Breaking at 704 for the size as well was evidently meant.'''
+
+[[topic.rule]]
+id = "text-drawn-lines"
+tags = ["game"]
+text = '''The question is drawn with its lines broken to fit the text area (704 wide when the box is at its maximum width). Lines beyond those the box was sized for are still drawn, below the others, running into the spacing above the buttons: a question of 50 four-letter words is sized as two lines but drawn as three (24, 24 and 2 words), so the gap between its last line and the buttons is a line short of the spacing.'''
 
 [[topic.rule]]
 id = "buttons"
@@ -42,7 +47,7 @@ The buttons, up to three, sit in one row, left to right in the order the box was
 
 [[topic.rule]]
 id = "size"
-tags = ["code"]
+tags = ["code", "game"]
 text = '''The box is as wide as its content (the text's width, or the button row's when that's wider) plus a border on each side, and as tall as a border, the text, a spacing and the number box when there is one, a spacing and the button row when there are buttons, and another border. Each is then held between `minimum_size` and `maximum_size`. The box grows from its top left: what the minimum adds goes to the right and bottom, so the text stays a border from the top.'''
 quirk = '''Two or three buttons keep the places worked out before the minimum widened the box, so they sit a little left of centre in a box held at 518 (48 from the left edge, 56 from the right, for two). The single button is centred on the final width, which suggests the row was meant to be too.'''
 
@@ -111,12 +116,12 @@ id = "keys"
 tags = ["code", "data"]
 text = '''Enter presses the box's accept button and Esc its cancel button (`map enter MessageBoxAccept`, `map esc MessageBoxCancel` in `hotkeys_ui.txt`). A confirmation's Ok is its accept and Cancel its cancel. A notice with only Ok has no cancel button, so Esc doesn't answer it.'''
 
-[[open]]
-q = '''While a message box is up, do Enter and Esc also reach whatever else they're bound to on the match screen (the chat line, the game menu), or only the box?'''
-by = "analysis"
-asked = 2026-12-14
+[[topic.rule]]
+id = "keys-go-to-the-box"
+tags = ["game"]
+text = '''While a confirmation is up, Enter and Esc answer it and do nothing else: Enter doesn't also open the chat line, and Esc doesn't also open the game menu, as each does with no box up.'''
 
 [[open]]
-q = '''Does a line of a message box's question between 704 and 800 layout units wide break again to fit its 704-wide text area, or run past it?'''
+q = '''A notice with only Ok has no cancel button: does Esc then open the game menu over it, or do nothing?'''
 by = "analysis"
 asked = 2026-12-14
