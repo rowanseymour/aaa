@@ -3,7 +3,7 @@
 //! tiled frames, strips, pictures, labels, scrolling boxes and buttons,
 //! each node placed and sized by [`Laid`] and kept to the [`LayoutScale`].
 
-use bevy::picking::events::{PointerDrag, PointerDragStart};
+use bevy::picking::events::{PointerDrag, PointerDragStart, PointerPress};
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
@@ -89,6 +89,14 @@ pub(crate) struct Arrow {
 pub(crate) struct Grip {
     area: Entity,
     from: f32,
+}
+
+/// A scroll bar's track, `length` layout pixels along, pressed off the grip
+/// to scroll its box a page.
+#[derive(Component)]
+pub(crate) struct Track {
+    area: Entity,
+    length: f32,
 }
 
 /// What drawing a layout reads from: its pictures, its fonts and its
@@ -535,6 +543,16 @@ pub(crate) fn scroller(
             };
             match child.kind.as_deref() {
                 Some("SLIDER") => {
+                    let length = child_at.height();
+                    commands
+                        .spawn((
+                            Laid::over(rel(child_at), Vec2::ZERO),
+                            Node::default(),
+                            Track { area, length },
+                            RelativeCursorPosition::default(),
+                            ChildOf(bar_node),
+                        ))
+                        .observe(page);
                     let background = child.parts.iter().find_map(|p| p.texture.as_deref());
                     if let Some((image, _)) = background.and_then(|p| pictures.sized(p)) {
                         commands.spawn((
@@ -693,6 +711,49 @@ fn drag(
         let travel = (bottom - top) * scale.0;
         at.y = dragged(grip.from, drag.distance.y / ui.0, travel, end);
     }
+}
+
+/// Scrolls a box a page as its scroll bar's track is pressed, towards the
+/// side of the grip the pointer is on:
+/// [interface](../../../../docs/spec/interface.toml#scroll-track-press).
+fn page(
+    mut press: On<PointerPress>,
+    tracks: Query<(&Track, &RelativeCursorPosition)>,
+    mut areas: Query<(&Scrolled, &mut ScrollPosition, &ComputedNode)>,
+) {
+    press.propagate(false);
+    if press.button != PointerButton::Primary {
+        return;
+    }
+    let Ok((track, pointer)) = tracks.get(press.entity) else {
+        return;
+    };
+    let Some(along) = pointer.normalized.map(|at| at.y + 0.5) else {
+        return;
+    };
+    if let Ok((scrolled, mut at, node)) = areas.get_mut(track.area) {
+        let inverse = node.inverse_scale_factor();
+        let page = node.size().y * inverse;
+        let end = (node.content_size().y - node.size().y).max(0.0) * inverse;
+        let [top, bottom] = scrolled.travel;
+        let grip = (1.0 - (bottom - top) / track.length).clamp(0.0, 1.0);
+        at.y = paged(at.y, page, end, along, grip);
+    }
+}
+
+/// How far a box scrolled `at` of the `end` it can scroll to is scrolled
+/// once its track is pressed `along` it, from 0 at its start to 1, the
+/// grip taking up `grip` of its length: a `page` back from a press before
+/// the grip, a page on from one after.
+fn paged(at: f32, page: f32, end: f32, along: f32, grip: f32) -> f32 {
+    let share = if end > 0.0 { at / end } else { 0.0 };
+    let start = share.clamp(0.0, 1.0) * (1.0 - grip);
+    let by = match along {
+        along if along < start => -page,
+        along if along > start + grip => page,
+        _ => 0.0,
+    };
+    (at + by).clamp(0.0, end)
 }
 
 /// How far a box that can scroll to `end` is scrolled once its grip, the
@@ -964,6 +1025,71 @@ mod tests {
         assert_eq!(dragged(200.0, 500.0, 100.0, 300.0), 300.0);
         assert_eq!(dragged(200.0, -500.0, 100.0, 300.0), 0.0);
         assert_eq!(dragged(200.0, 10.0, 0.0, 300.0), 200.0);
+    }
+
+    #[test]
+    fn a_press_on_the_track_scrolls_a_page_towards_the_pointer() {
+        // interface#scroll-track-press's examples, the grip a tenth of
+        // the track.
+        assert_eq!(paged(100.0, 180.0, 400.0, 0.9, 0.1), 280.0);
+        assert_eq!(paged(280.0, 180.0, 400.0, 0.9, 0.1), 400.0);
+        assert_eq!(paged(100.0, 180.0, 400.0, 0.1, 0.1), 0.0);
+        // On the grip itself, nothing.
+        assert_eq!(paged(200.0, 180.0, 400.0, 0.5, 0.1), 200.0);
+    }
+
+    #[test]
+    fn pressing_a_track_pages_its_box_with_the_left_button_only() {
+        use bevy::camera::NormalizedRenderTarget;
+        use bevy::picking::backend::HitData;
+        use bevy::picking::events::Pointer;
+        use bevy::picking::pointer::{Location, PointerId};
+
+        let mut world = World::new();
+        // A box 100 tall holding 400, its grip 10 of the track's 60.
+        let node = ComputedNode {
+            size: Vec2::new(100.0, 100.0),
+            content_size: Vec2::new(100.0, 400.0),
+            inverse_scale_factor: 1.0,
+            ..default()
+        };
+        let area = world.spawn((ScrollPosition::default(), node)).id();
+        world.entity_mut(area).insert(Scrolled {
+            bar: Entity::PLACEHOLDER,
+            grip: Entity::PLACEHOLDER,
+            travel: [0.0, 50.0],
+        });
+        let pointer = RelativeCursorPosition {
+            cursor_over: true,
+            normalized: Some(Vec2::new(0.0, 0.4)),
+        };
+        let length = 60.0;
+        let track = world
+            .spawn((Track { area, length }, pointer))
+            .observe(page)
+            .id();
+        let press = |world: &mut World, button| {
+            let target = NormalizedRenderTarget::None {
+                width: 0,
+                height: 0,
+            };
+            let position = Vec2::ZERO;
+            world.trigger(PointerPress {
+                entity: track,
+                pointer: Pointer::new(PointerId::Mouse, Location { target, position }),
+                button,
+                hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+                count: 1,
+            });
+            world.flush();
+            world.get::<ScrollPosition>(area).unwrap().y
+        };
+        assert_eq!(press(&mut world, PointerButton::Secondary), 0.0);
+        assert_eq!(press(&mut world, PointerButton::Primary), 100.0);
+        assert_eq!(press(&mut world, PointerButton::Primary), 200.0);
+        // The grip has reached the pointer, and stays under it.
+        assert_eq!(press(&mut world, PointerButton::Primary), 300.0);
+        assert_eq!(press(&mut world, PointerButton::Primary), 300.0);
     }
 
     #[test]
