@@ -1,6 +1,6 @@
 //! File archives (`.rwd`), laid out as [`rwd.ksy`] specifies.
 //!
-//! [`rwd.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rwd.ksy
+//! [`rwd.ksy`]: https://github.com/rowanseymour/aak2/blob/main/docs/formats/rwd.ksy
 
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};

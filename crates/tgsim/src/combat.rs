@@ -1136,7 +1136,7 @@ impl World {
     /// not its shooter is still there ([combat#projectile-shooter-gone]),
     /// and keeps a note of its landing.
     ///
-    /// [combat#projectile-shooter-gone]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/combat.toml
+    /// [combat#projectile-shooter-gone]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/combat.toml
     fn land_projectiles(&mut self, hits: &mut Vec<Hit>) {
         let now = self.time;
         let (landed, flying): (Vec<_>, Vec<_>) = std::mem::take(&mut self.flying)

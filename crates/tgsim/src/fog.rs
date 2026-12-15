@@ -153,7 +153,7 @@ impl World {
     /// ([saved-games#seen-masks]); what it sees now follows from its
     /// things.
     ///
-    /// [saved-games#seen-masks]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#seen-masks]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
     pub fn explore_as_saved(&mut self, explored: &BTreeMap<u32, Vec<bool>>) {
         if self.fog.setting == FogSetting::None {
             return;

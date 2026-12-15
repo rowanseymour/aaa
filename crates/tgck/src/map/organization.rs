@@ -1,7 +1,7 @@
 //! The Organization and Element components, laid out as `organization` and
 //! `element` in [`rmp.ksy`].
 //!
-//! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
+//! [`rmp.ksy`]: https://github.com/rowanseymour/aak2/blob/main/docs/formats/rmp.ksy
 
 use super::actor::Updatable;
 use super::{ReadAs, Thing};

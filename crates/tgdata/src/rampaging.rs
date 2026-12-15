@@ -1,5 +1,5 @@
 //! How regiments that rampage wander on their own
-//! ([rampaging](https://github.com/rowanseymour/aaa/blob/main/docs/spec/rampaging.toml)).
+//! ([rampaging](https://github.com/rowanseymour/aak2/blob/main/docs/spec/rampaging.toml)).
 
 use std::collections::HashMap;
 

@@ -61,7 +61,7 @@ impl World {
     /// is a computer player's, as for a host to abort the match
     /// ([outcome#end-mission]); also where none is left.
     ///
-    /// [outcome#end-mission]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/outcome.toml
+    /// [outcome#end-mission]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/outcome.toml
     pub fn only_computers_against(&self, player: u32) -> bool {
         let against = (self.contenders().into_iter()).filter(|&p| !self.team_mates(p, player));
         let left = against.filter(|&p| self.outcome(p) == Outcome::Playing);

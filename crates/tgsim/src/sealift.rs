@@ -3,8 +3,8 @@
 //! ([deliveries#trigger-deliveries]) or to the ship that launched it
 //! ([deliveries#boat-launch]).
 //!
-//! [deliveries#trigger-deliveries]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/deliveries.toml
-//! [deliveries#boat-launch]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/deliveries.toml
+//! [deliveries#trigger-deliveries]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/deliveries.toml
+//! [deliveries#boat-launch]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/deliveries.toml
 
 use tgdata::{Id, Sealift};
 use tgmap::{Domain, Tile};
@@ -119,7 +119,7 @@ crate::hash::digest!(Boat {
 
 /// What a save keeps of a boat's trip ([saved-games#save-boat]).
 ///
-/// [saved-games#save-boat]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+/// [saved-games#save-boat]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
 #[derive(Debug, Clone, PartialEq)]
 pub struct SavedTrip {
     /// The template of what it brings.
@@ -230,7 +230,7 @@ impl World {
     /// carry it, no room for the boat by the ship or no shore of `to`'s
     /// on the way there, the side's told and given back what it paid.
     ///
-    /// [deliveries#boat-launch]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/deliveries.toml
+    /// [deliveries#boat-launch]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/deliveries.toml
     pub(crate) fn launch_boat(
         &mut self,
         ship: usize,
@@ -306,7 +306,7 @@ impl World {
     /// leaves it where it is ([deliveries#boat-returns]). One that gets
     /// home with all it brought still aboard gives back what it cost.
     ///
-    /// [deliveries#boat-returns]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/deliveries.toml
+    /// [deliveries#boat-returns]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/deliveries.toml
     fn sail_home(&mut self, b: usize) {
         let boat = &self.boats[b];
         let Some(ship) = boat.ship else {
@@ -352,7 +352,7 @@ impl World {
     /// ([saved-games#save-boat]): sailing out, unloading, sailing back,
     /// or stranded with what it brought still aboard.
     ///
-    /// [saved-games#save-boat]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#save-boat]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
     pub fn saved_trip(&self, b: usize) -> SavedTrip {
         let boat = &self.boats[b];
         let members = match &boat.aboard {
@@ -402,9 +402,9 @@ impl World {
     /// the regiment it's putting out ([saved-games#load-boat-passengers]).
     /// A ship's boat, with no point it appeared at, is left where it is.
     ///
-    /// [saved-games#load-boat-carries-on]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
-    /// [saved-games#load-boat-way-back]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
-    /// [saved-games#load-boat-passengers]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-boat-carries-on]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-boat-way-back]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-boat-passengers]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
     pub(crate) fn resume_boats(&mut self, afloat: &[tgmap::Afloat]) {
         for saved in afloat {
             let transport = &saved.transport;

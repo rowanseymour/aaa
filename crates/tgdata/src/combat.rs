@@ -133,7 +133,7 @@ pub struct Weapon {
     /// made from its thing's ([data#inline-ability-ids]); none for one
     /// nothing can name.
     ///
-    /// [data#inline-ability-ids]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/data.toml
+    /// [data#inline-ability-ids]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/data.toml
     pub id: Option<Id>,
     /// It's one of its fighter's `[PerformerComponent]` abilities, which a
     /// building never chooses to use itself.

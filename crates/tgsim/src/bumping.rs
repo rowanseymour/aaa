@@ -2,7 +2,7 @@
 //! unit, and what the unit does about what's in its way
 //! ([movement#blocked-step]).
 //!
-//! [movement#blocked-step]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/movement.toml
+//! [movement#blocked-step]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/movement.toml
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::f32::consts::FRAC_1_SQRT_2;
@@ -125,7 +125,7 @@ impl Surroundings {
     /// ([movement#destination-made-standable]). `units` are
     /// the world's, the unit's own left out.
     ///
-    /// [movement#step-tested]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/movement.toml
+    /// [movement#step-tested]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/movement.toml
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn blocker<'a>(
         &self,
@@ -138,7 +138,7 @@ impl Surroundings {
     ) -> Option<Blocker> {
         // On its walk out nothing is tested ([recruiting#walk-out]).
         //
-        // [recruiting#walk-out]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/recruiting.toml
+        // [recruiting#walk-out]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/recruiting.toml
         let shape = unit.shape.filter(|_| !unit.ethereal && !unit.walking_out)?;
         let there = Obstacle::new(to, facing, shape);
         if !pathing.on_map(&there) {
@@ -178,7 +178,7 @@ impl Surroundings {
     /// Whether two units go through each other, as friends in regiments
     /// on the move do ([movement#moving-allies-pass]).
     ///
-    /// [movement#moving-allies-pass]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/movement.toml
+    /// [movement#moving-allies-pass]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/movement.toml
     fn pass(&self, a: &Unit, b: &Unit) -> bool {
         let owner = |u: &Unit| self.passing.get(u.organization).copied().flatten();
         let (Some(x), Some(y)) = (owner(a), owner(b)) else {
@@ -220,7 +220,7 @@ impl World {
     /// or a recruit whose walk out ended at its building's edge. Those
     /// still walking out are left out.
     ///
-    /// [movement#driving-keeps-clear]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/movement.toml
+    /// [movement#driving-keeps-clear]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/movement.toml
     pub fn stranded(&self) -> Vec<(usize, Blocker)> {
         let around = Surroundings::new(self);
         let units = |v: usize| Some(&self.units[v]);
@@ -294,7 +294,7 @@ impl World {
     /// Has the unit at `u` deal with the unit at `v`, which is moving, in
     /// its way ([movement#unit-in-the-way]).
     ///
-    /// [movement#unit-in-the-way]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/movement.toml
+    /// [movement#unit-in-the-way]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/movement.toml
     fn unit_in_the_way(&mut self, around: &Surroundings, u: usize, v: usize) {
         let (a, b) = (&self.units[u], &self.units[v]);
         let cos = dot(a.facing, b.facing);
@@ -337,8 +337,8 @@ impl World {
     /// the first spot back that has room, or failing that given up
     /// ([movement#blocked-step], [movement#member-blocked-point]).
     ///
-    /// [movement#blocked-step]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/movement.toml
-    /// [movement#member-blocked-point]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/movement.toml
+    /// [movement#blocked-step]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/movement.toml
+    /// [movement#member-blocked-point]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/movement.toml
     fn bumped(&mut self, around: &Surroundings, u: usize, b: Blocker) {
         let unit = &self.units[u];
         let Some(&next) = unit.course.path.last() else {
@@ -430,7 +430,7 @@ impl World {
     /// clear, else through a unit standing that it can't fight, else by
     /// a short-range route.
     ///
-    /// [movement#going-round]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/movement.toml
+    /// [movement#going-round]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/movement.toml
     fn go_round(&mut self, around: &Surroundings, u: usize, b: Blocker) {
         let obstacle = match b {
             Blocker::Ground(tile) => Some(tile_square(tile)),

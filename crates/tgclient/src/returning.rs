@@ -5,8 +5,8 @@
 //! loading went, goes straight back to the lobby from the loading screen
 //! ([multiplayer#load-failure]).
 //!
-//! [multiplayer#back-to-lobby]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
-//! [multiplayer#load-failure]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
+//! [multiplayer#back-to-lobby]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/multiplayer.toml
+//! [multiplayer#load-failure]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/multiplayer.toml
 
 use bevy::prelude::*;
 use tghost::{Entry, Lobby};
@@ -138,7 +138,7 @@ fn come_back(
 /// it to take everyone back to should it end up hosting the match
 /// ([multiplayer#lobby-return-after-handover]).
 ///
-/// [multiplayer#lobby-return-after-handover]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
+/// [multiplayer#lobby-return-after-handover]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/multiplayer.toml
 #[derive(Resource)]
 pub(crate) struct LaunchedFrom {
     pub(crate) staging: tghost::Staging,

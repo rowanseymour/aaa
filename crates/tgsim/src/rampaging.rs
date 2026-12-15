@@ -1,6 +1,6 @@
 //! Regiments that rampage: wandering on their own whenever they've nothing
 //! else to do, as AA's ambient herds and sandstorms do
-//! ([rampaging](https://github.com/rowanseymour/aaa/blob/main/docs/spec/rampaging.toml)).
+//! ([rampaging](https://github.com/rowanseymour/aak2/blob/main/docs/spec/rampaging.toml)).
 
 use std::f32::consts::TAU;
 

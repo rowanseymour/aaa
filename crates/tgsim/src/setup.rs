@@ -111,8 +111,8 @@ impl World {
     /// stands ([saved-games#seen-masks]). A picture's health is held to its
     /// most.
     ///
-    /// [saved-games#remembered-views]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
-    /// [saved-games#seen-masks]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#remembered-views]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#seen-masks]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
     pub(crate) fn picture_as_saved(
         &mut self,
         remembered: &HashMap<u32, Vec<(u32, tgmap::Remembered)>>,
@@ -442,7 +442,7 @@ impl World {
     /// numbers `map` gives them, and has each side carry on counting from
     /// where `map` left it ([messages#saved-numbers]).
     ///
-    /// [messages#saved-numbers]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/messages.toml
+    /// [messages#saved-numbers]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/messages.toml
     fn number_as_stored(
         &mut self,
         number: impl Fn(u32) -> Option<u32>,

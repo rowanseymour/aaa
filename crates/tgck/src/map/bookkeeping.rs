@@ -1,7 +1,7 @@
 //! The simulation's bookkeeping: IDMGR and UPDATABLES, laid out as [`rmp.ksy`]
 //! specifies.
 //!
-//! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
+//! [`rmp.ksy`]: https://github.com/rowanseymour/aak2/blob/main/docs/formats/rmp.ksy
 
 use crate::{Cursor, Result, Writer, check_version};
 

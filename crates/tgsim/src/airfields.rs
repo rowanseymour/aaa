@@ -339,7 +339,7 @@ impl Bend {
     /// curve's parameter, which may be 1 or beyond
     /// ([airfields#piece-progress]).
     ///
-    /// [airfields#piece-progress]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/airfields.toml
+    /// [airfields#piece-progress]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/airfields.toml
     fn advance(&self, from: f32, d: f32) -> f32 {
         let mut change = d / self.length;
         let mut to = from + change;
@@ -619,7 +619,7 @@ const HALVINGS: u32 = 16;
 /// the span and the line through its thirds, once they're near enough,
 /// else of its halves ([airfields#piece-progress]).
 ///
-/// [airfields#piece-progress]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/airfields.toml
+/// [airfields#piece-progress]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/airfields.toml
 fn span_length(curve: &[[f32; 3]; 4], t0: f32, t1: f32, depth: u32) -> f32 {
     let p = |k: f32| bezier(curve, t0 + (t1 - t0) * k / 3.0);
     let [a, b, c, d] = [p(0.0), p(1.0), p(2.0), p(3.0)];
@@ -755,8 +755,8 @@ impl Path {
     /// straight for the rest of the time at the leg's speed
     /// ([airfields#piece-progress], [airfields#leg-path]).
     ///
-    /// [airfields#piece-progress]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/airfields.toml
-    /// [airfields#leg-path]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/airfields.toml
+    /// [airfields#piece-progress]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/airfields.toml
+    /// [airfields#leg-path]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/airfields.toml
     pub(crate) fn fly(&mut self, seconds: f32) -> Flown {
         self.fly_at(seconds, None)
     }
@@ -2077,7 +2077,7 @@ impl World {
     /// flies at; or for an escort in a run in, a dive as a run in at where
     /// it will be, until the run in ends ([airfields#escort-pass-part]).
     ///
-    /// [airfields#escort-pass-part]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/airfields.toml
+    /// [airfields#escort-pass-part]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/airfields.toml
     fn chase_plane(&mut self, s: usize, u: usize, v: usize) {
         let escort = matches!(self.sorties[s].job, Job::Escort { .. });
         if escort
@@ -2103,8 +2103,8 @@ impl World {
     /// straight ahead, and a turn away to one side to come round again
     /// ([airfields#attack-passes]). Whether the pass ended with this tick.
     ///
-    /// [airfields#attack-passes]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/airfields.toml
-    /// [saved-games#load-plane-reaimed]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    /// [airfields#attack-passes]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/airfields.toml
+    /// [saved-games#load-plane-reaimed]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
     fn make_pass(&mut self, s: usize, u: usize, aim: [f32; 2]) -> bool {
         let half = self.operational_height(&self.sorties[s].template) / 2.0;
         // A run in follows the point ahead of the target whenever it isn't
@@ -2169,7 +2169,7 @@ impl World {
     /// of a pass over `aim`, a turn away going to `side` (1 for the left)
     /// ([airfields#attack-passes]).
     ///
-    /// [airfields#attack-passes]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/airfields.toml
+    /// [airfields#attack-passes]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/airfields.toml
     fn pass_leg(&self, s: usize, u: usize, aim: [f32; 2], part: Part, side: f32) -> Leg {
         let longest = self.plane_weapons(u).map(|w| w.range).fold(0.0, f32::max);
         let standoff = STANDOFF * longest;
@@ -2219,7 +2219,7 @@ impl World {
     /// planes, or else circling, until the attack's done
     /// ([airfields#escort-retaliation]).
     ///
-    /// [airfields#escort-retaliation]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/airfields.toml
+    /// [airfields#escort-retaliation]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/airfields.toml
     fn fly_escort(&mut self, s: usize, u: usize) {
         let wave = self.sorties[s].wave;
         let attacking = |o: &Sortie| o.wave == wave && matches!(o.job, Job::Attack(_));
@@ -2296,7 +2296,7 @@ impl World {
     /// attack starting in the part of the pass its last was in, laid
     /// afresh from where it is ([airfields#escort-pass-part]).
     ///
-    /// [airfields#escort-pass-part]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/airfields.toml
+    /// [airfields#escort-pass-part]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/airfields.toml
     fn escort_after(&mut self, s: usize, u: usize, t: Target) {
         let piece = self.piece(t);
         let sortie = &mut self.sorties[s];
@@ -2322,7 +2322,7 @@ impl World {
     /// of the pass it's in while its remains are on the map; dropped when
     /// it's off the map ([airfields#escort-enemy-gone]).
     ///
-    /// [airfields#escort-enemy-gone]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/airfields.toml
+    /// [airfields#escort-enemy-gone]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/airfields.toml
     fn escort_attacking(&mut self, s: usize, u: usize) -> Escorting {
         let on_map = |w: &World, t: Target| match t {
             Target::Unit(v) => w.unit_on_map(v),

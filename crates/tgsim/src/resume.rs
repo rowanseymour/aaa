@@ -1,7 +1,7 @@
 //! Giving a saved game's organizations back the orders they were carrying
 //! out and those they had queued ([saved-games#load-made-again]).
 //!
-//! [saved-games#load-made-again]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+//! [saved-games#load-made-again]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
 
 use std::collections::HashMap;
 
@@ -76,7 +76,7 @@ impl World {
     /// ([saved-games#load-activities]): its route, a rout, re-form or
     /// exhaustion, and the fight it was in.
     ///
-    /// [saved-games#load-activities]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-activities]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
     pub(crate) fn resume_underway(&mut self, underway: &HashMap<u32, Underway>) {
         let named = self.named_ids();
         let saved_route = |id: u32| underway.get(&id).and_then(|u| u.route.clone());
@@ -95,7 +95,7 @@ impl World {
             // face ([saved-state#group-pending-facing]); one moving gets
             // it back from its order.
             //
-            // [saved-state#group-pending-facing]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+            // [saved-state#group-pending-facing]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-state.toml
             let routing = matches!(saved.spirit, Some(Spirit::Routing { .. }));
             let o = &self.organizations[r];
             let moving = o.task.pending.is_some() || o.route_end.is_some() || o.turn_to.is_some();
@@ -135,7 +135,7 @@ impl World {
         // room checked there as in play, but driving as any move does
         // ([saved-games#load-walking-out]).
         //
-        // [saved-games#load-walking-out]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+        // [saved-games#load-walking-out]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
         // One given an order as it loaded is no longer walking out, as in
         // play.
         let ordered: Vec<bool> = (0..self.organizations.len())
@@ -162,7 +162,7 @@ impl World {
         // Units on the move carry on at the speed they had, not from a
         // standstill ([saved-state#mover-speed]).
         //
-        // [saved-state#mover-speed]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+        // [saved-state#mover-speed]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-state.toml
         for unit in self.units.iter_mut().filter(|u| u.moving()) {
             if let Some(speed) = underway.get(&unit.id).and_then(|s| s.speed) {
                 unit.speed = speed;
@@ -210,8 +210,8 @@ impl World {
     /// in flight. One whose ability the data has no weapon for is dropped
     /// and never lands.
     ///
-    /// [saved-games#load-shell-carries-on]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
-    /// [saved-games#load-shell-fields]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-shell-carries-on]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-shell-fields]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
     pub(crate) fn resume_flying(&mut self, flying: &[tgmap::Flying]) {
         let named = self.named_ids();
         // A lone unit's id names its organization, which is only the unit.
@@ -436,7 +436,7 @@ impl World {
     /// organization was ordered to attack. A tier 1 thing, such as a city
     /// block, is kept only as that.
     ///
-    /// [saved-state#engage-targets-in-reach]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+    /// [saved-state#engage-targets-in-reach]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-state.toml
     fn saved_fight(&self, r: usize) -> impl Iterator<Item = Piece> + '_ {
         let o = &self.organizations[r];
         let reach = o.control(&self.rules.guard_rules);
@@ -502,7 +502,7 @@ impl World {
     /// fits, since AA drops it with its regiment otherwise
     /// ([saved-state#saved-unit-room]).
     ///
-    /// [saved-state#saved-unit-room]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+    /// [saved-state#saved-unit-room]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-state.toml
     pub fn saved_position(&self, u: usize) -> [f32; 2] {
         let unit = &self.units[u];
         let Some(shape) = unit.shape.filter(|_| !unit.ethereal) else {
@@ -523,7 +523,7 @@ impl World {
     /// leader as saved, so its members are within its control zone
     /// ([saved-state#members-with-regiment-on-load]).
     ///
-    /// [saved-state#members-with-regiment-on-load]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+    /// [saved-state#members-with-regiment-on-load]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-state.toml
     pub fn saved_leader_position(&self, r: usize) -> [f32; 2] {
         let leader = self.organizations[r].leader_unit();
         match leader.filter(|&u| self.units[u].alive()) {

@@ -155,7 +155,7 @@ pub struct CampaignsKept {
 /// The save last saved or loaded of each kind, by its whole path, which
 /// the Load dialog selects as it opens ([saved-games#load-dialog]).
 ///
-/// [saved-games#load-dialog]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+/// [saved-games#load-dialog]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Eq, Debug)]
 #[serde(default)]
 pub struct SavesKept {

@@ -25,7 +25,7 @@ enum Refusal {
 /// or why it can't be loaded. A save of another campaign than the one
 /// picked makes its own the one played ([saved-games#load-campaign-save]).
 ///
-/// [saved-games#load-campaign-save]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+/// [saved-games#load-campaign-save]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
 fn check(
     header: &SaveHeader,
     campaigns: &[Campaign],

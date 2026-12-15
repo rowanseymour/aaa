@@ -1371,7 +1371,7 @@ pub struct Building {
 
 /// A building as a side last saw it standing ([fog#remembered-things]).
 ///
-/// [fog#remembered-things]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/fog.toml
+/// [fog#remembered-things]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/fog.toml
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Picture {
     /// The game time it was taken.

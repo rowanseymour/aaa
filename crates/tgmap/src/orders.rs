@@ -2,7 +2,7 @@
 //! out, and those they had queued, read from their minds
 //! ([saved-state#orders-and-minds]).
 //!
-//! [saved-state#orders-and-minds]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+//! [saved-state#orders-and-minds]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-state.toml
 
 use tgck::map::{
     ACTIVE, Command, ElementMind, ElementMindRest, Mind, NO_FACING, OrganizationMind,
@@ -51,7 +51,7 @@ pub enum Carried {
     /// back its members that are away. It's no order, so the mind holds
     /// none.
     ///
-    /// [saved-state#rampage-saved-states]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+    /// [saved-state#rampage-saved-states]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-state.toml
     Rampage {
         leg: Option<[f32; 2]>,
         speed: f32,
@@ -78,7 +78,7 @@ impl Orders {
     /// ([saved-games#load-order-vs-states]); one at rest carries out
     /// nothing, and takes its queue in turn.
     ///
-    /// [saved-games#load-order-vs-states]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-order-vs-states]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
     pub fn of_mind(mind: &Mind) -> Option<Orders> {
         let base = mind.base()?;
         let command = base.command.as_ref().and_then(Option::as_ref);
@@ -108,8 +108,8 @@ impl Orders {
     /// move goes first in its queue, the unit at rest, which it takes up
     /// at once ([saved-games#load-order-without-states]).
     ///
-    /// [saved-games#save-mind-states]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
-    /// [saved-games#load-order-without-states]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#save-mind-states]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-order-without-states]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
     pub fn put(&self, mind: &mut Mind) {
         let (current, queued) = match (&*mind, &self.current) {
             (Mind::Element(m), Some(c)) if !c.unit_state() || !unit_state_fits(m, c) => {
@@ -169,7 +169,7 @@ impl Carried {
     /// ([saved-state#state-names]): a regiment's orders, such as guarding,
     /// it hasn't.
     ///
-    /// [saved-state#state-names]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+    /// [saved-state#state-names]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-state.toml
     fn unit_state(&self) -> bool {
         matches!(
             self,
@@ -414,7 +414,7 @@ const UNLOADING: &str = "uai_unload";
 /// When a boat whose mind is `mind` puts its next passenger out, if it's
 /// unloading ([saved-games#load-boat-carries-on]).
 ///
-/// [saved-games#load-boat-carries-on]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+/// [saved-games#load-boat-carries-on]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
 pub fn unloading(mind: &Mind) -> Option<f32> {
     let Mind::Element(ElementMind {
         base: Some(base),
@@ -434,7 +434,7 @@ pub fn unloading(mind: &Mind) -> Option<f32> {
 /// `next`, in place of whatever else it was doing ([saved-games#save-boat]);
 /// false, with nothing changed, for a mind too old to unload.
 ///
-/// [saved-games#save-boat]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+/// [saved-games#save-boat]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
 pub fn put_unloading(mind: &mut Mind, next: f32) -> bool {
     let Mind::Element(ElementMind {
         base: Some(base),

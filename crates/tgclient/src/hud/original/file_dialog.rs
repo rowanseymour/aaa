@@ -35,7 +35,7 @@ const CANCEL: &str = "CancelButton";
 
 /// A row of the list, in layout pixels ([file-dialogs#list-look]).
 ///
-/// [file-dialogs#list-look]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/file-dialogs.toml
+/// [file-dialogs#list-look]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/file-dialogs.toml
 const ROW: f32 = 20.0;
 
 /// The space between a preview line's label and its value, in layout
@@ -293,7 +293,7 @@ fn preview(
 /// The name box: its frame, and what's typed in it, in the size of the
 /// list's rows, with an upright caret ([file-dialogs#name-box]).
 ///
-/// [file-dialogs#name-box]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/file-dialogs.toml
+/// [file-dialogs#name-box]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/file-dialogs.toml
 fn name_box(
     commands: &mut Commands,
     stage: Entity,
@@ -370,7 +370,7 @@ pub(super) fn show_rows(
 /// Fills the preview in with the selected save's lines: its title, then
 /// each label and its value at a tab ([file-dialogs#preview-look]).
 ///
-/// [file-dialogs#preview-look]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/file-dialogs.toml
+/// [file-dialogs#preview-look]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/file-dialogs.toml
 pub(super) fn fill_preview(
     mut commands: Commands,
     dialog: Res<Dialog>,

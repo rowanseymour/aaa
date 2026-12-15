@@ -38,7 +38,7 @@ impl World {
     /// unit with a construction part, such as a battleship
     /// ([buildings#lone-unit-disband]).
     ///
-    /// [buildings#lone-unit-disband]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/buildings.toml
+    /// [buildings#lone-unit-disband]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/buildings.toml
     pub fn disbands(&self, organization: usize) -> bool {
         let r = &self.organizations[organization];
         !self.lone(organization)

@@ -1,7 +1,7 @@
 //! MAP_HEADER, what a map offers before it's loaded, and RULES, laid out as
 //! [`rmp.ksy`] specifies.
 //!
-//! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
+//! [`rmp.ksy`]: https://github.com/rowanseymour/aak2/blob/main/docs/formats/rmp.ksy
 
 use crate::{Cursor, Error, Result, Writer};
 

@@ -4,7 +4,7 @@
 //! [`Section`] keeps the flags' unused bits and the unknown word, though the
 //! game ignores them, so that files write back unchanged.
 //!
-//! [`tgck.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/tgck.ksy
+//! [`tgck.ksy`]: https://github.com/rowanseymour/aak2/blob/main/docs/formats/tgck.ksy
 
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom, Write};

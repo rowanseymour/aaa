@@ -2,7 +2,7 @@
 //! makes sure it has room to stand, or moves to where it has
 //! ([recruiting#walk-out-room]).
 //!
-//! [recruiting#walk-out-room]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/recruiting.toml
+//! [recruiting#walk-out-room]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/recruiting.toml
 
 use tgmap::Obstacle;
 

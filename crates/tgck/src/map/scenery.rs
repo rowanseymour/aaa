@@ -1,7 +1,7 @@
 //! The detail of reactive scenery, laid out as `reactive_scenery` in
 //! [`rmp.ksy`].
 //!
-//! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
+//! [`rmp.ksy`]: https://github.com/rowanseymour/aak2/blob/main/docs/formats/rmp.ksy
 
 use super::actor::Updatable;
 use crate::{Cursor, Result, Writer};

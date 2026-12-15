@@ -1,7 +1,7 @@
 //! The world a map's sides play in, its teams and the kingdoms on them: GWORLD,
 //! TEAMS, RESTRICTION_GROUPS and KINGDOMS, laid out as [`rmp.ksy`] specifies.
 //!
-//! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
+//! [`rmp.ksy`]: https://github.com/rowanseymour/aak2/blob/main/docs/formats/rmp.ksy
 
 use super::{Actor, Head, KINGDOM, Placement, Property, TEAM};
 use crate::{Context, Cursor, Error, Result, Writer};

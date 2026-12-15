@@ -1,20 +1,22 @@
-![aaa](docs/banner.jpg)
+![aak2](docs/banner.jpg)
 
-[![CI](https://github.com/rowanseymour/aaa/actions/workflows/ci.yml/badge.svg)](https://github.com/rowanseymour/aaa/actions/workflows/ci.yml)
+[![CI](https://github.com/rowanseymour/aak2/actions/workflows/ci.yml/badge.svg)](https://github.com/rowanseymour/aak2/actions/workflows/ci.yml)
 [![License: GPL v3+](https://img.shields.io/badge/license-GPL%20v3%2B-blue.svg)](LICENSE)
 [![Bevy 0.20](https://img.shields.io/badge/bevy-0.20-232326.svg?logo=bevy&logoColor=white)](https://bevy.org)
 
-An open source reimplementation of the real-time strategy game [Axis & Allies (2004)](https://en.wikipedia.org/wiki/Axis_%26_Allies_(2004_video_game)), 
-and the underlying engine used for that game and [Kohan II](https://en.wikipedia.org/wiki/Kohan_II:_Kings_of_War). 
-It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org). Name is pronounced _aaaaahh_.
+An open source reimplementation of two real-time strategy games built on the same engine,
+[Axis & Allies (2004)](https://en.wikipedia.org/wiki/Axis_%26_Allies_(2004_video_game)) and
+[Kohan II: Kings of War](https://en.wikipedia.org/wiki/Kohan_II:_Kings_of_War), and of that engine.
+It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org). The name is short
+for AA and K2.
 
 > [!IMPORTANT]
-> You need your own copy of the original game. This project contains none of its code or data.
+> You need your own copy of each original game you want to play. This project contains none of their code or data.
 
 > [!NOTE]
 > This is a clean-room reimplementation rather than a recompilation: it reproduces the
-> original game's behavior, not its code. That behavior is written up as specs, and the code
-> here is written from those specs, the data files and the game itself, played.
+> original games' behavior, not their code. That behavior is written up as specs, and the code
+> here is written from those specs, the data files and the games themselves, played.
 
 <p>
 <a href="docs/screenshots/main-menu.jpg"><img src="docs/screenshots/main-menu.jpg" width="32%" alt="The main menu"></a>
@@ -30,10 +32,10 @@ It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org). Nam
 
 ## Goals
 
-- Plays like the original: the same rules giving the same results. Anywhere it looks or
+- Each game plays like the original: the same rules giving the same results. Anywhere it looks or
   controls differently on purpose, that's listed in [divergences](docs/divergences.toml).
 - Playable on macOS, Linux and Windows.
-- Stay driven by the data files so the original's maps and mods keep working, and new ones are easier to make.
+- Stay driven by the data files so the originals' maps and mods keep working, and new ones are easier to make.
 - Exhaustive documentation including [behavior spec](docs/spec/README.md), [file formats](docs/formats/README.md), [console commands](docs/console.md).
 
 ## Status
@@ -69,6 +71,8 @@ map editor, given the folder your copy of the game is installed in:
 Set `AA_INSTALL` to that folder to leave `--data` off. Run `./run.sh` alone for
 usage.
 
+`./run.sh k2` runs K2 the same way, from `K2_INSTALL` or `--data`.
+
 `./run.sh server` runs `tgserver`, which hosts a match with no window for games to
 join, for example:
 
@@ -78,10 +82,6 @@ join, for example:
 ```
 
 Run `./run.sh server` with no map for its options.
-
-`./run.sh k2` runs the same engine on K2's data instead, from `K2_INSTALL`
-or `--data`. It's there to keep the engine honest about what's
-AA's own.
 
 ## Development
 
@@ -110,8 +110,8 @@ in particular for what the clean-room approach asks of contributions.
 
 ## Legal
 
-Not affiliated with or endorsed by TimeGate Studios, Atari or Hasbro. Axis &
-Allies is a trademark of Hasbro, used here only to describe which game's files
-these tools read.
+Not affiliated with or endorsed by TimeGate Studios, Atari, Hasbro or the
+publishers of Kohan II. Axis & Allies is a trademark of Hasbro, and Kohan II
+of its owners, used here only to describe which games' files these tools read.
 
 Copyright © 2026 Rowan Seymour and contributors. Licensed under the [GNU GPL v3 or later](LICENSE).
