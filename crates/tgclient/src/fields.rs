@@ -14,7 +14,7 @@ pub struct FieldsPlugin;
 /// The blue the original lights a box's selected text with
 /// ([file-dialogs#name-box]).
 ///
-/// [file-dialogs#name-box]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/file-dialogs.toml
+/// [file-dialogs#name-box]: ../../../docs/spec/file-dialogs.toml
 const ORIGINAL_LIT: Color = Color::srgb(0.2, 0.3, 0.75);
 
 impl Plugin for FieldsPlugin {

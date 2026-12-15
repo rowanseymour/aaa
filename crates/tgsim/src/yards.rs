@@ -2,7 +2,7 @@
 //! `[RecruitComponent]` list: their queues, which work as a building's
 //! ([recruiting#battleship-queue]), and what they send ashore by boat.
 //!
-//! [recruiting#battleship-queue]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/recruiting.toml
+//! [recruiting#battleship-queue]: ../../../docs/spec/recruiting.toml
 
 use std::collections::VecDeque;
 
@@ -53,8 +53,8 @@ impl World {
     /// it ([commands#deploy-to-location-several-selected]); it holds no
     /// place at any HQ ([deliveries#boat-recruited-and-hq]).
     ///
-    /// [commands#deploy-to-location-several-selected]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/commands.toml
-    /// [deliveries#boat-recruited-and-hq]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/deliveries.toml
+    /// [commands#deploy-to-location-several-selected]: ../../../docs/spec/commands.toml
+    /// [deliveries#boat-recruited-and-hq]: ../../../docs/spec/deliveries.toml
     pub(crate) fn may_deliver_from(
         &self,
         player: u32,
@@ -159,7 +159,7 @@ impl World {
     /// A sunk unit's queue builds no more, and is paid back once its
     /// wreck is off the map ([recruiting#battleship-queue]).
     ///
-    /// [recruiting#battleship-queue]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/recruiting.toml
+    /// [recruiting#battleship-queue]: ../../../docs/spec/recruiting.toml
     pub(crate) fn produce_from_units(&mut self) {
         for y in 0..self.yards.len() {
             let u = self.yards[y].unit;

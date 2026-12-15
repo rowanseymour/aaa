@@ -235,7 +235,7 @@ struct Reported(Option<(String, Option<u64>, Holding)>);
 /// Starts the lobby's log afresh, or, come back from a match, carrying on
 /// from the match's history ([multiplayer#lobby-on-return]).
 ///
-/// [multiplayer#lobby-on-return]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
+/// [multiplayer#lobby-on-return]: ../../../docs/spec/multiplayer.toml
 fn open_log(
     mut moves: MessageReader<StateTransitionEvent<Screen>>,
     history: Option<Res<crate::messages::MessageLog>>,

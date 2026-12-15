@@ -340,7 +340,7 @@ fn listed(sim: &tgsim::World, args: &[&str]) -> Vec<String> {
 /// loaded: off the map or over ground closed to them. Nothing standing on
 /// the map keeps a unit out ([objects#units-load-past-things]).
 ///
-/// [objects#units-load-past-things]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/objects.toml
+/// [objects#units-load-past-things]: ../../../../docs/spec/objects.toml
 pub(crate) fn stranded(sim: &tgsim::World) -> String {
     let lines: Vec<String> = (sim.stranded().into_iter())
         .filter_map(|(u, blocker)| {

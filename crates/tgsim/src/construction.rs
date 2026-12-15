@@ -270,7 +270,7 @@ impl World {
     /// control zone, stopping there; whether it still is
     /// ([construction#closing-in-reach]).
     ///
-    /// [construction#closing-in-reach]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/construction.toml
+    /// [construction#closing-in-reach]: ../../../docs/spec/construction.toml
     fn closes_on_mend(&mut self, r: usize, piece: Piece) -> bool {
         if !self.still_mending(r, piece) {
             return false;

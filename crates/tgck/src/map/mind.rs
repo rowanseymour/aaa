@@ -2,7 +2,7 @@
 //! it's got, laid out as `organization_mind`, `element_mind`, `mind_base`
 //! and `command` in [`rmp.ksy`]. A plane's is in [`super::flight`].
 //!
-//! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
+//! [`rmp.ksy`]: ../../../../docs/formats/rmp.ksy
 
 use super::actor::Updatable;
 use super::flight::AircraftMind;

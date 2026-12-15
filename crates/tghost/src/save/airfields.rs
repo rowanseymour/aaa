@@ -3,9 +3,9 @@
 //! ([saved-games#save-plane], [saved-games#save-plane-job],
 //! [saved-games#save-sortie]).
 //!
-//! [saved-games#save-plane]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
-//! [saved-games#save-plane-job]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
-//! [saved-games#save-sortie]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+//! [saved-games#save-plane]: ../../../../docs/spec/saved-games.toml
+//! [saved-games#save-plane-job]: ../../../../docs/spec/saved-games.toml
+//! [saved-games#save-sortie]: ../../../../docs/spec/saved-games.toml
 
 use std::collections::HashMap;
 

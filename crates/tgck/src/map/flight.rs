@@ -2,7 +2,7 @@
 //! `flight_path`, `aircraft_mind` and `transport` in [`rmp.ksy`], and the
 //! sorties of DENIZEN_GROUPS.
 //!
-//! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
+//! [`rmp.ksy`]: ../../../../docs/formats/rmp.ksy
 
 use super::actor::Updatable;
 use super::mind::MindBase;

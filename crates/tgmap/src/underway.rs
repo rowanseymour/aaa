@@ -3,8 +3,8 @@
 //! and exhaustion, read from their minds and written back into them
 //! ([saved-games#load-route-kept], [saved-games#load-activities]).
 //!
-//! [saved-games#load-route-kept]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
-//! [saved-games#load-activities]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+//! [saved-games#load-route-kept]: ../../../docs/spec/saved-games.toml
+//! [saved-games#load-activities]: ../../../docs/spec/saved-games.toml
 
 use tgck::map::{ACTIVE, ElementMindRest, Mind, MovePath, OrganizationMindRest, PathPoint, Thing};
 
@@ -52,8 +52,8 @@ pub enum Spirit {
 /// put it ashore, to its place ([saved-games#save-walking-out],
 /// [saved-state#deploy-blocked-count]).
 ///
-/// [saved-games#save-walking-out]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
-/// [saved-state#deploy-blocked-count]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+/// [saved-games#save-walking-out]: ../../../docs/spec/saved-games.toml
+/// [saved-state#deploy-blocked-count]: ../../../docs/spec/saved-state.toml
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Deploy {
     /// The spot it's walking to.
@@ -80,12 +80,12 @@ pub struct Underway {
     /// For a regiment, the way it has still to turn to
     /// ([saved-state#group-pending-facing]).
     ///
-    /// [saved-state#group-pending-facing]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+    /// [saved-state#group-pending-facing]: ../../../docs/spec/saved-state.toml
     pub facing: Option<[f32; 2]>,
     /// For a unit, the speed it was going at, in world units a second,
     /// where it was moving ([saved-state#mover-speed]).
     ///
-    /// [saved-state#mover-speed]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+    /// [saved-state#mover-speed]: ../../../docs/spec/saved-state.toml
     pub speed: Option<f32>,
     /// For a unit, its walk out to its place.
     pub deploy: Option<Deploy>,
@@ -166,7 +166,7 @@ impl Underway {
     /// ([saved-state#states-inside-states]). `at` is where its leader
     /// stands, from which its next leg runs.
     ///
-    /// [saved-state#states-inside-states]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+    /// [saved-state#states-inside-states]: ../../../docs/spec/saved-state.toml
     pub fn put_organization(
         &self,
         rest: &mut OrganizationMindRest,
@@ -176,7 +176,7 @@ impl Underway {
         // A fight carries on from its list of enemies alone
         // ([saved-state#engage-targets]).
         //
-        // [saved-state#engage-targets]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+        // [saved-state#engage-targets]: ../../../docs/spec/saved-state.toml
         if !self.engaged.is_empty() {
             rest.engage_activity = ACTIVE;
             rest.engage_targets = (self.engaged.iter())
@@ -208,7 +208,7 @@ impl Underway {
         // A rampage walks its legs and rests between them by its move and
         // sleep blocks ([saved-state#rampage-saved-states]).
         //
-        // [saved-state#rampage-saved-states]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+        // [saved-state#rampage-saved-states]: ../../../docs/spec/saved-state.toml
         let walking = has(&["cai_rampage"]) && rest.move_activity == ACTIVE;
         let resting = has(&["cai_rampage"]) && !walking;
         // Exhaustion rests by the sleep block.
@@ -252,13 +252,13 @@ impl Underway {
     /// One in its regiment's fight is left to choose its own enemy afresh
     /// ([saved-state#engage-targets]).
     ///
-    /// [saved-state#route-regiment-and-members]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
-    /// [saved-state#engage-targets]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+    /// [saved-state#route-regiment-and-members]: ../../../docs/spec/saved-state.toml
+    /// [saved-state#engage-targets]: ../../../docs/spec/saved-state.toml
     /// One resting with `queued` orders takes those instead. A unit whose
     /// move block runs was last keeping up with its regiment `now`, the
     /// save's time ([saved-state#unit-regiment-reattach]).
     ///
-    /// [saved-state#unit-regiment-reattach]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+    /// [saved-state#unit-regiment-reattach]: ../../../docs/spec/saved-state.toml
     pub fn put_unit(
         &self,
         rest: &mut ElementMindRest,

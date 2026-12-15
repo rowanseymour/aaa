@@ -123,7 +123,7 @@ pub fn relation(players: &[Player], teams: &[Team], from: u32, to: u32) -> Relat
 /// a saved game, the sides have the money and technologies they held, and
 /// no more ([saved-games#load-kingdom-stockpiles]).
 ///
-/// [saved-games#load-kingdom-stockpiles]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+/// [saved-games#load-kingdom-stockpiles]: ../../../docs/spec/saved-games.toml
 pub(crate) fn players_and_teams(
     kingdoms: &Kingdoms,
     teams: &[Option<StoredTeam>],

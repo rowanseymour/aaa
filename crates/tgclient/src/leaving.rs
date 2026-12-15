@@ -180,7 +180,7 @@ pub(crate) fn leave_match(
 /// Whether the people in the match started it on opposing sides, noted
 /// as it begins ([game-menu#leave-words]).
 ///
-/// [game-menu#leave-words]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/game-menu.toml
+/// [game-menu#leave-words]: ../../../docs/spec/game-menu.toml
 #[derive(Resource, Clone, Copy, Default)]
 pub(crate) struct PeopleOpposed(pub(crate) bool);
 
@@ -221,7 +221,7 @@ fn any_opposed(world: &tgsim::World, sides: &[u32]) -> bool {
 /// out `opposed` and those still in it no longer oppose each other.
 /// `side` is the side played here, if any.
 ///
-/// [game-menu#leave-words]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/game-menu.toml
+/// [game-menu#leave-words]: ../../../docs/spec/game-menu.toml
 pub(crate) fn aborts(
     world: &tgsim::World,
     side: Option<u32>,
@@ -510,7 +510,7 @@ fn spawn(
 /// game is back in it, or else the LAN screen
 /// ([multiplayer#left-before-end]).
 ///
-/// [multiplayer#left-before-end]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
+/// [multiplayer#left-before-end]: ../../../docs/spec/multiplayer.toml
 fn back_to_lobby(
     _: On<Activate>,
     staged: Option<Res<Staged>>,

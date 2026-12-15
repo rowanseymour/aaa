@@ -339,7 +339,7 @@ impl Reach<Line> for Reachable {
 /// else is in it. A host gone after that, as one that's played its time
 /// is, ends the run.
 ///
-/// [multiplayer#host-lost-timeout]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
+/// [multiplayer#host-lost-timeout]: ../../../docs/spec/multiplayer.toml
 fn join(
     game: GameData,
     (at, players, name): (SocketAddr, Vec<u32>, Option<String>),

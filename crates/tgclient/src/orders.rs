@@ -459,7 +459,7 @@ impl Orders {
     /// end of its link, and how others reach this machine, if they can;
     /// none if it isn't hosted here for others.
     ///
-    /// [multiplayer#host-ends-match]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
+    /// [multiplayer#host-ends-match]: ../../../docs/spec/multiplayer.toml
     pub(crate) fn close(&mut self) -> Option<Closed> {
         let Hosted::Shared {
             host: Some(host), ..

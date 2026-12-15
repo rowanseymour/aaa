@@ -448,7 +448,7 @@ impl Presser<'_, '_> {
     /// press as it does a building's
     /// ([commands#deploy-to-location-entry-press]).
     ///
-    /// [commands#deploy-to-location-entry-press]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/commands.toml
+    /// [commands#deploy-to-location-entry-press]: ../../../../docs/spec/commands.toml
     fn press_unit_recruit(&mut self, slot: usize, player: u32, u: usize, i: usize) {
         let sim = &self.sim.0;
         let at = tgsim::Target::Unit(u);

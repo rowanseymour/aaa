@@ -104,8 +104,8 @@ fn wanted(ego: &Ego, picture: &Picture, region: usize, attack: bool) -> Wanted {
 /// remembers. A target in a city is attacked where it stands
 /// ([computer-players#region-attack-city-target]).
 ///
-/// [computer-players#region-attack-target]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/computer-players.toml
-/// [computer-players#region-attack-city-target]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/computer-players.toml
+/// [computer-players#region-attack-target]: ../../../../docs/spec/computer-players.toml
+/// [computer-players#region-attack-city-target]: ../../../../docs/spec/computer-players.toml
 fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let ego = planner.ego();
     let mut best: BTreeMap<usize, (f32, [f32; 2], Approach)> = BTreeMap::new();
@@ -160,8 +160,8 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
 /// ([computer-players#region-defend-priority]), and sending units to it
 /// ([computer-players#region-defend-flares]).
 ///
-/// [computer-players#region-defend-priority]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/computer-players.toml
-/// [computer-players#region-defend-flares]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/computer-players.toml
+/// [computer-players#region-defend-priority]: ../../../../docs/spec/computer-players.toml
+/// [computer-players#region-defend-flares]: ../../../../docs/spec/computer-players.toml
 fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let ego = planner.ego();
     let d = &ego.goal_engine.combat.defend_priority;
@@ -744,7 +744,7 @@ fn hidden(picture: &Picture, kind: &tgdata::sai::Explore) -> BTreeMap<usize, u32
 /// for long enough, its settlements' among them if the mood says so
 /// ([computer-players#side-centre]).
 ///
-/// [computer-players#side-centre]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/computer-players.toml
+/// [computer-players#side-centre]: ../../../../docs/spec/computer-players.toml
 pub(super) fn side_centre(planner: &Planner, picture: &Picture) -> Option<[f32; 2]> {
     let world = picture.world;
     let e = &planner.ego().goal_engine.exploration;
@@ -797,7 +797,7 @@ fn fight_region(world: &World, key: &Key) -> Option<usize> {
 /// Whether the organization at `r` ever has a recover goal: only what moves
 /// on land, never a ship ([computer-players#who-recovers]).
 ///
-/// [computer-players#who-recovers]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/computer-players.toml
+/// [computer-players#who-recovers]: ../../../../docs/spec/computer-players.toml
 fn recovers(world: &World, r: usize) -> bool {
     (world.survivors(r)).any(|u| world.units[u].speed_max > 0.0)
         && (world.survivors(r)).all(|u| world.units[u].domain == tgmap::Domain::Land)

@@ -1,7 +1,7 @@
 //! What TERRAIN holds after its tiles: the AI's path-finding map and the
 //! shore mesh, laid out as `ai_map` and `shore_mesh` in [`rmp.ksy`].
 //!
-//! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
+//! [`rmp.ksy`]: ../../../../docs/formats/rmp.ksy
 
 use crate::{Cursor, Result, Writer};
 

@@ -136,7 +136,7 @@ impl World {
     /// 120° and 240° clockwise. Each comes with the way the unit would
     /// face there: `facing` at `at`, away from it on the rings.
     ///
-    /// [recruiting#clear-spot-rings]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/recruiting.toml
+    /// [recruiting#clear-spot-rings]: ../../../docs/spec/recruiting.toml
     pub(crate) fn recruit_spots(
         &self,
         at: [f32; 2],

@@ -1,6 +1,6 @@
 //! TRIGGERS, the map's scripting, laid out as [`rmp.ksy`] specifies.
 //!
-//! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
+//! [`rmp.ksy`]: ../../../../docs/formats/rmp.ksy
 
 use std::fmt;
 
