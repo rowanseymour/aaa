@@ -132,7 +132,8 @@ impl World {
     pub(crate) fn order_repair(&mut self, organization: usize, piece: Piece) {
         let (to, _) = self.near(organization, piece);
         self.advance(organization, to, Order::Move, None, None);
-        self.organizations[organization].task.mending = Some(piece);
+        let task = &mut self.organizations[organization].task;
+        (task.mending, task.at_work) = (Some(piece), false);
     }
 
     pub(crate) fn may_cancel_construction(
@@ -239,9 +240,13 @@ impl World {
             if self.destroyed(r) || organization.routing() {
                 let organization = &mut self.organizations[r];
                 (organization.task.build, organization.task.mending) = (None, None);
+                organization.task.at_work = false;
                 continue;
             }
             if !organization.engaged.is_empty() {
+                // It looks again once the fight's over, wherever that
+                // leaves it.
+                self.organizations[r].task.at_work = false;
                 continue;
             }
             if let Some(build) = organization.task.build.clone() {
@@ -249,7 +254,8 @@ impl World {
             } else if let Some(piece) = organization.task.mending
                 && !self.closes_on_mend(r, piece)
             {
-                self.organizations[r].task.mending = None;
+                let task = &mut self.organizations[r].task;
+                (task.mending, task.at_work) = (None, false);
             }
         }
     }
@@ -280,11 +286,15 @@ impl World {
 
     /// Has the organization at `r` look at how near it is to `piece`,
     /// stopping once it's in reach or moving in on it; whether it's still
-    /// mending it.
+    /// mending it. Its members work only while a look last found it in
+    /// reach: walking its control zone for each of them every step would
+    /// cost too much.
     fn close_on_work(&mut self, r: usize, piece: Piece) -> bool {
         let zone = self.control_zone(r);
         let in_zone = self.targets_of(piece).any(|t| self.in_zone(&zone, t));
-        if self.within_work_reach(r, piece) && in_zone {
+        let at_work = self.within_work_reach(r, piece) && in_zone;
+        self.organizations[r].task.at_work = at_work;
+        if at_work {
             // It stops as soon as it's in reach, short of where it was
             // headed.
             if self.underway(r) {
@@ -414,7 +424,7 @@ impl World {
         else {
             return false;
         };
-        if !self.within_work_reach(r, piece) || !self.with_organization(u) {
+        if !organization.task.at_work || !self.with_organization(u) {
             return false;
         }
         let Some(t) = self.mend_target(r, piece) else {
@@ -1135,6 +1145,27 @@ pub(crate) mod tests {
         }
         w.apply(1, repair()).unwrap();
         run(&mut w, 20.0);
+        assert_eq!(w.organizations[0].task.mending, None);
+        assert_eq!(w.buildings[0].health, 80.0);
+    }
+
+    #[test]
+    fn engineers_dont_work_on_a_building_in_reach_but_cut_off_from_their_zone() {
+        // `construction#closing-in-reach`: near enough, but the ground
+        // closed right across the map keeps the house out of their
+        // control zone.
+        let mut w = damaged_house(80.0);
+        for x in 0..w.pathing.side as i32 {
+            w.pathing.close(Tile::new(x, 8));
+        }
+        w.units[0].position = [10.0, 15.0];
+        put_organization(&mut w, 0, [10.0, 15.0]);
+        w.apply(1, repair()).unwrap();
+        assert!(w.within_work_reach(0, Piece::Building(0)));
+        for _ in 0..crate::testing::steps_in(3.0) {
+            w.tick();
+            assert_ne!(w.units[0].target, Some(Target::Building(0)));
+        }
         assert_eq!(w.organizations[0].task.mending, None);
         assert_eq!(w.buildings[0].health, 80.0);
     }
