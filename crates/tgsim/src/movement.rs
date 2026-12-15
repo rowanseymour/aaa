@@ -902,7 +902,7 @@ impl World {
         // Only a unit on its own is going somewhere of its own: a
         // regiment's leader is handed the regiment's route.
         let route = lead
-            .and_then(|(l, place)| self.plan(l, place, exact, lone))
+            .and_then(|(l, place)| self.plan_led(l, place, exact, lone))
             .unwrap_or_default();
         // Closed in where it stands, it goes nowhere until it gives up,
         // nor do the rest.
@@ -1264,6 +1264,13 @@ impl World {
         let given = self.time - organization.sent;
         let tried = organization.tries >= WAYS_TRIED && given >= self.rules.move_fail_seconds;
         let Some((_, place)) = own.filter(|_| !(tried || alone)) else {
+            // Given up short of a building it was moved onto, it doesn't
+            // try again ([movement#building-out-of-reach]).
+            //
+            // [movement#building-out-of-reach]: ../../../docs/spec/movement.toml
+            if tried && self.moved_onto(r).is_some() {
+                self.organizations[r].task.follow = None;
+            }
             let turn_to = self.organizations[r].turn_to;
             self.stay(r, turn_to);
             return;
@@ -1280,7 +1287,7 @@ impl World {
                 area: organization.stage_area,
                 ..Route::default()
             }),
-            false => self.plan(l, place, exact, false),
+            false => self.plan_led(l, place, exact, false),
         };
         let Some(route) = route else {
             let turn_to = self.organizations[r].turn_to;
@@ -1668,17 +1675,23 @@ impl World {
     }
 
     /// The thing the unit at `u` is going onto: its own errand's thing,
-    /// else the building its regiment, which it leads, was moved onto.
+    /// else the building it was moved onto, on its own. A regiment's
+    /// leader is going onto nothing of its own
+    /// ([movement#onto-thing-driven-plainly]).
+    ///
+    /// [movement#onto-thing-driven-plainly]: ../../../docs/spec/movement.toml
     pub(crate) fn going_onto(&self, u: usize) -> Option<crate::Target> {
-        let unit = &self.units[u];
-        let r = unit.organization;
-        let moved_onto = match self.organizations[r].task.follow {
-            Some(crate::Piece::Building(b)) if self.pacer_unit(r) == Some(u) => {
-                Some(crate::Target::Building(b))
-            }
+        let r = self.units[u].organization;
+        let moved_onto = self.moved_onto(r).filter(|_| self.lone(r));
+        self.units[u].course.onto.or(moved_onto)
+    }
+
+    /// The building the organization at `r` was moved onto.
+    fn moved_onto(&self, r: usize) -> Option<crate::Target> {
+        match self.organizations[r].task.follow {
+            Some(crate::Piece::Building(b)) => Some(crate::Target::Building(b)),
             _ => None,
-        };
-        unit.course.onto.or(moved_onto)
+        }
     }
 
     /// The way a unit takes to stop at `to`, `exact` for a move that has
@@ -1725,14 +1738,40 @@ impl World {
     }
 
     /// As [`plan`](Self::plan), for the unit at `u` going exactly to the
-    /// thing `t` at `to`: `t` is no obstacle to it, the tiles it alone
-    /// blocks counting as open.
+    /// thing `t` at `to`.
     pub(crate) fn plan_onto(
         &mut self,
         u: usize,
         to: [f32; 2],
         t: crate::Target,
         fresh: bool,
+    ) -> Option<Route> {
+        self.plan_without(u, to, true, fresh, t)
+    }
+
+    /// As [`plan`](Self::plan), for the unit at `u` leading its regiment:
+    /// one moved onto a building plans with the building left out
+    /// ([movement#regiment-onto-thing]).
+    ///
+    /// [movement#regiment-onto-thing]: ../../../docs/spec/movement.toml
+    fn plan_led(&mut self, u: usize, to: [f32; 2], exact: bool, fresh: bool) -> Option<Route> {
+        let r = self.units[u].organization;
+        match self.moved_onto(r).filter(|_| !self.lone(r)) {
+            Some(t) => self.plan_without(u, to, exact, fresh, t),
+            None => self.plan(u, to, exact, fresh),
+        }
+    }
+
+    /// As [`plan`](Self::plan), for the unit at `u` on a move to the
+    /// thing `t`: `t` is no obstacle to it, the tiles it alone blocks
+    /// counting as open.
+    fn plan_without(
+        &mut self,
+        u: usize,
+        to: [f32; 2],
+        exact: bool,
+        fresh: bool,
+        t: crate::Target,
     ) -> Option<Route> {
         let freed = match t {
             crate::Target::Building(b) => {
@@ -1741,10 +1780,10 @@ impl World {
             crate::Target::Unit(_) => None,
         };
         let Some(freed) = freed else {
-            return self.plan(u, to, true, fresh);
+            return self.plan(u, to, exact, fresh);
         };
         let kept = std::mem::replace(&mut self.pathing, freed);
-        let route = self.plan(u, to, true, fresh);
+        let route = self.plan(u, to, exact, fresh);
         self.pathing = kept;
         route
     }
@@ -4039,6 +4078,42 @@ mod tests {
         let mut w = led_from_its_place(pathing);
         w.rules.terrain_rules.areas = true;
         w
+    }
+
+    #[test]
+    fn a_regiment_moved_onto_a_building_plans_with_it_left_out() {
+        // A hall too big to come within reach of its middle: where the
+        // regiment makes for is on the tiles it blocks.
+        let mut hall = building(5, 7, [40.0, 50.0]);
+        let big = Shape::Rect {
+            width: 36.0,
+            height: 36.0,
+        };
+        let o = hall.obstacle.as_mut().unwrap();
+        (o.shape, o.soft) = (big, big);
+        let w = world(Pathing::uniform(40, Domain::Land));
+        let mut w = with_buildings(w, &[hall]);
+        for unit in &mut w.units {
+            unit.shape = Some(Shape::Circle { radius: 0.5 });
+        }
+        let onto = crate::Command::MoveOnto {
+            organization: 0,
+            piece: crate::Piece::Building(0),
+        };
+        w.apply(7, onto).unwrap();
+        w.plan_pending();
+        let end = w.organizations[0].route_end.unwrap();
+        assert!(!w.pathing.passable(Tile::at(end), Domain::Land), "{end:?}");
+        // It ends up against the side it came from, in none of it, and
+        // gives the move up.
+        run(&mut w, 60.0);
+        assert!(!w.underway(0), "{:?}", w.units[0].position);
+        assert!(w.stranded().is_empty(), "{:?}", w.stranded());
+        let hall = w.buildings[0].obstacle.as_ref().unwrap();
+        let off = hall.distance(w.units[0].position);
+        assert!(off > 0.0 && off <= 2.0, "{off}");
+        assert_eq!(w.organizations[0].task.follow, None);
+        assert!(w.resting(0));
     }
 
     #[test]

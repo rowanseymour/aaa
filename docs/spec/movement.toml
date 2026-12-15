@@ -405,7 +405,7 @@ text = '''A move or guard on a place sends each regiment to the clicked point pl
 id = "thing-orders-unspread"
 tags = ["code"]
 text = '''
-Only an order on a place spreads. A move or guard on a thing (a right-click on a regiment, unit or building) gives every regiment the same order on that thing, with no offset, whatever `apply_group_offset` says. So regiments moved onto a thing they can't attack don't keep how they stood: each heads for the thing itself and stops as one alone would, within 0.6 × its own `control_range` of it ([combat](combat.toml#attack-efficiency), Resting), at the first point its own route comes that close. They end up spread round the side of the thing each came from, regiments with a smaller `control_range` closer in, and nothing keeps one from stopping where another stands.
+Only an order on a place spreads. A move or guard on a thing (a right-click on a regiment, unit or building) gives every regiment the same order on that thing, with no offset, whatever `apply_group_offset` says. So regiments moved onto a thing they can't attack don't keep how they stood: each heads for the thing itself and stops as one alone would, once it is within its own reach of it ([regiment-onto-thing](#regiment-onto-thing)). They end up spread round the side of the thing each came from, regiments with a smaller `control_range` closer in, and nothing keeps one from stopping where another stands.
 - When the thing moves off, each follows it on its own, re-aiming and stopping by its own distance, just as one regiment does. Nothing keeps their places relative to each other.
 - Each regiment decides for itself whether the order is a move or an attack: in a mixed selection, those with an ability that can attack the thing attack it and the rest move onto it.
 '''
@@ -616,6 +616,11 @@ It never slides along the obstacle within the step, and never pushes through.
 '''
 
 [[topic.rule]]
+id = "blocked-by-own-destination"
+tags = ["code"]
+text = '''On a unit's own move to a thing ([exact-arrival-moves](#exact-arrival-moves)), that thing is left out of the room test above, as it is in planning, and of the lines [going-round](#going-round) tests; it still blocks the unit's steps. So a unit stopped by the very thing it is going to finds room on its point there and goes round, with that thing no bar to either way round. It doesn't pull its point back, and a blocked step is never an arrival ([arrival-by-outline](#arrival-by-outline)). A regiment's leader and members are on no such move, even when the regiment was moved onto a thing ([onto-thing-driven-plainly](#onto-thing-driven-plainly)).'''
+
+[[topic.rule]]
 id = "moving-allies-pass"
 tags = ["code"]
 text = '''
@@ -738,7 +743,7 @@ A regiment's move never does, whether to a spot or onto a thing: the regiment ar
 [[topic.rule]]
 id = "arrival-by-outline"
 tags = ["code"]
-text = '''Going to another thing that blocks tiles (`blocking`, such as a building), a unit has also arrived once its outline comes within 0.1 of that thing's outline; for anything else only its position counts.'''
+text = '''Going to another thing that blocks tiles (`blocking`, such as a building), a unit has also arrived once its outline comes within 0.1 of that thing's outline; for anything else only its position counts. This holds only for a unit's own move to a thing ([exact-arrival-moves](#exact-arrival-moves)), never for a regiment's leader or members ([onto-thing-driven-plainly](#onto-thing-driven-plainly)), and like any arrival it is judged only when the unit has no route left ([arrival-check](#arrival-check)), not as it drives nor when a step is blocked. A man going to use an ability is stopped by his reach first ([stopping-in-range](#stopping-in-range)), normally before the thing can block him.'''
 
 [[topic.rule]]
 id = "stopping-in-range"
@@ -827,6 +832,49 @@ Only if the regiment's position is still more than 0.5 away at that look does it
 A leader 0.1 to 0.5 from the spot drives the leg first, and the regiment looks every 1.0 s while it does. A leader standing on the very spot gets no route, and the move fails at once ([no-spot-found](#no-spot-found)).
 '''
 
+[[topic.rule]]
+id = "regiment-onto-thing"
+tags = ["code", "data"]
+text = '''
+A regiment moved onto a thing it can't attack ([combat](combat.toml#efficiency-target), Resting) is sent to the thing's own position, not to a spot short of it, and plans with that thing left out ([destination-made-standable](#destination-made-standable)). So for a building its route runs onto the footprint and ends at the building's centre. What ends or holds the move is being within reach of the thing, not arriving ([regiment-arrival](#regiment-arrival)):
+- Within reach means two things together: the regiment's own position (which trails its leader, [regiment-position](#regiment-position)) is no more than `CAITargetInRangeZOCMultiplier` (0.6) times its `control_range` from the thing's position, and the thing is inside its control zone, the test an attack uses ([combat](combat.toml#attack-thing)). The distance is centre to centre: neither the thing's outline nor the leader's or any member's position comes into it, and the boundary counts.
+- It's tested at every look the regiment takes at the move, before anything else, the first look after the order included. So a regiment already that near never sets off, and one on its way stops at the first look that finds it within reach, wherever its leader is on the route.
+- Only while its group is timing its arrival ([group-thing-orders](#group-thing-orders)) does a regiment skip the test; at its other looks it makes it like any other.
+- What being within reach does is [combat](combat.toml#efficiency-target)'s: beside a thing that never moves the move is over, beside one that can move it stays on.
+'''
+
+[[topic.rule.example]]
+given = { control_range = 18, regiment_to_thing_centre = 10.8, thing_in_control_zone = true }
+then = { within_reach = true }
+
+[[topic.rule.example]]
+given = { control_range = 18, regiment_to_thing_centre = 10.9, thing_in_control_zone = true }
+then = { within_reach = false }
+note = "However close the thing's outline is."
+
+[[topic.rule]]
+id = "onto-thing-driven-plainly"
+tags = ["code"]
+text = '''
+Only the regiment's planning leaves the thing out. Its leader and members drive the routes they are handed as they drive any others, with no thing of their own that they are going to:
+- None of them arrives by outline ([arrival-by-outline](#arrival-by-outline)). The leader has arrived only within 0.5 of its route's last point, the members within 0.5 of theirs.
+- The thing blocks their steps, and it counts when a blocked step tests whether one of them would have room on its next route point ([blocked-step](#blocked-step)): the leader's points on a building's footprint have no room, and nor have the members' ([member-blocked-point](#member-blocked-point)). The building is left out for none of them.
+
+So a leader that reaches the building before the regiment is within reach is stopped at its edge, a step short, like any unit driving at a building. Its next point has no room and is pulled back towards it. When that finds a spot, a little way out from the building, the leader drives to it, which uses up its route; when it finds none (the pulling back runs out at the leader itself), the point is given up, and being the last, the leader's move fails and it stops where it is. A member whose point is on the building has it pulled towards the leader's point; where that is on the building too and no spot is found between them, it gives the point up, and when that was its last it stops where the building stopped it.
+'''
+
+[[topic.rule]]
+id = "building-out-of-reach"
+tags = ["code"]
+text = '''
+Nothing makes up for a building too big to come within reach of: touching it doesn't count, and the reach isn't measured from its edge. Once the leader has stopped against it, the regiment's position catches up with the leader's, and each look tests the reach again from there. If the building's blocking shape keeps the leader's centre further from the building's centre than the reach, the regiment is never within it from that side, and the move goes the way of any regiment's move that can't arrive ([regiment-arrival](#regiment-arrival)):
+- A look that finds the leader stopped with route left (its move failed) sends it again, which counts as a try, and looks 2 s later. The leader is blocked again at once.
+- A look that finds the route used up (the leader drove to a pulled-back spot) plans again from where the leader stands to the building's centre and sets it off at once. On a move to a thing that plan isn't a try.
+- From the third try, once `CAIMoveMinSecondsBeforeFail` (5 s) has passed since the order, the move is given up as a failed move ([regiment-move-failure](#regiment-move-failure)): the regiment rests where it stands and doesn't try again.
+
+So the regiment ends up against the side of the building it came from, its leader at the edge or a little way out. It is idle once three looks have found its leader stopped with route left, a few seconds when the leader's move fails each time; looks that plan afresh put that off, and how long they can isn't known (Open questions). With a `control_range` of 18 the reach is 10.8: a building whose blocking shape reaches 11 from its centre on the side the regiment comes from is out of reach from there, the leader's centre being no nearer than 11 plus its own blocking radius.
+'''
+
 [[topic]]
 title = "Where a route's points go"
 intro = '''How a planned route is laid out: a regiment's, which its leader drives, and a unit's planning its own way. Routes worked out round something close by are under [short-range-route](#short-range-route).'''
@@ -867,7 +915,7 @@ under = "Moves that can't be made"
 [[topic.rule]]
 id = "destination-made-standable"
 tags = ["code"]
-text = '''Before planning, the destination is made a spot the unit could stand on: on the map, on a tile open to it (for a land unit, not water and not ground closed to everything), not on a tile a thing blocks ([objects](objects.toml#blocked-tiles)), with the unit's blocking shape there overlapping no tile closed to it and no building or scenery by its real shape (units don't count), and on the same stretch of land as the unit (for a ship, of water), joined to where it stands without crossing ground of another kind. A destination that isn't one is pulled back along the straight line towards the unit, a tile (2) at a time, until it is. At each spot on the way that falls on a thing, the spot one tile out from that thing along its facing axis, on the unit's side, is tried as well. On a move to a thing, that thing is left out, here and in planning the route: the tiles it blocks count as open unless something else blocks them too, and the route may run over its shape. Driving still keeps out of it ([driving-keeps-clear](#driving-keeps-clear)).'''
+text = '''Before planning, the destination is made a spot the unit could stand on: on the map, on a tile open to it (for a land unit, not water and not ground closed to everything), not on a tile a thing blocks ([objects](objects.toml#blocked-tiles)), with the unit's blocking shape there overlapping no tile closed to it and no building or scenery by its real shape (units don't count), and on the same stretch of land as the unit (for a ship, of water), joined to where it stands without crossing ground of another kind. A destination that isn't one is pulled back along the straight line towards the unit, a tile (2) at a time, until it is. At each spot on the way that falls on a tile a thing blocks, a second spot is tried as well: that spot moved one tile (2) along the thing's facing axis, towards whichever side of the thing's centre the unit is on. On a move to a thing (a unit's own, or a regiment's, [regiment-onto-thing](#regiment-onto-thing)), that thing is left out, here and in planning the route: the tiles it blocks count as open unless something else blocks them too, and the route may run over its shape. Driving still keeps out of it ([driving-keeps-clear](#driving-keeps-clear)).'''
 
 [[topic.rule]]
 id = "destination-pulled-back"
@@ -1242,6 +1290,16 @@ text = '''The trailer is only ever dragged. It never limits or blocks the truck'
 id = "trailer-after-snap"
 tags = ["code", "guess"]
 text = '''When the truck faces a new way at once (a snap, above), its hitch point jumps and the trailer is left pointing across or through the truck until driving straightens it: the tangled look. It changes nothing in play.'''
+
+[[open]]
+q = '''What does a unit in no regiment end up doing when it is moved onto a building of its own side and the building blocks its step before its outline is within 0.1? The rules have it go round with the building left out of the lines it tests ([blocked-by-own-destination](#blocked-by-own-destination)), and a blocked step is never an arrival; whether it then works its way round the building, stays pressed against the side it met, or comes to count as arrived at a later plan hasn't been followed through or watched in the game.'''
+by = "implementer"
+asked = 2026-12-15
+
+[[open]]
+q = '''How long does a regiment moved onto a building it can't come within reach of shuffle before giving up ([building-out-of-reach](#building-out-of-reach))? Plans to a thing aren't tries, so a leader that keeps finding a pulled-back spot keeps the move going; it hasn't been watched in the game.'''
+by = "analysis"
+asked = 2026-12-15
 
 [[open]]
 q = '''Does `IN_PLACE` differ from `WHILE_MOVING` in anything shown (animation, tracks)? In movement they're the same.'''

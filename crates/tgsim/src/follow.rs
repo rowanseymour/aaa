@@ -10,8 +10,11 @@ const SHORT: f32 = 0.99;
 impl World {
     /// Where the organization at `r` makes for to be near `piece`: its
     /// place round it in its group, or else on the way there,
-    /// [`PURSUIT_REACH`] of its control range short of it; and the way it
-    /// faces there.
+    /// [`PURSUIT_REACH`] of its control range short of it, or for a
+    /// regiment moved onto a building, the building's own position
+    /// ([movement#regiment-onto-thing]); and the way it faces there.
+    ///
+    /// [movement#regiment-onto-thing]: ../../../docs/spec/movement.toml
     pub(crate) fn near(&self, r: usize, piece: Piece) -> ([f32; 2], [f32; 2]) {
         let reach = SHORT * self.reach_of(r);
         let (here, there) = (self.centre(r), self.middle(piece));
@@ -20,6 +23,7 @@ impl World {
         match (within(here, there, reach), self.group_aim(r)) {
             (true, _) => (here, way),
             (false, Some(aim)) => (aim, way),
+            (false, None) if matches!(piece, Piece::Building(_)) && !self.lone(r) => (there, way),
             (false, None) => (ahead(there, way, -reach), way),
         }
     }
@@ -53,8 +57,11 @@ impl World {
             if within(here, there, reach) {
                 let organization = &self.organizations[r];
                 // It stops as soon as it's near, even short of where it was
-                // headed should what it's near have come its way.
-                if !within(organization.position, there, reach) {
+                // headed should what it's near have come its way; a
+                // regiment headed for a building's own position always is.
+                let onto = matches!(piece, Piece::Building(_)) && !self.lone(r);
+                let short = onto && organization.travelling && self.group_aim(r).is_none();
+                if short || !within(organization.position, there, reach) {
                     let facing = organization.facing;
                     self.send(r, here, facing);
                 }
