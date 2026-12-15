@@ -488,7 +488,7 @@ fn things(world: &World) -> Vec<Target> {
 /// tile, on the far side of the direction drawn
 /// ([computer-players#location-type]).
 ///
-/// [computer-players#location-type]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/computer-players.toml
+/// [computer-players#location-type]: ../../../../docs/spec/computer-players.toml
 fn reach(radius: f32) -> f32 {
     match radius < 0.0 {
         true => -tgmap::pathing::CELL_SIZE,

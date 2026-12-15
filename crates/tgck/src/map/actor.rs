@@ -4,7 +4,7 @@
 //! Components with a [`Component`] variant of their own decode into types;
 //! the others are read to their end and kept as bytes ([`Component::Framed`]).
 //!
-//! [`rmp.ksy`]: https://github.com/rowanseymour/aak2/blob/main/docs/formats/rmp.ksy
+//! [`rmp.ksy`]: ../../../../docs/formats/rmp.ksy
 
 use super::flight::{Aircraft, AircraftMind, Transport};
 use super::mind::Mind;
@@ -1460,7 +1460,7 @@ fn skip_defender(cur: &mut Cursor) -> Result<()> {
 /// Actor state ids by their bit in [`Actor::states`], the `actor_state`
 /// enum of [`rmp.ksy`].
 ///
-/// [`rmp.ksy`]: https://github.com/rowanseymour/aak2/blob/main/docs/formats/rmp.ksy
+/// [`rmp.ksy`]: ../../../../docs/formats/rmp.ksy
 pub const STATES: [&str; 37] = [
     "mind_attacking",
     "mind_bombard",

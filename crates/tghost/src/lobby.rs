@@ -99,7 +99,7 @@ impl Guest {
     /// host always does, and anyone else once they have the map and, on a
     /// side, have said so ([multiplayer#ready-for-launch]).
     ///
-    /// [multiplayer#ready-for-launch]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/multiplayer.toml
+    /// [multiplayer#ready-for-launch]: ../../../docs/spec/multiplayer.toml
     fn counts_ready(&self) -> bool {
         self.host || (self.holds && (self.side.is_none() || self.ready))
     }
@@ -575,7 +575,7 @@ impl<L: Link> Lobby<L> {
     /// changes until the person running it drops everyone holding it, or
     /// until it's let go for a host heard from again.
     ///
-    /// [multiplayer#host-lost-in-lobby]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/multiplayer.toml
+    /// [multiplayer#host-lost-in-lobby]: ../../../docs/spec/multiplayer.toml
     pub fn take_charge(
         staging: Staging,
         password: String,
@@ -1283,7 +1283,7 @@ impl<L: Link> Lobby<L> {
     /// with the computer players their machine added, and nothing is said
     /// of it.
     ///
-    /// [multiplayer#back-to-lobby]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/multiplayer.toml
+    /// [multiplayer#back-to-lobby]: ../../../docs/spec/multiplayer.toml
     pub fn reopen(&mut self, back: Vec<(u32, L)>) {
         let mut back: BTreeMap<u32, L> = back.into_iter().collect();
         let gone = |back: &BTreeMap<u32, L>, guests: &[Guest]| -> Vec<u32> {
@@ -1323,7 +1323,7 @@ impl<L: Link> Lobby<L> {
     /// ([multiplayer#lobby-return-after-handover]). As [`Lobby::reopen`],
     /// but the game is no longer public, as everyone is told again.
     ///
-    /// [multiplayer#lobby-return-after-handover]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/multiplayer.toml
+    /// [multiplayer#lobby-return-after-handover]: ../../../docs/spec/multiplayer.toml
     pub fn reopen_after_handover(staging: Staging, me: u32, back: Vec<(u32, L)>) -> Lobby<L> {
         let mut lobby = Lobby::new(staging.clone(), String::new());
         lobby.staging = staging;
@@ -1519,7 +1519,7 @@ impl<L: Link> Entry<L> {
     /// as lost ([multiplayer#host-lost-in-lobby]), rather than leaving,
     /// which [`Entry::listen`] finds.
     ///
-    /// [multiplayer#host-lost-in-lobby]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/multiplayer.toml
+    /// [multiplayer#host-lost-in-lobby]: ../../../docs/spec/multiplayer.toml
     pub fn host_lost(&self) -> bool {
         self.lost
     }

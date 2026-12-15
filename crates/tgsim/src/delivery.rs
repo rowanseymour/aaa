@@ -630,7 +630,7 @@ impl World {
     /// came in. A plane whose load nothing flies, or that came from a
     /// building rather than the map's edge, is left where it stood.
     ///
-    /// [saved-games#load-plane-carries-on]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-plane-carries-on]: ../../../docs/spec/saved-games.toml
     pub(crate) fn resume_deliveries(&mut self, aloft: &[tgmap::Aloft]) {
         for plane in aloft {
             let Some(transport) = plane.transport.as_ref().filter(|t| t.assigned) else {
@@ -709,7 +709,7 @@ impl World {
     /// What a save keeps of the delivery at `d`, under way: its plane
     /// goes on from it after loading ([saved-games#save-plane]).
     ///
-    /// [saved-games#save-plane]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#save-plane]: ../../../docs/spec/saved-games.toml
     pub fn saved_run(&self, d: usize) -> SavedRun {
         let delivery = &self.deliveries[d];
         let (cargo, last) = match &delivery.load {

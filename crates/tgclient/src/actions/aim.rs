@@ -543,7 +543,7 @@ impl Giving<'_, '_> {
     /// does ([commands#deploy-to-location-several-selected]). Only the map
     /// aims one, and a place none can land goes on being aimed.
     ///
-    /// [commands#deploy-to-location-several-selected]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/commands.toml
+    /// [commands#deploy-to-location-several-selected]: ../../../../docs/spec/commands.toml
     fn deliver_from(&mut self, selected: &[usize], u: usize, i: usize, at: Pointing) -> Aimed {
         let recruiter = Some(tgsim::Target::Unit(u));
         let organization = self

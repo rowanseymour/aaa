@@ -1342,7 +1342,7 @@ impl World {
     /// tests the points until a step is blocked
     /// ([movement#member-blocked-point]).
     ///
-    /// [movement#member-blocked-point]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/movement.toml
+    /// [movement#member-blocked-point]: ../../../docs/spec/movement.toml
     pub(crate) fn take_copy(
         &mut self,
         r: usize,
@@ -1438,7 +1438,7 @@ impl World {
     /// handed copies. Its tries are kept, but its time before it may give
     /// up runs from now.
     ///
-    /// [saved-games#load-route-kept]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-route-kept]: ../../../docs/spec/saved-games.toml
     pub(crate) fn resume_route(
         &mut self,
         r: usize,

@@ -7,7 +7,7 @@
 //! the spec says. An `Option` field is `None` exactly when the record's
 //! version, or the world version, lacks it, unless its doc says otherwise.
 //!
-//! [`rmp.ksy`]: https://github.com/rowanseymour/aak2/blob/main/docs/formats/rmp.ksy
+//! [`rmp.ksy`]: ../../../docs/formats/rmp.ksy
 
 use std::fs::File;
 use std::io::{BufReader, Read, Seek};

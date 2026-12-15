@@ -207,7 +207,7 @@ impl Aim {
 /// as a battleship, that was added to the selection last
 /// ([commands#deploy-to-location-several-selected]).
 ///
-/// [commands#deploy-to-location-several-selected]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/commands.toml
+/// [commands#deploy-to-location-several-selected]: ../../../../docs/spec/commands.toml
 pub(crate) fn recruiter(sim: &tgsim::World, selection: &crate::Selection) -> Option<tgsim::Target> {
     match selection.building() {
         Some(b) => Some(tgsim::Target::Building(b)),

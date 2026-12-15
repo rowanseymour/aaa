@@ -623,7 +623,7 @@ impl<L: Link> Host<L> {
     /// ([multiplayer#load-failure]). Those running it then
     /// [close](Host::close) it.
     ///
-    /// [multiplayer#load-failure]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/multiplayer.toml
+    /// [multiplayer#load-failure]: ../../../docs/spec/multiplayer.toml
     pub fn failed(&self) -> bool {
         !self.begun
             && !self.gathering

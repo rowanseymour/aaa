@@ -178,7 +178,7 @@ impl Words {
     /// What the leave entry reads, doing `leave`, for the host or another
     /// ([game-menu#leave-words]).
     ///
-    /// [game-menu#leave-words]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/game-menu.toml
+    /// [game-menu#leave-words]: ../../../docs/spec/game-menu.toml
     fn leaving(&self, leave: Leave, host: bool) -> &str {
         match (leave, host) {
             (Leave::End, _) => &self.end,
@@ -193,7 +193,7 @@ impl Words {
 
 /// What the menu's leave entry does ([game-menu#leave-does]).
 ///
-/// [game-menu#leave-does]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/game-menu.toml
+/// [game-menu#leave-does]: ../../../docs/spec/game-menu.toml
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Leave {
     /// Ends the match, over, for everyone.
@@ -224,7 +224,7 @@ struct Standing {
 impl Standing {
     /// What the leave entry does ([game-menu#leave-words]).
     ///
-    /// [game-menu#leave-words]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/game-menu.toml
+    /// [game-menu#leave-words]: ../../../docs/spec/game-menu.toml
     fn leave(self) -> Leave {
         match self.host {
             true if self.over => Leave::End,
@@ -238,7 +238,7 @@ impl Standing {
 
     /// Whether doing `leave` asks first ([game-menu#leave-asks]).
     ///
-    /// [game-menu#leave-asks]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/game-menu.toml
+    /// [game-menu#leave-asks]: ../../../docs/spec/game-menu.toml
     fn asks(self, leave: Leave) -> bool {
         match leave {
             Leave::Resign => false,
@@ -506,7 +506,7 @@ type InCampaign<'w> = Option<Res<'w, crate::campaigns::Playing>>;
 
 /// Leaves the match, asking first if it `asks` ([game-menu#leave-asks]).
 ///
-/// [game-menu#leave-asks]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/game-menu.toml
+/// [game-menu#leave-asks]: ../../../docs/spec/game-menu.toml
 fn offer_leave(
     asks: bool,
 ) -> impl Fn(On<Activate>, Commands, Res<confirm::Words>, Res<Words>, InCampaign) {
@@ -542,7 +542,7 @@ fn leave(
 
 /// The resign dialog, asked as a question is ([game-menu#the-resign-dialog]).
 ///
-/// [game-menu#the-resign-dialog]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/game-menu.toml
+/// [game-menu#the-resign-dialog]: ../../../docs/spec/game-menu.toml
 #[derive(Component)]
 pub(crate) struct Resigning;
 
@@ -554,7 +554,7 @@ pub(crate) const RESIGN_BUTTONS: [&str; 3] = ["resign.resign", "resign.leave", "
 /// button a `vote`, its Leave Game asking first if `asks`
 /// ([game-menu#leave-does]).
 ///
-/// [game-menu#leave-does]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/game-menu.toml
+/// [game-menu#leave-does]: ../../../docs/spec/game-menu.toml
 fn offer_resign(side: u32, vote: bool, asks: bool) -> impl Fn(On<Activate>, Commands, Res<Words>) {
     move |_, mut commands, words| {
         commands.run_system_cached(close_menu);

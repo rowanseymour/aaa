@@ -1,7 +1,7 @@
 //! A short-range route: the way round what's near a unit, worked out over
 //! a fine grid round it by its real shape ([movement#short-range-route]).
 //!
-//! [movement#short-range-route]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/movement.toml
+//! [movement#short-range-route]: ../../../docs/spec/movement.toml
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BinaryHeap};

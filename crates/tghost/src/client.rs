@@ -104,7 +104,7 @@ pub(crate) const KEPT: usize = 1000;
 /// goes this long unheard; the time this copy spends playing doesn't
 /// count.
 ///
-/// [multiplayer#disconnect-timeout]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/multiplayer.toml
+/// [multiplayer#disconnect-timeout]: ../../../docs/spec/multiplayer.toml
 pub(crate) const UNHEARD: Duration = Duration::from_secs(3);
 
 /// The longest the host goes without hearing from a client, so that it

@@ -1,7 +1,7 @@
 //! The small sections: MAP, DENIZEN_GROUPS and MISC_DATA, laid out as
 //! [`rmp.ksy`] specifies.
 //!
-//! [`rmp.ksy`]: https://github.com/rowanseymour/aak2/blob/main/docs/formats/rmp.ksy
+//! [`rmp.ksy`]: ../../../../docs/formats/rmp.ksy
 
 use crate::{Cursor, Result, Writer, check_version};
 

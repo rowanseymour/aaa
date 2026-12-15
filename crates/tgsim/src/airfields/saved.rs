@@ -3,9 +3,9 @@
 //! ([saved-games#load-plane-carries-on]), and what a save keeps of them
 //! ([saved-games#save-plane], [saved-games#save-sortie]).
 //!
-//! [saved-games#load-plane-carries-on]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
-//! [saved-games#save-plane]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
-//! [saved-games#save-sortie]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+//! [saved-games#load-plane-carries-on]: ../../../../docs/spec/saved-games.toml
+//! [saved-games#save-plane]: ../../../../docs/spec/saved-games.toml
+//! [saved-games#save-sortie]: ../../../../docs/spec/saved-games.toml
 
 use std::collections::HashMap;
 
@@ -140,9 +140,9 @@ impl World {
     /// ([saved-games#load-plane-carries-on], [saved-games#load-sorties],
     /// [saved-games#load-plane-stock]).
     ///
-    /// [saved-games#load-plane-carries-on]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
-    /// [saved-games#load-sorties]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
-    /// [saved-games#load-plane-stock]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-plane-carries-on]: ../../../../docs/spec/saved-games.toml
+    /// [saved-games#load-sorties]: ../../../../docs/spec/saved-games.toml
+    /// [saved-games#load-plane-stock]: ../../../../docs/spec/saved-games.toml
     pub(crate) fn resume_sorties(
         &mut self,
         aloft: &[tgmap::Aloft],
@@ -442,8 +442,8 @@ impl World {
     /// and their stocks ([saved-games#save-plane],
     /// [saved-games#save-sortie]).
     ///
-    /// [saved-games#save-plane]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
-    /// [saved-games#save-sortie]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#save-plane]: ../../../../docs/spec/saved-games.toml
+    /// [saved-games#save-sortie]: ../../../../docs/spec/saved-games.toml
     pub fn saved_air(&self) -> SavedAir {
         let mut air = SavedAir::default();
         // A group for each base's wave and job.
@@ -587,7 +587,7 @@ impl World {
     /// on, or with none laid yet, the one it lays next tick for the leg
     /// it's on; and whether that's a circle.
     ///
-    /// [saved-games#load-plane-path]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-plane-path]: ../../../../docs/spec/saved-games.toml
     fn saved_path(&self, s: usize, u: usize) -> (FlightPath, bool) {
         let sortie = &self.sorties[s];
         let at = self.units[u].position;
@@ -649,7 +649,7 @@ impl World {
     /// worked out from where its home stood then, along `path` as laid
     /// for it ([saved-games#load-plane-carries-on]).
     ///
-    /// [saved-games#load-plane-carries-on]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-plane-carries-on]: ../../../../docs/spec/saved-games.toml
     fn resume_approach(
         &mut self,
         s: usize,
@@ -677,9 +677,9 @@ impl World {
     /// [saved-games#load-plane-path-ends]). A leg aimed at a thing before
     /// its first run in, or after one a bomber flies at, is laid afresh.
     ///
-    /// [saved-games#load-plane-reaimed]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
-    /// [saved-games#load-plane-path-ends]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
-    /// [saved-games#load-plane-circling]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-plane-reaimed]: ../../../../docs/spec/saved-games.toml
+    /// [saved-games#load-plane-path-ends]: ../../../../docs/spec/saved-games.toml
+    /// [saved-games#load-plane-circling]: ../../../../docs/spec/saved-games.toml
     fn resume_leg(
         &mut self,
         s: usize,

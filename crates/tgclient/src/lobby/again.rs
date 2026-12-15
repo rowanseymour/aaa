@@ -1,7 +1,7 @@
 //! Placing everyone afresh on a new choice of what's played
 //! ([multiplayer#players-placed-again]).
 //!
-//! [multiplayer#players-placed-again]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/multiplayer.toml
+//! [multiplayer#players-placed-again]: ../../../../docs/spec/multiplayer.toml
 
 use std::collections::BTreeSet;
 

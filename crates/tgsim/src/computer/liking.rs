@@ -205,7 +205,7 @@ pub(super) fn worth(ego: &Ego, picture: &Picture, side: u32, parts: Parts, thing
 /// its side's `centre` over the map's diagonal
 /// ([computer-players#worth-distance]).
 ///
-/// [computer-players#worth-distance]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/computer-players.toml
+/// [computer-players#worth-distance]: ../../../../docs/spec/computer-players.toml
 pub(super) fn distance_factor(
     ego: &Ego,
     world: &World,

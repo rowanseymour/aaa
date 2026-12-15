@@ -93,7 +93,7 @@ pub fn default_person(players: &[Player], asked: Side) -> Option<u32> {
 /// name, none for one listed with no side, else the first a person may
 /// play ([saved-games#load-who-plays]).
 ///
-/// [saved-games#load-who-plays]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#load-who-plays]: ../../../docs/spec/saved-games.toml
 pub fn saved_person(brief: &Brief, name: &str) -> Option<u32> {
     match (brief.local, saved_side(brief, name)) {
         (Some(local), _) => Some(local),
@@ -406,7 +406,7 @@ impl Lobby {
     /// side order where one of `people` or another computer player has it
     /// already ([multiplayer#computer-player-names]).
     ///
-    /// [multiplayer#computer-player-names]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/multiplayer.toml
+    /// [multiplayer#computer-player-names]: ../../../docs/spec/multiplayer.toml
     fn computer_names(&self, sais: &Sais, people: &[&str]) -> BTreeMap<u32, String> {
         let mut names = BTreeMap::new();
         for p in self.their_teams().concat() {
@@ -1112,7 +1112,7 @@ pub(crate) type Played = (String, Option<RandomMap>, Option<PathBuf>);
 /// load them, everyone placed afresh on its sides
 /// ([multiplayer#players-placed-again]), the person here going by `name`.
 ///
-/// [multiplayer#players-placed-again]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/multiplayer.toml
+/// [multiplayer#players-placed-again]: ../../../docs/spec/multiplayer.toml
 pub(crate) fn play(
     commands: &mut Commands,
     data: &Data,
@@ -1228,7 +1228,7 @@ pub(crate) fn play(
 /// Opens the Load dialog on the saved games of single maps
 /// ([saved-games#load-where]), for one to play.
 ///
-/// [saved-games#load-where]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#load-where]: ../../../docs/spec/saved-games.toml
 fn open_saved(_: On<Activate>, mut commands: Commands) {
     commands.queue(|world: &mut World| {
         let user = world.get_resource::<UserFolder>().and_then(|u| u.0.clone());

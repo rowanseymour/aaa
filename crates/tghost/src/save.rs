@@ -45,29 +45,29 @@ const TRANSPORT_VERSION: u32 = 6;
 /// The thing flag every plane out of its stock has, which selection
 /// cycling passes over ([saved-games#save-plane]).
 ///
-/// [saved-games#save-plane]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#save-plane]: ../../../docs/spec/saved-games.toml
 const PLANE_OUT: u32 = 4;
 /// The same flag on a boat on its trip, as every transport has
 /// ([saved-games#save-boat]).
 ///
-/// [saved-games#save-boat]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#save-boat]: ../../../docs/spec/saved-games.toml
 const TRANSPORT: u32 = PLANE_OUT;
 /// The thing flags a unit walking out to its place has: passed over by
 /// selection cycling and passing through other things, and without
 /// [`BLOCKING`], blocking nothing ([saved-games#save-walking-out]).
 ///
-/// [saved-games#save-walking-out]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#save-walking-out]: ../../../docs/spec/saved-games.toml
 const WALKING_OUT: u32 = PLANE_OUT | 1 << 18;
 const BLOCKING: u32 = 1 << 10;
 /// The state bit, `unloading`, of a building or boat while what it put
 /// out is still walking to its place ([saved-games#save-walking-out]).
 ///
-/// [saved-games#save-walking-out]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#save-walking-out]: ../../../docs/spec/saved-games.toml
 const UNLOADING: u64 = 1 << 38;
 /// A projectile's reason for an attack and a bombardment
 /// ([combat#kinds-of-use]).
 ///
-/// [combat#kinds-of-use]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/combat.toml
+/// [combat#kinds-of-use]: ../../../docs/spec/combat.toml
 const ATTACK: u32 = 1;
 const BOMBARDMENT: u32 = 3;
 /// The state bit every thing made in play has.
@@ -108,7 +108,7 @@ impl Saving<'_> {
         self.triggers(&mut file);
         // The sun as it stands ([lighting#saved-sun]).
         //
-        // [lighting#saved-sun]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/lighting.toml
+        // [lighting#saved-sun]: ../../../docs/spec/lighting.toml
         self.world.light(&mut file.sun, self.world.time);
         let explored = self.explored_by_bit(&file);
         explored_tiles(&mut file, &explored);
@@ -145,8 +145,8 @@ impl Saving<'_> {
     /// What MAP_HEADER says of a save ([saved-games#save-header]), and the
     /// match setup it keeps ([saved-games#save-match-setup]).
     ///
-    /// [saved-games#save-header]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
-    /// [saved-games#save-match-setup]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#save-header]: ../../../docs/spec/saved-games.toml
+    /// [saved-games#save-match-setup]: ../../../docs/spec/saved-games.toml
     fn header(&self, file: &mut MapFile, text: &Text) {
         let header = &mut file.header;
         header.rules.map_type = match self.campaign {
@@ -163,7 +163,7 @@ impl Saving<'_> {
         // The rules the match was launched with, which loading goes by
         // ([saved-games#saved-world-rules]).
         //
-        // [saved-games#saved-world-rules]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+        // [saved-games#saved-world-rules]: ../../../docs/spec/saved-games.toml
         let played = crate::setup::played_with(&self.map.rules.values, self.setup);
         let lobby = self.game.lobby_rules();
         tgmap::store_rules(&lobby, &played, &mut header.rules.rules);
@@ -205,7 +205,7 @@ impl Saving<'_> {
     /// The match's steps, game time and random state
     /// ([saved-games#load-clock-carries-on]).
     ///
-    /// [saved-games#load-clock-carries-on]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-clock-carries-on]: ../../../docs/spec/saved-games.toml
     fn clock(&self, file: &mut MapFile) {
         let world = &mut file.world;
         world.game_ticks = self.world.steps as u32;
@@ -220,7 +220,7 @@ impl Saving<'_> {
     /// Each side's money, technologies, general, objectives, outcome and
     /// regiment numbers ([saved-games#load-kingdom-stockpiles]).
     ///
-    /// [saved-games#load-kingdom-stockpiles]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-kingdom-stockpiles]: ../../../docs/spec/saved-games.toml
     fn kingdoms(&self, file: &mut MapFile, text: &Text) {
         let world = self.world;
         let stockpiled = world.rules().economy.stockpiled().next().cloned();
@@ -304,7 +304,7 @@ impl Saving<'_> {
     /// The tiles each major kingdom has explored, under its bit
     /// ([saved-games#seen-masks]).
     ///
-    /// [saved-games#seen-masks]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#seen-masks]: ../../../docs/spec/saved-games.toml
     fn explored_by_bit(&self, file: &MapFile) -> Vec<(u16, Vec<bool>)> {
         (tgmap::fog_slots(&file.kingdoms).into_iter())
             .map(|(slot, id)| (1 << slot, self.world.explored(id)))
@@ -316,8 +316,8 @@ impl Saving<'_> {
     /// [saved-games#remembered-views]). Other things are left with no
     /// pictures, which loading takes afresh where they keep them.
     ///
-    /// [saved-games#seen-masks]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
-    /// [saved-games#remembered-views]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#seen-masks]: ../../../docs/spec/saved-games.toml
+    /// [saved-games#remembered-views]: ../../../docs/spec/saved-games.toml
     fn fog_marks(&self, file: &mut MapFile, explored: &[(u16, Vec<bool>)]) {
         let slots = tgmap::fog_slots(&file.kingdoms);
         let majors = file.kingdoms.majors as usize;
@@ -727,7 +727,7 @@ impl Saving<'_> {
     /// on with after loading ([saved-games#save-plane]): on along its run
     /// to where it lets the next go, or back out to where it came in.
     ///
-    /// [saved-games#save-plane]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#save-plane]: ../../../docs/spec/saved-games.toml
     fn delivery_plane(&self, d: usize, u: usize, record: Option<&Thing>) -> Option<Thing> {
         let world = self.world;
         let delivery = &world.deliveries[d];
@@ -877,7 +877,7 @@ impl Saving<'_> {
     /// loading ([saved-games#save-boat]): its transport, and its mind
     /// unloading where it's putting out what it brings.
     ///
-    /// [saved-games#save-boat]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#save-boat]: ../../../docs/spec/saved-games.toml
     fn boat_trip(&self, thing: &mut Thing, trip: &tgsim::SavedTrip) {
         thing.head.flags |= TRANSPORT;
         let Some(actor) = thing.actor_mut() else {
@@ -1002,7 +1002,7 @@ impl Saving<'_> {
     /// can't be named again, and one that never lands has no flight to
     /// keep, so neither is written.
     ///
-    /// [saved-games#save-shell]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#save-shell]: ../../../docs/spec/saved-games.toml
     fn shells(&self, file: &mut MapFile) {
         let world = self.world;
         let now = world.time;
@@ -1103,7 +1103,7 @@ impl Saving<'_> {
 /// its template's, so that loading makes the others afresh
 /// ([saved-games#load-minds-not-made]).
 ///
-/// [saved-games#load-minds-not-made]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#load-minds-not-made]: ../../../docs/spec/saved-games.toml
 fn new_thing(
     id: u32,
     template: &str,
@@ -1174,7 +1174,7 @@ fn new_thing(
 /// at once after loading, resting ones included
 /// ([saved-games#load-updatable-ids]).
 ///
-/// [saved-games#load-updatable-ids]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#load-updatable-ids]: ../../../docs/spec/saved-games.toml
 fn schedule_minds(updatables: &mut Updatables, things: &mut [Thing]) {
     let scheduled: HashSet<i32> = (updatables.delayed.iter())
         .chain(updatables.periodic.iter().flatten())
@@ -1229,7 +1229,7 @@ fn schedule_minds(updatables: &mut Updatables, things: &mut [Thing]) {
 /// past the highest ([saved-games#load-thing-ids]); new things' ids are
 /// counted up from the map's highest, with generation 0.
 ///
-/// [saved-games#load-thing-ids]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#load-thing-ids]: ../../../docs/spec/saved-games.toml
 fn cover_ids(manager: &mut IdManager, ids: impl IntoIterator<Item = u32>) -> Result<(), String> {
     let mut highest = 0;
     for id in ids {
@@ -1273,7 +1273,7 @@ impl Text {
     /// The text a save keeps after `id` ([saved-games#display-strings]):
     /// none for an empty id, and the id itself for one with no text.
     ///
-    /// [saved-games#display-strings]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#display-strings]: ../../../docs/spec/saved-games.toml
     fn of(&self, id: &str) -> Option<String> {
         if id.is_empty() {
             return None;
@@ -1327,7 +1327,7 @@ fn shown_name(thing: &mut Thing, text: &Text) {
 /// What each side has explored, a bit per major kingdom on each tile
 /// ([saved-games#save-explored-ground]).
 ///
-/// [saved-games#save-explored-ground]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#save-explored-ground]: ../../../docs/spec/saved-games.toml
 fn explored_tiles(file: &mut MapFile, explored: &[(u16, Vec<bool>)]) {
     for (i, tile) in file.terrain.tiles.iter_mut().enumerate() {
         tile.seen_by = (explored.iter())
@@ -1340,7 +1340,7 @@ fn explored_tiles(file: &mut MapFile, explored: &[(u16, Vec<bool>)]) {
 /// `picture` ([saved-games#layout-remembered-view]). Its look, name and
 /// time are never read back.
 ///
-/// [saved-games#layout-remembered-view]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#layout-remembered-view]: ../../../docs/spec/saved-games.toml
 fn remembered_view(
     thing: &Thing,
     constructing: bool,
@@ -1436,7 +1436,7 @@ fn deploying(thing: &Thing) -> bool {
 /// flag a transport has of its own ([saved-games#save-walking-out]).
 /// [`BLOCKING`] isn't put back: loading takes it from the template.
 ///
-/// [saved-games#save-walking-out]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#save-walking-out]: ../../../docs/spec/saved-games.toml
 fn mark_walking(thing: &mut Thing, was: bool, walking: bool) {
     if walking {
         thing.head.flags = (thing.head.flags | WALKING_OUT) & !BLOCKING;
@@ -1480,7 +1480,7 @@ type TemplateComponents = HashMap<Id, u32>;
 /// has one ([saved-state#mover-speed]). One without is given a fresh mover
 /// on loading, at a standstill.
 ///
-/// [saved-state#mover-speed]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-state.toml
+/// [saved-state#mover-speed]: ../../../docs/spec/saved-state.toml
 fn put_speed(thing: &mut Thing, midway: &tgmap::Underway) {
     if let Some(mover) = thing.actor_mut().and_then(Actor::mover_mut) {
         mover.speed = midway.speed.unwrap_or(0.0);
@@ -1502,7 +1502,7 @@ fn put_midway(mind: &mut Mind, midway: &tgmap::Underway, at: [f32; 2], now: f32)
             // The way it has still to turn to, (0, 0) for none
             // ([saved-state#group-pending-facing]).
             //
-            // [saved-state#group-pending-facing]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-state.toml
+            // [saved-state#group-pending-facing]: ../../../docs/spec/saved-state.toml
             if let Some(facing) = facing {
                 *facing = midway.facing.unwrap_or([0.0, 0.0]);
             }
@@ -1523,7 +1523,7 @@ fn put_midway(mind: &mut Mind, midway: &tgmap::Underway, at: [f32; 2], now: f32)
 /// one, and a unit's mind the element and mover it needs
 /// ([saved-games#load-minds-not-made]); whether it has a mind now.
 ///
-/// [saved-games#load-minds-not-made]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#load-minds-not-made]: ../../../docs/spec/saved-games.toml
 fn give_mind(thing: &mut Thing, templates: &TemplateComponents) -> bool {
     let template = templates.get(&Id::from(thing.head.template.as_str()));
     let Some(actor) = thing.actor_mut() else {
@@ -1570,7 +1570,7 @@ fn bit_of(name: &str) -> u32 {
 /// can't have one, takes every mind away: a regiment with a mind whose
 /// member has none crashes the game ([saved-games#load-minds-not-made]).
 ///
-/// [saved-games#load-minds-not-made]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#load-minds-not-made]: ../../../docs/spec/saved-games.toml
 fn minds_together(regiment: &mut Thing, templates: &TemplateComponents) {
     let mut all = true;
     for member in regiment.members_mut().into_iter().flatten() {
@@ -1635,7 +1635,7 @@ fn straight_path(from: [f32; 3], to: [f32; 3], speed: f32) -> FlightPath {
 /// mover, which is what flies it: without that, it hangs where it is
 /// for the rest of the match ([saved-games#save-plane]).
 ///
-/// [saved-games#save-plane]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#save-plane]: ../../../docs/spec/saved-games.toml
 fn fly_planes(updatables: &mut Updatables, things: &mut [Thing]) {
     let Some([every_tick, ..]) = updatables.periodic.as_mut() else {
         return;
@@ -1744,7 +1744,7 @@ fn filetime(at: SystemTime) -> u64 {
 /// ([saved-games#save-players-list]). A header from before version 5
 /// marks none.
 ///
-/// [saved-games#save-players-list]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#save-players-list]: ../../../docs/spec/saved-games.toml
 fn listed<'a>(
     sides: impl Iterator<Item = (u32, &'a str)>,
     person: Option<(u32, &str)>,

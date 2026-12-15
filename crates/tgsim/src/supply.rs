@@ -565,7 +565,7 @@ impl World {
     /// where the organization's going. Returns whether it found anywhere
     /// to appear ([supply#replacement-appears]).
     ///
-    /// [supply#replacement-appears]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/supply.toml
+    /// [supply#replacement-appears]: ../../../docs/spec/supply.toml
     pub(crate) fn arrive(&mut self, r: usize, p: usize) -> bool {
         let organization = &self.organizations[r];
         let (at, facing) = (self.regiment_position(r), organization.facing);

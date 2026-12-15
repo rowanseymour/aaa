@@ -26,7 +26,7 @@ const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 /// The extension of a skirmish's or any single map's saves
 /// ([saved-games#save-folders]).
 ///
-/// [saved-games#save-folders]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#save-folders]: ../../../docs/spec/saved-games.toml
 pub(crate) const SINGLE_MAP_EXTENSION: &str = "RSG";
 
 pub struct SavesPlugin;
@@ -187,7 +187,7 @@ impl Words {
     /// What's said of the save shown as `shown` being for another campaign
     /// than the one it's loaded into, or for none ([saved-games#load-refusals]).
     ///
-    /// [saved-games#load-refusals]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-refusals]: ../../../docs/spec/saved-games.toml
     pub(crate) fn other_campaign(&self, shown: &str) -> String {
         crate::actions::fill(&self.not_loaded, &[shown, &self.other_campaign])
     }
@@ -196,7 +196,7 @@ impl Words {
     /// campaigns, if it's one only a campaign loads
     /// ([saved-games#load-refusals]).
     ///
-    /// [saved-games#load-refusals]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-refusals]: ../../../docs/spec/saved-games.toml
     pub(crate) fn not_plain(&self, header: &SaveHeader, shown: &str) -> Option<String> {
         if header.world_war() {
             Some(self.wrong_kind.replacen("%s", shown, 1))
@@ -243,7 +243,7 @@ impl Dialog {
     /// selected, the refusal saying so, with the name typed as it stands
     /// ([saved-games#load-refusals]).
     ///
-    /// [saved-games#load-refusals]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-refusals]: ../../../docs/spec/saved-games.toml
     pub(crate) fn to_load(&self, world: &World, words: &Words) -> Result<(Listed, String), String> {
         let Some(save) = self.selection() else {
             let typed = world
@@ -265,7 +265,7 @@ impl Dialog {
 /// Which saves a dialog lists, as the save last used is remembered for
 /// each ([saved-games#load-dialog]).
 ///
-/// [saved-games#load-dialog]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#load-dialog]: ../../../docs/spec/saved-games.toml
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Kind {
     SingleMap,
@@ -811,7 +811,7 @@ enum Named {
 /// ([saved-games#save-commit]): trimmed, with each character a file
 /// name mustn't have made `_`, and the extension added unless it's there.
 ///
-/// [saved-games#save-commit]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#save-commit]: ../../../docs/spec/saved-games.toml
 fn save_name(typed: &str, folder: &Path, extension: &str) -> Named {
     let allowed = |c: char| c.is_alphanumeric() || c == ' ' || "!#$%&'()+,-.;=@^_`~".contains(c);
     let cleaned: String = (typed.trim().chars())

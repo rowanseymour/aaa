@@ -123,7 +123,7 @@ pub struct Map {
     /// player id and template, where the map keeps them
     /// ([messages#saved-numbers]).
     ///
-    /// [messages#saved-numbers]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/messages.toml
+    /// [messages#saved-numbers]: ../../../docs/spec/messages.toml
     pub numbers: std::collections::BTreeMap<(u32, Id), u32>,
     /// For a saved game, the steps the match had run, the game time they
     /// had brought it to and the state its random numbers were drawn from.
@@ -139,18 +139,18 @@ pub struct Map {
     /// For a saved game, the tiles each side had explored, by player id,
     /// row-major from the south-west corner ([saved-games#seen-masks]).
     ///
-    /// [saved-games#seen-masks]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#seen-masks]: ../../../docs/spec/saved-games.toml
     pub explored: std::collections::BTreeMap<u32, Vec<bool>>,
     /// For a saved game, the pictures sides kept of things under the fog,
     /// by thing id, each with the player id keeping it
     /// ([saved-games#remembered-views]).
     ///
-    /// [saved-games#remembered-views]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#remembered-views]: ../../../docs/spec/saved-games.toml
     pub remembered: HashMap<u32, Vec<(u32, tgck::map::Remembered)>>,
     /// For a saved game, the player ids that had explored each thing, by
     /// thing id ([saved-games#seen-masks]).
     ///
-    /// [saved-games#seen-masks]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#seen-masks]: ../../../docs/spec/saved-games.toml
     pub explored_things: HashMap<u32, Vec<u32>>,
     /// For a saved game, the shells, bombs and grenades it had in flight,
     /// which aren't among its things.
@@ -174,7 +174,7 @@ pub struct Map {
 /// A shell, bomb or grenade a saved game had in flight
 /// ([saved-games#layout-projectile]).
 ///
-/// [saved-games#layout-projectile]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#layout-projectile]: ../../../docs/spec/saved-games.toml
 #[derive(Debug, Clone, PartialEq)]
 pub struct Flying {
     pub id: u32,
@@ -188,7 +188,7 @@ pub struct Flying {
 
 /// A plane a saved game had out ([saved-games#load-plane-carries-on]).
 ///
-/// [saved-games#load-plane-carries-on]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#load-plane-carries-on]: ../../../docs/spec/saved-games.toml
 #[derive(Debug, Clone, PartialEq)]
 pub struct Aloft {
     pub id: u32,
@@ -222,7 +222,7 @@ impl Aloft {
 
 /// A boat a saved game had on a trip ([saved-games#load-boat-carries-on]).
 ///
-/// [saved-games#load-boat-carries-on]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#load-boat-carries-on]: ../../../docs/spec/saved-games.toml
 #[derive(Debug, Clone, PartialEq)]
 pub struct Afloat {
     pub id: u32,
@@ -341,7 +341,7 @@ impl StoredRules {
 pub struct General {
     /// The experience it had ([special-ops#saved-experience]).
     ///
-    /// [special-ops#saved-experience]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/special-ops.toml
+    /// [special-ops#saved-experience]: ../../../docs/spec/special-ops.toml
     pub experience: f32,
     /// The game time each of its special operations was last used, in the
     /// order its faction lists them, or `None` for one never used.
@@ -390,7 +390,7 @@ impl Map {
     /// sides, money and things as they were, with nothing set up as a new
     /// match is ([saved-games#load-not-redone]).
     ///
-    /// [saved-games#load-not-redone]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-not-redone]: ../../../docs/spec/saved-games.toml
     pub fn load_saved(
         game: &GameData,
         recruits: &Recruits,
@@ -845,7 +845,7 @@ impl Opened {
         // A save plays by the rules its match was launched with, which its
         // header keeps ([saved-games#saved-world-rules]).
         //
-        // [saved-games#saved-world-rules]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+        // [saved-games#saved-world-rules]: ../../../docs/spec/saved-games.toml
         let stored_rules = match saved {
             true => header.rules.rules.clone(),
             false => map.rules().map_err(err)?.rules,
@@ -874,7 +874,7 @@ impl Opened {
         // setup gave them, whatever the sides' own say
         // ([saved-games#load-who-plays]).
         //
-        // [saved-games#load-who-plays]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+        // [saved-games#load-who-plays]: ../../../docs/spec/saved-games.toml
         if saved {
             for p in &mut players {
                 let setup = (header.parameters.kingdoms.iter()).find(|k| k.name == p.name);
@@ -897,7 +897,7 @@ impl Opened {
 /// pictures, with its player id ([saved-games#seen-masks]); independents
 /// have none.
 ///
-/// [saved-games#seen-masks]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#seen-masks]: ../../../docs/spec/saved-games.toml
 pub fn fog_slots(kingdoms: &tgck::map::Kingdoms) -> Vec<(usize, u32)> {
     (kingdoms.kingdoms.iter().flatten())
         .filter_map(|k| Some((usize::try_from(k.major_index).ok()?, k.head.id)))
@@ -975,7 +975,7 @@ fn title<R: std::io::Read + std::io::Seek>(
 /// those ids, as a map's string table would have it
 /// ([saved-games#display-strings]).
 ///
-/// [saved-games#display-strings]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#display-strings]: ../../../docs/spec/saved-games.toml
 fn saved_strings<R: std::io::Read + std::io::Seek>(
     map: &mut tgck::Map<R>,
 ) -> tgck::Result<tgdata::Strings> {
@@ -1406,7 +1406,7 @@ struct Placed {
 /// placed with it, and one without room takes the organization and all its
 /// members with it.
 ///
-/// [objects#units-load-past-things]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/objects.toml
+/// [objects#units-load-past-things]: ../../../docs/spec/objects.toml
 fn placed(things: &[Thing], bodies: &Bodies, pathing: &Pathing) -> Placed {
     enum Fit {
         Room,
@@ -1761,7 +1761,7 @@ impl Brief {
 /// What a saved game's MAP_HEADER says of it, read without the rest of
 /// the file, as a list of saves shows it ([saved-games#save-header]).
 ///
-/// [saved-games#save-header]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/saved-games.toml
+/// [saved-games#save-header]: ../../../docs/spec/saved-games.toml
 #[derive(Debug, Clone, PartialEq)]
 pub struct SaveHeader {
     /// The name it was saved under.

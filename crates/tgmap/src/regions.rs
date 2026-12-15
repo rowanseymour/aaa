@@ -2,7 +2,7 @@
 //! plan over, as the map stores them (`ai_map` in [`rmp.ksy`]), or cut
 //! afresh for a map stored without them.
 //!
-//! [`rmp.ksy`]: https://github.com/rowanseymour/aak2/blob/main/docs/formats/rmp.ksy
+//! [`rmp.ksy`]: ../../../docs/formats/rmp.ksy
 
 use std::collections::{BinaryHeap, VecDeque};
 

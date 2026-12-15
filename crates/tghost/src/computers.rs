@@ -98,7 +98,7 @@ impl Profiles {
     /// a computer player on "Random" is named after
     /// ([multiplayer#computer-player-names]).
     ///
-    /// [multiplayer#computer-player-names]: https://github.com/rowanseymour/aak2/blob/main/docs/spec/multiplayer.toml
+    /// [multiplayer#computer-player-names]: ../../../docs/spec/multiplayer.toml
     pub fn name(&self, setup: &Setup, player: u32) -> Option<String> {
         if self.chosen.contains_key(&player) {
             return self.names.get(&player).cloned();
