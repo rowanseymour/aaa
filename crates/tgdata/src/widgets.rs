@@ -363,6 +363,15 @@ impl GameData {
         self.listed(&GAME_LISTS)
     }
 
+    /// The menus' template files not `seen` already. The in-match layouts
+    /// use some of the menus' templates, such as the connection dialog's
+    /// buttons; listed after their own, they fill only what those lack.
+    fn menu_templates(&self, seen: &mut HashSet<String>) -> Vec<String> {
+        (self.listed(&MENU_LISTS).into_iter())
+            .filter(|n| seen.insert(n.to_ascii_lowercase()))
+            .collect()
+    }
+
     /// The files `lists` name, in their order.
     fn listed(&self, lists: &[&str]) -> Vec<String> {
         let mut names = Vec::new();
@@ -393,6 +402,7 @@ impl GameData {
                     names.push(screen.clone());
                 }
             }
+            names.extend(self.menu_templates(&mut seen));
             let files = self.parse_named(names.iter().map(String::as_str));
             let templates = tgi::Templates::new(files.iter().map(|(_, p)| &p.root));
             let screens: HashSet<String> = screens
@@ -414,6 +424,8 @@ impl GameData {
     pub fn screen_widget(&self, file: &str, name: &str) -> Option<Widget> {
         let mut names = self.game_lists();
         names.push(file.to_string());
+        let mut seen = names.iter().map(|n| n.to_ascii_lowercase()).collect();
+        names.extend(self.menu_templates(&mut seen));
         let files = self.parse_named(names.iter().map(String::as_str));
         let templates = tgi::Templates::new(files.iter().map(|(_, p)| &p.root));
         let (_, parsed) = files

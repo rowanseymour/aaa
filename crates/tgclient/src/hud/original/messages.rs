@@ -57,7 +57,7 @@ impl LogLetters {
 
     /// How `line`, a log's line in its layout, has them, its words' font
     /// read.
-    fn of(line: &Widget, kit: &mut Kit) -> LogLetters {
+    pub(super) fn of(line: &Widget, kit: &mut Kit) -> LogLetters {
         let row = Rect {
             left: 0.0,
             top: 0.0,

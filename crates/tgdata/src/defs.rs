@@ -2107,6 +2107,8 @@ pub struct AVars {
     pub observer_game_music: Option<Id>,
     /// The glyph that marks a side, drawn in its colour, by [`Glyph`] id.
     pub kingdom_glyph_info: Option<Id>,
+    /// The glyph that marks a player with no side, by [`Glyph`] id.
+    pub observer_glyph_info: Option<Id>,
     /// The glyph drawn before a side's experience, by [`Glyph`] index.
     pub font_faction_experience_glyph_index: Option<u32>,
     /// The glyphs drawn before a ping, by how good it is, by [`Glyph`] id;

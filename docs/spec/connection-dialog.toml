@@ -1,0 +1,94 @@
+subject = "Connection dialog"
+summary = '''How the multiplayer connection dialog (`ConnectionStatusDialog` in `UI/Game/connection_status_dialog.tgi`) looks: where it's drawn, how its player slots, Kick toggles, chat panel and buttons are laid out and drawn, and its slots' tooltip. When it opens and what its parts do are in [multiplayer](multiplayer.toml#the-connection-dialog).'''
+games = '''traced in AA.'''
+intro = '''Sizes and positions are layout units, stretched with the window like any other widget's ([layout](interface.toml#layout-units-and-placement)).'''
+
+[[topic]]
+title = "The dialog"
+
+[[topic.rule]]
+id = "place"
+tags = ["game", "data"]
+text = '''The dialog is drawn at the rect its file gives it, 678 by 683 with its top left at (174, 18): across, that's centred to within a unit, but it sits at the top of the screen, not centred down it.'''
+
+[[topic.rule]]
+id = "behind"
+tags = ["code", "game", "guess"]
+text = '''Nothing is drawn behind it beyond its own panel: the match shows around it as usual, not darkened, and runs on. On the loading screen it sits over that screen in the same way (the guess: not seen there).'''
+
+[[topic.rule]]
+id = "no-map-clicks"
+tags = ["game"]
+text = '''While it's up the match takes no clicks: clicking the minimap doesn't move the view and clicking the map selects nothing, though both work as soon as it closes.'''
+
+[[topic.rule]]
+id = "buttons"
+tags = ["code", "game", "data"]
+text = '''Leave Game and Close are each at their own rect, 150 by 35, Leave Game's left edge at 45 and Close's at 479, both at 617 down. When one is hidden ([multiplayer](multiplayer.toml#connection-dialog-close)) the other stays where it is and the hidden one's place is left empty. Both take their look from `EditorMenuButton` in `UI/Menus/menu_templates.tgi`: a template is found by its name wherever it was defined ([data](data.toml#templates)), so the match's dialog can use the menus' templates, and the buttons are drawn as the menus' grey buttons.'''
+
+[[topic]]
+title = "Player slots"
+
+[[topic.rule]]
+id = "slot-stack"
+tags = ["code", "game", "guess"]
+text = '''The slots are stacked one under another from the top of the player panel's viewport, each 31 tall with no gap, so nine fit in the viewport's 280. The list is rebuilt whenever a player joins or leaves. Slots come in the order the game keeps the players' machines (the guess: the order they joined, the host first). The viewport's scroll bar shows only once there are more slots than fit, and then scrolls the list.'''
+
+[[topic.rule]]
+id = "slot-highlight"
+tags = ["code", "game"]
+text = '''A slot's highlight strip (its `ENABLED + SELECTED` picture) never shows: nothing in the dialog selects a slot, and clicking one doesn't.'''
+
+[[topic.rule]]
+id = "slot-name"
+tags = ["code", "game", "data"]
+text = '''The name label holds the player's name as chat shows it: their side's glyph, which draws as a small bar in the side's colour, a space, then the name, in the label's own white, left-justified. A player with no side gets the observer glyph, in white ([messages](messages.toml)).'''
+
+[[topic.rule]]
+id = "slot-ping"
+tags = ["code", "game"]
+text = '''The ping label holds only the coloured ping glyph ([multiplayer](multiplayer.toml#connection-dialog-slots)), centred in it; the slot shows no milliseconds. The figure is in the slot's [tooltip](#slot-tooltip).'''
+
+[[topic.rule]]
+id = "kick-look"
+tags = ["code", "data"]
+text = '''A Kick toggle, on a slot or in the lower panel, draws the picture whose states all hold: its plain picture while the pointer is off it, the focused one while the pointer is over it, and the pressed one only while the mouse button is held on it. Its word "Kick" is drawn over whichever shows.'''
+quirk = '''A standing vote marks the toggle as selected, and none of its pictures depends on that, so a toggle whose vote stands looks exactly like one that hasn't been voted with. Its own pictures were meant to show it down.'''
+
+[[topic.rule]]
+id = "kick-no-side"
+tags = ["code", "data"]
+text = '''For a player with no side the slots' Kick toggles are disabled, and none of their pictures is for a disabled toggle, so only the word "Kick" shows there, in its usual colour, and clicking it does nothing. On the player's own slot the toggle is hidden and its place left empty; the votes beside it still show whenever the column does.'''
+
+[[topic.rule]]
+id = "countdown"
+tags = ["code", "data"]
+text = '''The countdown, "Disconnecting in %d seconds", is the lower panel's status label (`StatusLabel`): at its left end, 18 in from the panel's left and 14 down, 334 wide, in the `small` font, white, left-justified. The label shows only while the countdown runs and holds only the countdown, so its own word "Status" never appears; the rest of the time that end of the panel is empty, with just the Kick toggle and the votes showing.'''
+
+[[topic]]
+title = "Chat panel"
+
+[[topic.rule]]
+id = "chat-log"
+tags = ["code", "game", "data"]
+text = '''The chat panel's log lists the same kept messages as the Message Log page ([messages](messages.toml#message-log-page)), all of them, each its icon then its words: oldest at the top, newest at the bottom, kept scrolled to the newest, with a scroll bar once they overflow. Lines don't fade and have no background. While there are fewer than fill it, the lines sit at its bottom.'''
+
+[[topic.rule]]
+id = "chat-edit"
+tags = ["game"]
+text = '''What's typed shows at the left of the edit box in small white letters, with a blinking cursor after it. Send posts it to the log and empties the box.'''
+
+[[topic]]
+title = "The slot's tooltip"
+
+[[topic.rule]]
+id = "slot-tooltip"
+tags = ["code", "game", "data"]
+text = '''
+A slot's tooltip comes up just under the slot, its left edge at the slot's, not in the match's anchored pane, in the usual tooltip box (dark, with a gold border). It reads:
+- A title line: the name as in the slot, and on the host's slot "Host" (`ui_tooltip_item_title_host`) at its right.
+- Ping, in whole milliseconds (`ui_tooltip_item_ping`, "%.0fms").
+- Packet Loss, as a percentage.
+- Game Speed, as a percentage, in a match only: how fast that player's machine reports it could run the match, up to the top game speed (the guess: what the figure measures).
+- The status's words ("Low CPU" and the like, `status_icon_*` in the text files) when it isn't ok.
+'''
