@@ -77,6 +77,17 @@ pub(super) struct Goal {
     pub work: Work,
 }
 
+/// How a fighting goal's units are sent to its place.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Approach {
+    /// Taking on every enemy they come across on the way.
+    Attack,
+    /// A plain move.
+    Move,
+    /// Onto the thing there, attacking it if they can.
+    Onto(Piece),
+}
+
 /// What carrying a goal out takes.
 #[derive(Debug, Clone)]
 pub(super) enum Work {
@@ -96,11 +107,12 @@ pub(super) enum Work {
         recruit: Command,
     },
     /// Fighting units gathered at `to` in `region`, as many as `strength`
-    /// asks for.
+    /// asks for, each sent there as `approach` has it.
     Force {
         region: usize,
         to: [f32; 2],
         attack: bool,
+        approach: Approach,
         strength: Wanted,
     },
     /// The organization that likes exploring best, sent to explore at

@@ -8,7 +8,7 @@ use tgdata::sai::Ego;
 use super::flares::{Asks, Heeded, mend_on, strongest};
 use super::liking::Parts;
 use super::picture::{Picture, combat_value, counted, health_share, morale_share, ours};
-use super::planner::{Goal, Key, Planner, STILL_HEADED, Wanted, Work};
+use super::planner::{Approach, Goal, Key, Planner, STILL_HEADED, Wanted, Work};
 use super::{learning, liking};
 use crate::{Command, Order, Piece, Relation, Seen, World};
 
@@ -99,22 +99,27 @@ fn wanted(ego: &Ego, picture: &Picture, region: usize, attack: bool) -> Wanted {
 }
 
 /// A goal for each region holding enemy things it knows of, aimed at the
-/// one worth most there.
+/// one worth most there ([computer-players#region-attack-target]): units
+/// go onto one it sees, and to the region's centre for one it only
+/// remembers. A target in a city is attacked where it stands
+/// ([computer-players#region-attack-city-target]).
+///
+/// [computer-players#region-attack-target]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/computer-players.toml
+/// [computer-players#region-attack-city-target]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/computer-players.toml
 fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let ego = planner.ego();
-    let mut best: BTreeMap<usize, (f32, [f32; 2])> = BTreeMap::new();
+    let mut best: BTreeMap<usize, (f32, [f32; 2], Approach)> = BTreeMap::new();
     for known in &picture.known {
         let Some(region) = picture.region(known.at) else {
             continue;
         };
         let worth = piece_worth(ego, picture, known.piece, Parts::TARGET);
-        // One remembered, not seen, is looked for at the region's centre.
-        let at = match known.seen {
-            true => known.at,
-            false => picture.centre(region),
+        let (at, approach) = match known.seen {
+            true => (known.at, Approach::Onto(known.piece)),
+            false => (picture.centre(region), Approach::Move),
         };
-        if best.get(&region).is_none_or(|(w, _)| worth > *w) {
-            best.insert(region, (worth, at));
+        if best.get(&region).is_none_or(|(w, ..)| worth > *w) {
+            best.insert(region, (worth, at, approach));
         }
     }
     let linked = ego.goal_engine.combat.linked_region_distance;
@@ -123,7 +128,7 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         .collect();
     let world = picture.world;
     (best.into_iter())
-        .map(|(region, (worth, to))| {
+        .map(|(region, (worth, to, approach))| {
             let steps = match flared.is_empty() {
                 true => Vec::new(),
                 false => world.regions.steps(region),
@@ -133,19 +138,19 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                     .and_then(|g| steps.get(g).copied().flatten())
                     .is_some_and(|s| s <= linked)
             });
-            (region, (worth + strongest(near), to))
-        })
-        .map(|(region, (priority, to))| Goal {
-            key: Key::Attack(region),
-            kind: "ATTACK_REGION",
-            priority,
-            cost: 0.0,
-            work: Work::Force {
-                region,
-                to,
-                attack: true,
-                strength: wanted(ego, picture, region, true),
-            },
+            Goal {
+                key: Key::Attack(region),
+                kind: "ATTACK_REGION",
+                priority: worth + strongest(near),
+                cost: 0.0,
+                work: Work::Force {
+                    region,
+                    to,
+                    attack: true,
+                    approach,
+                    strength: wanted(ego, picture, region, true),
+                },
+            }
         })
         .collect()
 }
@@ -214,6 +219,7 @@ fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 region,
                 to,
                 attack: false,
+                approach: Approach::Move,
                 strength: wanted(ego, picture, region, false),
             },
         });
@@ -289,6 +295,7 @@ fn attack_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 region,
                 to,
                 attack: true,
+                approach: Approach::Attack,
                 strength: wanted(ego, picture, region, true),
             },
         });
@@ -326,6 +333,7 @@ fn defend_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 region,
                 to,
                 attack: false,
+                approach: Approach::Move,
                 strength: wanted(ego, picture, region, false),
             },
         });
@@ -843,8 +851,11 @@ fn pursuits(planner: &Planner, world: &World, player: u32, fighting: &[usize]) -
         for &r in &units {
             match chosen.get(&r) {
                 Some(&piece) => orders.extend(pursue(world, player, r, piece)),
-                // The rest go back to the region from targets of before.
-                None if matches!(world.organizations[r].order, Order::Pursue(_)) => {
+                // The rest go back to the region from targets of before,
+                // though not from the target their goal sent them onto.
+                None if matches!(world.organizations[r].order, Order::Pursue(_))
+                    && !world.organizations[r].task.onto_enemy =>
+                {
                     let to = Command::Attack {
                         organization: r,
                         to: centre,

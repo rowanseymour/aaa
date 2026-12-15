@@ -489,10 +489,52 @@ fn it_attacks_an_enemy_it_knows_of() {
     likes(&mut ego, "squad", 500.0);
     ego.goal_engine.offensive_cv.min_cv_to_assign = 1.0;
     let orders = planner(vec![ego]).thought(&w, 1);
+    // It's sent onto the regiment it sees, to attack it.
     assert!(
-        orders.contains(&Command::Attack {
+        orders.contains(&Command::MoveOnto {
             organization: 0,
-            to: w.centre(1),
+            piece: crate::Piece::Organization(1),
+        }),
+        "{orders:?}"
+    );
+}
+
+#[test]
+fn it_goes_to_the_regions_centre_for_an_enemy_it_only_remembers() {
+    let mut w = testing::skirmish();
+    rated_halves(&mut w);
+    let sight = tgdata::Sight {
+        range: 15.0,
+        remote: 0.0,
+    };
+    w.rules.sights.insert(Id::from("squad"), sight);
+    w.set_fog(tgdata::FogSetting::Explored);
+    let mut ego = mood();
+    likes(&mut ego, "squad", 500.0);
+    ego.goal_engine.offensive_cv.min_cv_to_assign = 1.0;
+    let mut p = planner(vec![ego]);
+    let place = |w: &mut World, at: [f32; 2]| {
+        w.units[0].position = at;
+        testing::put_organization(w, 0, at);
+        w.tick();
+    };
+    place(&mut w, [15.0, 25.0]);
+    let enemy = crate::Piece::Organization(1);
+    assert!(p.thought(&w, 1).contains(&Command::MoveOnto {
+        organization: 0,
+        piece: enemy,
+    }));
+    // Out of sight, it's looked for at its region's centre, by a plain move.
+    let far = w.pathing.size() - 5.0;
+    place(&mut w, [far, far]);
+    w.time += 60.0;
+    let orders = p.thought(&w, 1);
+    let centre = w.regions.regions[0].centre;
+    assert!(
+        orders.contains(&Command::Move {
+            organization: 0,
+            to: centre,
+            facing: None,
         }),
         "{orders:?}"
     );
@@ -619,6 +661,10 @@ fn fight(region: usize, attack: bool, priority: f32, w: &World) -> super::planne
             region,
             to: w.regions.regions[region].centre,
             attack,
+            approach: match attack {
+                true => super::planner::Approach::Attack,
+                false => super::planner::Approach::Move,
+            },
             strength: Wanted {
                 target: 1.0,
                 enough: 1.0,
@@ -1647,9 +1693,9 @@ fn an_enemy_building_on_the_way_keeps_a_unit_off_an_attack_and_is_flared() {
     // Only the regiment far off is worth going for.
     let mut ego = mood();
     likes(&mut ego, "house", -1000.0);
-    let attack = |w: &World| Command::Attack {
+    let attack = |_: &World| Command::MoveOnto {
         organization: 0,
-        to: w.centre(1),
+        piece: crate::Piece::Organization(1),
     };
     let w = way_past(None);
     let orders = planner(vec![ego.clone()]).thought(&w, 1);
@@ -2273,6 +2319,22 @@ fn reacting_takes_on_only_enemies_already_fighting_when_too_weak() {
     ego.reactive_ai.min_attack_advantage = 100.0;
     let mut p = planner(vec![ego]);
     p.serve(Member::Organization(0), Key::Attack(0));
+    assert_eq!(super::fighting::react(&mut p, &w, 1), []);
+}
+
+#[test]
+fn reacting_leaves_a_unit_on_the_target_its_attack_sent_it_onto() {
+    let (mut w, _) = unseen_enemy();
+    let mut ego = mood();
+    ego.reactive_ai.min_attack_advantage = 100.0;
+    let mut p = planner(vec![ego]);
+    p.serve(Member::Organization(0), Key::Attack(0));
+    let onto = Command::MoveOnto {
+        organization: 0,
+        piece: crate::Piece::Organization(1),
+    };
+    w.apply(1, onto).unwrap();
+    assert!(w.organizations[0].task.onto_enemy);
     assert_eq!(super::fighting::react(&mut p, &w, 1), []);
 }
 

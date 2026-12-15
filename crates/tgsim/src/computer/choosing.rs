@@ -4,9 +4,9 @@
 use std::collections::HashMap;
 
 use super::picture::{Picture, combat_value};
-use super::planner::{Goal, Key, Member, Planner, STILL_HEADED, Work};
+use super::planner::{Approach, Goal, Key, Member, Planner, STILL_HEADED, Work};
 use super::{air, liking, route};
-use crate::{Command, Piece, Shelled};
+use crate::{Command, Order, Piece, Shelled};
 
 /// How many times one think settles a goal: once, and once more if units
 /// taken from it drop it below goals not yet settled.
@@ -568,22 +568,32 @@ impl<'a> Board<'a> {
                 });
                 given.push(recruit.clone());
             }
-            Work::Force { to, attack, .. } => {
+            Work::Force { to, approach, .. } => {
                 for (m, r) in organizations(&self.members[g]) {
-                    let again = self.planner.served(m) == Some(&goal.key)
-                        && crate::within(world.destination(r), *to, STILL_HEADED);
-                    if again {
+                    let organization = &world.organizations[r];
+                    let headed = match *approach {
+                        Approach::Onto(piece) => {
+                            organization.order == Order::Pursue(piece)
+                                || organization.task.follow == Some(piece)
+                        }
+                        _ => crate::within(world.destination(r), *to, STILL_HEADED),
+                    };
+                    if headed && self.planner.served(m) == Some(&goal.key) {
                         continue;
                     }
-                    given.push(match attack {
-                        true => Command::Attack {
+                    given.push(match *approach {
+                        Approach::Attack => Command::Attack {
                             organization: r,
                             to: *to,
                         },
-                        false => Command::Move {
+                        Approach::Move => Command::Move {
                             organization: r,
                             to: *to,
                             facing: None,
+                        },
+                        Approach::Onto(piece) => Command::MoveOnto {
+                            organization: r,
+                            piece,
                         },
                     });
                 }
