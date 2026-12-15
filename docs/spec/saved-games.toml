@@ -683,7 +683,7 @@ text = '''The only way to save is the game menu's Save button (Esc opens the men
 [[topic.rule]]
 id = "save-dialog"
 tags = ["code", "data"]
-text = '''The Save dialog has a blank title, a list of the saves already in the folder, a name box, a preview of the selected save, and the buttons Save, Delete and Cancel (Enter saves, Esc cancels). The name box starts with the map's title (e.g. "Fall of Berlin"), never the last name used, and nothing selected. Clicking a save in the list selects it and puts that save's title (the name it was saved under, [save-header](#save-header)) in the box; double-clicking saves over it; typing in the box clears the selection. The list and preview are as in the Load dialog (below).'''
+text = '''The Save dialog has a blank title, a list of the saves already in the folder, a name box, a preview of the selected save, and the buttons Save, Delete and Cancel (Enter saves, Esc cancels). The name box starts with the map's title (e.g. "Fall of Berlin"), never the last name used, and nothing selected. Clicking a save in the list selects it and puts that save's title (the name it was saved under, [save-header](#save-header)) in the box; double-clicking saves over it; typing in the box clears the selection. The list and preview are as in the Load dialog (below); how both dialogs look is in [file dialogs](file-dialogs.toml).'''
 
 [[topic.rule]]
 id = "save-commit"
