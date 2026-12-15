@@ -1,0 +1,69 @@
+subject = "Save and Load dialogs"
+summary = '''How the Save and Load dialogs look: which layout draws them, where they're drawn, and how their list, preview, name box and buttons look. What they do is in [saved games](saved-games.toml#saving).'''
+games = '''traced in AA.'''
+intro = '''Sizes and positions are layout units, stretched with the window like any other widget's ([layout](interface.toml#layout-units-and-placement)); positions inside the dialog are from its top left.'''
+
+[[topic]]
+title = "The dialog"
+
+[[topic.rule]]
+id = "layouts"
+tags = ["code", "game", "data"]
+text = '''The Save dialog is always `StagingFileSavedDialog` (`UI/Shared/staging_file_saved_dialog.tgi`), and the Load dialog is always `StagingFileLoadSavedDialog` (`UI/Shared/staging_file_dialog.tgi`). Load uses that layout wherever it opens: the game menu in a match, the campaign screen, the Custom game screen's Saved Game, and World War II. Save opens only from the game menu. `GameFileDialog` and `MenuFileDialog` aren't used for saved games. The two layouts differ only where this spec says.'''
+
+[[topic.rule]]
+id = "place"
+tags = ["game", "data"]
+text = '''Each dialog is 839 by 637 with its top left at (98, 35). That's about centred across, but it sits near the top of the screen. Its panel is the shared gold-framed panel with a dark fill that lets what's behind show dimly through. Nothing else is drawn behind it: whatever screen it opened over stays up, so in a match that's the game menu over the match, not darkened further. Both titles are blank.'''
+
+[[topic]]
+title = "The list"
+
+[[topic.rule]]
+id = "list-look"
+tags = ["code", "game", "data"]
+text = '''
+The list's frame is 344 by 394 at (54, 53). Its entries start 19 in from the frame's left and 15 down, one 20-unit row each, in the `medium` font, white, left-justified. Seventeen fit.
+
+The selected entry has a dark strip under it, bright along its top and bottom edges and fading out at its ends (`ListSelectedCenter`/`ListSelectedEnds`). The strip runs from 8 in from the row's left to 25 from its right. An unselected entry under the pointer gets the hover strip (`ListHighlightCenter`/`ListHighlightEnds`) in the same place.
+
+A small scroll bar, 20 wide, runs down the frame's right side, with arrow buttons at each end; it shows when there are more entries than fit. Opening the dialog doesn't scroll the list to the selected entry, which can be out of view below.
+'''
+
+[[topic]]
+title = "The preview"
+
+[[topic.rule]]
+id = "preview-look"
+tags = ["game", "data"]
+text = '''The preview's frame is 369 by 443 at (421, 53). Its text starts 17 in from the frame's left and 9 down, in the `medium` font, white, left-justified. It holds the lines [saved-games](saved-games.toml#save-preview) lists, each label then its value at a tab, with a blank line before the players. Each player line starts with a short bar in that player's colour. There's no picture of the map. With nothing selected it's empty, as the Save dialog is when it opens.'''
+
+[[topic]]
+title = "The name box"
+
+[[topic.rule]]
+id = "name-box"
+tags = ["game", "data", "guess"]
+text = '''The name box is 344 by 27, with a thin gold border, at (54, 465) in the Load dialog and (54, 471) in the Save dialog. Its text sits at the left, white, the size of the list's entries. When opening or a click in the list fills the box, the whole text is highlighted in blue, with the cursor, a thin upright bar, just after it; typing then replaces it (the guess: replacing wasn't tried).'''
+
+[[topic]]
+title = "The buttons"
+
+[[topic.rule]]
+id = "buttons"
+tags = ["code", "game", "data"]
+text = '''
+There are three buttons, each 182 by 46, along one row at y 538: Load (or Save) at x 241, Delete at x 423 and Cancel at x 605. They're the menus' gold buttons, with their words in the `large` font, centred, in white. There's no New Folder or Refresh.
+
+Delete is greyed only while the entry selected is the save of the game being played; with nothing selected it stays usable, and pressing it does nothing. Load and Save are never greyed: an unusable Load is refused with a message box instead ([saved-games](saved-games.toml#load-refusals)), and Save with an empty name does nothing. A greyed button keeps its picture (the plain one) and its words turn grey (60%).
+'''
+
+[[topic.rule]]
+id = "nothing-else"
+tags = ["game"]
+text = '''Nothing else shows on either dialog: no description box, no notice and no world rules.'''
+
+[[open]]
+q = '''Is the list's scroll bar shown when every entry fits? Only a list longer than fits has been seen.'''
+by = "analysis"
+asked = 2026-12-14
