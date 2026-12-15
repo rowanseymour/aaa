@@ -312,7 +312,7 @@ impl Weighing<'_> {
                     }
                     for _ in 0..location.placement.num_candidates {
                         let angle = self.planner.chance() * std::f32::consts::TAU;
-                        let off = self.planner.chance() * location.placement.radius;
+                        let off = self.planner.chance() * reach(location.placement.radius);
                         let spot = crate::at_angle(here, angle, off);
                         let spot = match operation {
                             Some(Operation::Summon(summon)) => world.summon_spot(summon, spot),
@@ -483,9 +483,30 @@ fn things(world: &World) -> Vec<Target> {
     units.chain(buildings).collect()
 }
 
+/// How far from a thing a spot near it may be drawn, given the
+/// placement's `radius`: a negative one, the template's default, reaches a
+/// tile, on the far side of the direction drawn
+/// ([computer-players#location-type]).
+///
+/// [computer-players#location-type]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/computer-players.toml
+fn reach(radius: f32) -> f32 {
+    match radius < 0.0 {
+        true => -tgmap::pathing::CELL_SIZE,
+        false => radius,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::capped;
+    use super::{capped, reach};
+
+    #[test]
+    fn spots_near_a_thing_reach_a_tile_behind_unless_given_a_radius() {
+        let default = tgdata::sai::Placement::default().radius;
+        assert_eq!(reach(default), -tgmap::pathing::CELL_SIZE);
+        assert_eq!(reach(10.0), 10.0);
+        assert_eq!(reach(0.0), 0.0);
+    }
 
     #[test]
     fn a_factor_is_capped_before_its_minimum_is_tested() {
