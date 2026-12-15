@@ -361,12 +361,8 @@ pub(crate) fn open(world: &mut World, opening: Opening) {
         commit,
         screen,
     };
-    let original = screen == Screen::Match
-        && world.contains_resource::<crate::hud::original::file_dialog::Look>();
-    let drawn_originally = original
-        .then(|| crate::hud::original::file_dialog::draw(world, &drawn))
-        .flatten();
-    let (root, field) = match drawn_originally {
+    let elsewhere = world.get_resource::<DrawnElsewhere>().copied();
+    let (root, field) = match elsewhere.and_then(|draw| (draw.0)(world, &drawn)) {
         Some(drawn) => drawn,
         None => ours(&mut world.commands(), &drawn, &words),
     };
@@ -400,6 +396,12 @@ pub(crate) struct Drawn<'a> {
     /// The screen it's up on.
     pub(crate) screen: Screen,
 }
+
+/// Draws the dialog in another interface's look, giving its root and its
+/// name box, or `None` to leave it to ours. That interface puts it here
+/// while it's up.
+#[derive(Resource, Clone, Copy)]
+pub(crate) struct DrawnElsewhere(pub(crate) fn(&mut World, &Drawn) -> Option<(Entity, Entity)>);
 
 /// Draws the dialog in our look, giving its root and its name box.
 fn ours(commands: &mut Commands, drawn: &Drawn, words: &Words) -> (Entity, Entity) {

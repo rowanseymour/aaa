@@ -57,6 +57,7 @@ pub(super) fn read(mut commands: Commands, data: Res<Data>, dialog: Option<Res<D
     // Without either in its layout, both keep our look.
     if let (Some(save), Some(load)) = (find(SAVE_FILE, SAVE), find(LOAD_FILE, LOAD)) {
         commands.insert_resource(Look { save, load });
+        commands.insert_resource(saves::DrawnElsewhere(draw));
         if dialog.is_some() {
             commands.queue(redraw);
         }
@@ -67,6 +68,7 @@ pub(super) fn read(mut commands: Commands, data: Res<Data>, dialog: Option<Res<D
 /// down.
 pub(super) fn leave(mut commands: Commands, dialog: Option<Res<Dialog>>) {
     commands.remove_resource::<Look>();
+    commands.remove_resource::<saves::DrawnElsewhere>();
     if dialog.is_some() {
         commands.queue(redraw);
     }
@@ -96,7 +98,11 @@ pub(super) struct Strip(ViewElement);
 
 /// Draws the dialog as `drawn` says, giving its root and its name box, or
 /// `None` where there isn't all it takes.
-pub(crate) fn draw(world: &mut World, drawn: &Drawn) -> Option<(Entity, Entity)> {
+fn draw(world: &mut World, drawn: &Drawn) -> Option<(Entity, Entity)> {
+    // Over the menus, it keeps our look.
+    if drawn.screen != Screen::Match {
+        return None;
+    }
     world.resource_scope(|world, look: Mut<Look>| {
         let mut state = SystemState::<(Commands, Drawing)>::new(world);
         let (mut commands, mut drawing) = state.get_mut(world).ok()?;
