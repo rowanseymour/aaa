@@ -4,18 +4,15 @@
 //! buttons. What it lists is [`Listed`]; `docs/spec/objectives.toml` says
 //! how each line's laid out and coloured.
 
-use bevy::image::CompressedImageFormatSupport;
 use bevy::prelude::*;
-use bevy::text::Font as Face;
 use tgdata::widgets::{Rect, Widget};
 
-use super::DRAWN;
-use super::laid::{self, Kit, Laid, Stage};
+use super::laid::{self, Kit};
 use super::lettering::Letters;
+use super::{Drawing, windows};
+use crate::Loaded;
 use crate::displays::{Displays, Panel, PanelWindow};
-use crate::intent::Asks;
 use crate::objectives::{Listed, state};
-use crate::{Loaded, Local, Sim};
 
 const WIDGET: &str = "ObjectivesDisplay";
 /// The list boxes, each with whether it holds the primary objectives.
@@ -24,12 +21,7 @@ const LISTS: [(&str, bool); 2] = [("ObjectivesRequired", true), ("ObjectivesOpti
 const LINE: &str = "ObjectiveWidget";
 const LINE_ICON: &str = "Icon";
 const LINE_TEXT: &str = "Text";
-/// The close button in the top corner and the "Close" button at the
-/// bottom, each with what it's [`called`](crate::ui::called).
-const CLOSES: [(&str, &str); 2] = [
-    ("ButtonClose", "panel.close.corner"),
-    ("SecondaryButtonClose", "panel.close"),
-];
+const PANEL: Panel = Panel::Objectives;
 
 /// One of the window's list boxes' columns of lines, and how far below
 /// the column's top its first line goes.
@@ -52,80 +44,46 @@ pub struct Lines {
     states: [(Color, Option<Handle<Image>>); 4],
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn spawn(
     mut commands: Commands,
     loaded: Res<Loaded>,
-    sim: Res<Sim>,
-    local: Res<Local>,
-    mut images: ResMut<Assets<Image>>,
-    mut faces: ResMut<Assets<Face>>,
-    formats: Res<CompressedImageFormatSupport>,
-    mut letters: ResMut<Letters>,
+    mut drawing: Drawing,
     displays: Res<Displays>,
 ) {
-    let game = &loaded.game;
-    let widgets = game.game_widgets();
+    let widgets = loaded.game.game_widgets();
     let Some(widget) = widgets.iter().find(|w| w.name == WIDGET) else {
         return;
     };
-    let skin = super::skin(game, &sim, &local);
-    let strings = game.strings();
-    let mut pictures = super::Pictures::new(game, skin.as_ref(), &mut images, formats.0);
-    let mut kit = Kit {
-        pictures: &mut pictures,
-        letters: &mut letters,
-        faces: &mut faces,
-        strings: &strings,
-    };
-    let window = commands
-        .spawn((
-            Stage,
-            PanelWindow(Panel::Objectives),
-            Node {
-                position_type: PositionType::Absolute,
-                // Up already where it was open in the interface before.
-                display: crate::ui::display(displays.is_open(Panel::Objectives)),
-                ..default()
-            },
-            GlobalZIndex(crate::ui::layer::DIALOG),
-            DespawnOnExit(DRAWN),
-            Pickable::IGNORE,
-        ))
-        .id();
-    let at = widget.bounds(Rect::SCREEN);
-    // Clicks on the window aren't the map's.
-    commands.spawn((
-        Laid::over(at, Vec2::ZERO),
-        Node::default(),
-        crate::ui::Blocks,
-        ChildOf(window),
-    ));
-    if let Some(view) = &widget.view {
-        laid::elements(&mut commands, window, view, Rect::SCREEN, &mut kit);
-    }
-    let offset = widget.fields.number("vertical_offset").unwrap_or(0.0);
-    let mut lines = None;
-    for child in &widget.children {
-        let child_at = child.bounds(at);
-        if let Some(&(_, primary)) = LISTS.iter().find(|(name, _)| child.name == *name) {
-            if let Some(view) = &child.view {
-                laid::elements(&mut commands, window, view, at, &mut kit);
+    let lines = drawing.draw(|kit| {
+        // Up already where it was open in the interface before.
+        let display = crate::ui::display(displays.is_open(PANEL));
+        let window = (windows::window(&mut commands, widget, display, kit))
+            .insert(PanelWindow(PANEL))
+            .id();
+        let at = widget.bounds(Rect::SCREEN);
+        let offset = widget.fields.number("vertical_offset").unwrap_or(0.0);
+        let mut lines = None;
+        for child in &widget.children {
+            let child_at = child.bounds(at);
+            if let Some(&(_, primary)) = LISTS.iter().find(|(name, _)| child.name == *name) {
+                if let Some(view) = &child.view {
+                    laid::elements(&mut commands, window, view, at, kit);
+                }
+                let column = laid::scrolling(&mut commands, window, child, child_at, kit.pictures);
+                let first = offset - (laid::items(child, child_at).top - child_at.top);
+                commands.entity(column).insert(List {
+                    primary,
+                    first: first.max(0.0),
+                });
+            } else if child.name == LINE {
+                lines = Some(line_look(widget, child, kit));
+            } else {
+                windows::close(&mut commands, window, (child, at), PANEL, kit);
             }
-            let column = laid::scrolling(&mut commands, window, child, child_at, kit.pictures);
-            let first = offset - (laid::items(child, child_at).top - child_at.top);
-            commands.entity(column).insert(List {
-                primary,
-                first: first.max(0.0),
-            });
-        } else if let Some(&(_, called)) = CLOSES.iter().find(|(name, _)| child.name == *name) {
-            let close = Asks::new(Panel::Objectives.keys().1);
-            laid::button(&mut commands, window, (child, at), called, false, &mut kit).insert(close);
-        } else if child.name == LINE {
-            lines = Some(line_look(widget, child, &mut kit));
         }
-    }
-    if let Some(lines) = lines {
+        lines
+    });
+    if let Some(lines) = lines.flatten() {
         commands.insert_resource(lines);
     }
 }
@@ -194,6 +152,7 @@ pub(super) fn leave(mut commands: Commands) {
 
 #[cfg(test)]
 mod tests {
+    use crate::hud::original::laid::Laid;
     use tgsim::{Objective, Standing};
 
     use super::*;

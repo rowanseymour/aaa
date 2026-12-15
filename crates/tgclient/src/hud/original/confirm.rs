@@ -5,18 +5,15 @@
 //! [`Question`](crate::confirm::Question) both interfaces share;
 //! the box is laid out as [message-boxes](../../../../docs/spec/message-boxes.toml#size) has it.
 
-use bevy::image::CompressedImageFormatSupport;
 use bevy::prelude::*;
-use bevy::text::Font as Face;
 use bevy::ui_widgets::Activate;
 use tgdata::widgets::{Rect, SCREEN, ViewElement, Widget};
 
-use super::DRAWN;
-use super::laid::{self, Kit, Laid, Stage};
-use super::lettering::Letters;
+use super::laid::{self, Kit, Laid};
+use super::{Drawing, windows};
+use crate::Loaded;
 use crate::confirm::{Answer, Asking};
 use crate::ui::{ButtonId, Surface};
-use crate::{Loaded, Local, Sim};
 
 const WIDGET: &str = "GameMessageBox";
 const LABEL: &str = "MessageBoxLabel";
@@ -170,17 +167,10 @@ pub(super) fn read(mut commands: Commands, loaded: Res<Loaded>) {
 
 /// Draws each question that's up in the original's look in place of ours,
 /// its buttons answering as ours would.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn restyle(
     mut commands: Commands,
     look: Res<Look>,
-    loaded: Res<Loaded>,
-    sim: Res<Sim>,
-    local: Res<Local>,
-    mut images: ResMut<Assets<Image>>,
-    mut faces: ResMut<Assets<Face>>,
-    formats: Res<CompressedImageFormatSupport>,
-    mut letters: ResMut<Letters>,
+    mut drawing: Drawing,
     asked: Query<(Entity, &Asking), Without<Restyled>>,
     rows: Query<&Children>,
     answers: Query<&Answer>,
@@ -188,40 +178,32 @@ pub(super) fn restyle(
     if asked.is_empty() {
         return;
     }
-    let game = &loaded.game;
-    let skin = super::skin(game, &sim, &local);
-    let strings = game.strings();
-    let mut pictures = super::Pictures::new(game, skin.as_ref(), &mut images, formats.0);
-    let mut kit = Kit {
-        pictures: &mut pictures,
-        letters: &mut letters,
-        faces: &mut faces,
-        strings: &strings,
-    };
-    for (root, asking) in &asked {
-        // What has more in it than words and answers, such as a field to
-        // type in, keeps our look, which draws it.
-        if rows.get(asking.body).is_ok_and(|b| !b.is_empty()) {
-            commands.entity(root).insert(Restyled);
-            continue;
+    drawing.draw(|kit| {
+        for (root, asking) in &asked {
+            // What has more in it than words and answers, such as a field to
+            // type in, keeps our look, which draws it.
+            if rows.get(asking.body).is_ok_and(|b| !b.is_empty()) {
+                commands.entity(root).insert(Restyled);
+                continue;
+            }
+            let offered: Vec<(Entity, &Answer)> = (rows.get(asking.row).into_iter().flatten())
+                .filter_map(|&a| Some((a, answers.get(a).ok()?)))
+                .collect();
+            draw(&mut commands, root, asking, &offered, &look, kit);
+            // Ours stays, hidden, to answer as it would; its ids are the
+            // drawn buttons' now.
+            if let Ok(mut panel) = commands.get_entity(asking.panel) {
+                panel
+                    .entry::<Node>()
+                    .and_modify(|mut n| n.display = Display::None);
+            }
+            for (answer, _) in &offered {
+                commands.entity(*answer).remove::<ButtonId>();
+            }
+            // Nothing's drawn behind the box.
+            commands.entity(root).insert((Restyled, Surface::Clear));
         }
-        let offered: Vec<(Entity, &Answer)> = (rows.get(asking.row).into_iter().flatten())
-            .filter_map(|&a| Some((a, answers.get(a).ok()?)))
-            .collect();
-        draw(&mut commands, root, asking, &offered, &look, &mut kit);
-        // Ours stays, hidden, to answer as it would; its ids are the
-        // drawn buttons' now.
-        if let Ok(mut panel) = commands.get_entity(asking.panel) {
-            panel
-                .entry::<Node>()
-                .and_modify(|mut n| n.display = Display::None);
-        }
-        for (answer, _) in &offered {
-            commands.entity(*answer).remove::<ButtonId>();
-        }
-        // Nothing's drawn behind the box.
-        commands.entity(root).insert((Restyled, Surface::Clear));
-    }
+    });
 }
 
 /// Draws `asking` over `root` in the original's look, `offered` its
@@ -234,18 +216,7 @@ fn draw(
     look: &Look,
     kit: &mut Kit,
 ) {
-    let stage = commands
-        .spawn((
-            Stage,
-            Node {
-                position_type: PositionType::Absolute,
-                ..default()
-            },
-            DespawnOnExit(DRAWN),
-            Pickable::IGNORE,
-            ChildOf(root),
-        ))
-        .id();
+    let stage = windows::stage(commands, root);
     let (font, line) = match &look.label {
         Some(label) => {
             let font = kit.font(label);

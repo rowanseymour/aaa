@@ -11,9 +11,10 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Button;
 use tgdata::widgets::{Rect, ViewElement, Widget};
 
-use super::laid::{self, Kit, Laid, Stage};
+use super::Drawing;
+use super::laid::{self, Kit, Laid};
 use super::lettering::Letters;
-use super::{DRAWN, Drawing};
+use super::windows;
 use crate::fields::Field;
 use crate::saves::{self, Dialog, Drawn, Entry, Sources};
 use crate::{Data, Screen, ui};
@@ -130,18 +131,7 @@ fn dialog(
             DespawnOnExit(drawn.screen),
         ))
         .id();
-    let stage = commands
-        .spawn((
-            Stage,
-            Node {
-                position_type: PositionType::Absolute,
-                ..default()
-            },
-            DespawnOnExit(DRAWN),
-            Pickable::IGNORE,
-            ChildOf(root),
-        ))
-        .id();
+    let stage = windows::stage(commands, root);
     // Its title is blank, and nothing else of its layout shows
     // ([file-dialogs#nothing-else]).
     let at = widget.bounds(Rect::SCREEN);

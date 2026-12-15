@@ -39,6 +39,7 @@ mod shortage;
 mod technologies;
 mod times;
 mod tips;
+mod windows;
 
 use lettering::LayoutScale;
 pub(crate) use object::{Cards, fill_bars};
@@ -1786,8 +1787,8 @@ mod tests {
     }
 }
 
-/// What drawing from the layouts takes, for what's drawn in the original's
-/// look from outside its interface, such as the connection dialog.
+/// What drawing from the layouts takes, for the windows and dialogs drawn
+/// in the original's look.
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct Drawing<'w> {
     loaded: Option<Res<'w, Loaded>>,

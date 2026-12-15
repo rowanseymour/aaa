@@ -10,10 +10,10 @@ use bevy::prelude::*;
 use tgdata::widgets::{Rect, Widget};
 use tgsim::Sides;
 
-use super::DRAWN;
-use super::laid::{self, Kit, Laid, Stage};
+use super::laid::{self, Kit, Laid};
 use super::lettering;
 use super::messages::LogLetters;
+use super::windows;
 use crate::connection::{
     self as shared, Connected, Countdown, Kick, KickOf, KicksOf, PingGlyphOf, Shown, StandingOf,
     Typing, Votes,
@@ -102,19 +102,8 @@ impl Look {
             GlobalZIndex(ui::layer::PAGE),
             ui::Covers,
         ));
-        let stage = commands
-            .spawn((
-                Stage,
-                Node {
-                    position_type: PositionType::Absolute,
-                    ..default()
-                },
-                DespawnOnExit(DRAWN),
-                DespawnOnExit(Screen::Match),
-                Pickable::IGNORE,
-                ChildOf(root),
-            ))
-            .id();
+        let stage = windows::stage(commands, root);
+        commands.entity(stage).insert(DespawnOnExit(Screen::Match));
         let at = widget.bounds(Rect::SCREEN);
         if let Some(view) = &widget.view {
             laid::elements(commands, stage, view, Rect::SCREEN, kit);

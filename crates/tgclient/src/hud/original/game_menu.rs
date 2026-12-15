@@ -3,18 +3,15 @@
 //! What's offered, and what each entry does, is the menu both interfaces
 //! share ([`pause`](crate::pause)), whose entries name the slots they fill.
 
-use bevy::image::CompressedImageFormatSupport;
 use bevy::prelude::*;
-use bevy::text::Font as Face;
 use bevy::ui_widgets::Activate;
 use tgdata::widgets::{Rect, Widget};
 
-use super::DRAWN;
-use super::laid::{self, Kit, Stage};
-use super::lettering::Letters;
+use super::laid::{self, Kit};
+use super::{Drawing, windows};
+use crate::Loaded;
 use crate::pause::{Entries, Entry, LEAVE, Overlay, RESIGN};
 use crate::ui::{ButtonId, Surface};
-use crate::{Loaded, Local, Sim};
 
 const WIDGET: &str = "GameMenuDialog";
 
@@ -61,17 +58,10 @@ type Unstyled = (With<Overlay>, Without<Restyled>);
 
 /// Draws the menu in the original's look in place of ours when it goes
 /// up, its buttons pressing ours.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn restyle(
     mut commands: Commands,
     look: Res<Look>,
-    loaded: Res<Loaded>,
-    sim: Res<Sim>,
-    local: Res<Local>,
-    mut images: ResMut<Assets<Image>>,
-    mut faces: ResMut<Assets<Face>>,
-    formats: Res<CompressedImageFormatSupport>,
-    mut letters: ResMut<Letters>,
+    mut drawing: Drawing,
     overlays: Query<(Entity, &Children), Unstyled>,
     columns: Query<&Children, With<Entries>>,
     entries: Query<(Entity, &Entry, Option<&ButtonId>)>,
@@ -79,37 +69,29 @@ pub(super) fn restyle(
     if overlays.is_empty() {
         return;
     }
-    let game = &loaded.game;
-    let skin = super::skin(game, &sim, &local);
-    let strings = game.strings();
-    let mut pictures = super::Pictures::new(game, skin.as_ref(), &mut images, formats.0);
-    let mut kit = Kit {
-        pictures: &mut pictures,
-        letters: &mut letters,
-        faces: &mut faces,
-        strings: &strings,
-    };
-    for (overlay, children) in &overlays {
-        let Some(column) = children.iter().find(|&c| columns.contains(c)) else {
-            continue;
-        };
-        let offered: Vec<_> = (columns.get(column).into_iter().flatten())
-            .filter_map(|&c| entries.get(c).ok())
-            .collect();
-        draw(&mut commands, overlay, &look.0, &offered, &mut kit);
-        commands
-            .entity(column)
-            .entry::<Node>()
-            .and_modify(|mut n| n.display = Display::None);
-        for (entry, _, id) in &offered {
-            if let Some(id) = id {
-                (commands.entity(*entry))
-                    .remove::<ButtonId>()
-                    .insert(Moved(id.0.clone()));
+    drawing.draw(|kit| {
+        for (overlay, children) in &overlays {
+            let Some(column) = children.iter().find(|&c| columns.contains(c)) else {
+                continue;
+            };
+            let offered: Vec<_> = (columns.get(column).into_iter().flatten())
+                .filter_map(|&c| entries.get(c).ok())
+                .collect();
+            draw(&mut commands, overlay, &look.0, &offered, kit);
+            commands
+                .entity(column)
+                .entry::<Node>()
+                .and_modify(|mut n| n.display = Display::None);
+            for (entry, _, id) in &offered {
+                if let Some(id) = id {
+                    (commands.entity(*entry))
+                        .remove::<ButtonId>()
+                        .insert(Moved(id.0.clone()));
+                }
             }
+            commands.entity(overlay).insert((Restyled, Surface::Clear));
         }
-        commands.entity(overlay).insert((Restyled, Surface::Clear));
-    }
+    });
 }
 
 /// Draws the menu over `overlay`, a button in each slot pressing the entry
@@ -121,18 +103,7 @@ fn draw(
     offered: &[(Entity, &Entry, Option<&ButtonId>)],
     kit: &mut Kit,
 ) {
-    let stage = commands
-        .spawn((
-            Stage,
-            Node {
-                position_type: PositionType::Absolute,
-                ..default()
-            },
-            DespawnOnExit(DRAWN),
-            Pickable::IGNORE,
-            ChildOf(overlay),
-        ))
-        .id();
+    let stage = windows::stage(commands, overlay);
     if let Some(view) = &widget.view {
         laid::elements(commands, stage, view, Rect::SCREEN, kit);
     }
