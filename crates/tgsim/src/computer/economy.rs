@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use tgdata::Id;
 use tgdata::sai::{Ego, RecruitRequest};
+use tgmap::Obstacle;
 
 use super::delivering::{self, Carried};
 use super::flares::{Asks, strongest};
@@ -16,13 +17,6 @@ use crate::{Command, Piece, Refused, Researchable};
 
 /// The combat value one request for fighting strength asks for.
 const MILITARY_REQUEST: f32 = 10.0;
-
-/// The widest region patch on a map of [`BASE_MAP_SIDE`] tiles a side,
-/// which sets how far round a region's centre a spot is looked for, and
-/// how it grows with the map.
-const PATCH_WIDTH: f32 = 12.0;
-const BASE_MAP_SIDE: f32 = 64.0;
-const PATCH_WIDTH_EXPONENT: f32 = 1.0 / 3.0;
 
 /// Where its economy goals last settled on, kept from think to think.
 #[derive(Debug, Default)]
@@ -570,6 +564,7 @@ fn research(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
 fn unpack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let world = picture.world;
     let u = planner.ego().goal_engine.unpacking.clone();
+    let guarded = world.guard_zones(picture.player);
     let mut out = Vec::new();
     for &r in &picture.organizations {
         let o = &world.organizations[r];
@@ -606,10 +601,12 @@ fn unpack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let template = &unpacks.building.template;
         let needs_supply = world.economy_of(template).supply_required;
         let step = placement_step(&unpacks.room);
+        let facing = crate::packing::unpack_facing(tgmap::UNPACKED_FACING);
         let mut best: Option<(f32, usize, [f32; 2])> = None;
         for region in candidates {
             let Some(at) = find_spot(planner, world, region, step, |at| {
                 (!needs_supply || world.supplied(picture.player, at))
+                    && unguarded(&guarded, &Obstacle::new(at, facing, unpacks.room))
                     && world.room_to_unpack(unpacks, at, tgmap::UNPACKED_FACING)
             }) else {
                 continue;
@@ -660,8 +657,18 @@ fn unpack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     out
 }
 
-/// How far apart the points tried for a building of `shape` are: its
-/// radius, or its smaller half-side, and at least a tile.
+/// Whether `placed` keeps clear of every guard zone in `zones`, as where
+/// each is and how far it reaches (`computer-players#spot-test`).
+fn unguarded(zones: &[([f32; 2], f32)], placed: &Obstacle) -> bool {
+    !zones.iter().any(|&(at, radius)| {
+        let zone = Obstacle::new(at, placed.facing, tgdata::Shape::Circle { radius });
+        placed.overlaps(&zone)
+    })
+}
+
+/// How far apart the points tried for a building whose placement shape
+/// is `shape` are: its radius, or its smaller half-side, and at least a
+/// tile.
 fn placement_step(shape: &tgdata::Shape) -> f32 {
     let size = match *shape {
         tgdata::Shape::Circle { radius } => radius,
@@ -672,8 +679,9 @@ fn placement_step(shape: &tgdata::Shape) -> f32 {
 }
 
 /// A spot in `region` where `fits`: the first that does of points in
-/// rings round its centre, `step` apart, from a ring and angle drawn at
-/// random, trying twice.
+/// rings round its centre, `step` apart and reaching three quarters of the
+/// widest region patch, from a ring and angle drawn at random, trying
+/// twice (`computer-players#spot-rings`).
 pub(super) fn find_spot(
     planner: &mut Planner,
     world: &crate::World,
@@ -682,8 +690,7 @@ pub(super) fn find_spot(
     fits: impl Fn([f32; 2]) -> bool,
 ) -> Option<[f32; 2]> {
     let centre = world.regions.regions.get(region)?.centre;
-    let side = world.pathing.side as f32;
-    let width = (PATCH_WIDTH * libm::powf(side / BASE_MAP_SIDE, PATCH_WIDTH_EXPONENT)).round();
+    let width = world.pathing.widest_patch() as f32;
     let rings = (0.75 * width / step).ceil() as usize;
     for _ in 0..2 {
         let first = crate::pick_index(planner.chance(), rings + 1).expect("one or more");
@@ -780,6 +787,7 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
         by_region.extend(picture.region(building.position));
     }
     let can_build = |template: &Id| has.iter().any(|&r| world.buildable(r).contains(template));
+    let guarded = world.guard_zones(picture.player);
     let (mut out, mut wanted) = (Vec::new(), Vec::new());
     for region in by_region {
         // A site of the building it settled on, still going up at its
@@ -815,7 +823,7 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
         let mut best: Option<(f32, &Id)> = None;
         let mut own: Option<(f32, &Id, [f32; 2])> = None;
         for template in &buildable {
-            let Some(at) = spot_for(planner, picture, region, template) else {
+            let Some(at) = spot_for(planner, picture, &guarded, region, template) else {
                 continue;
             };
             let weight = weigh(template, at);
@@ -865,26 +873,30 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
     (out, wanted)
 }
 
-/// A spot in `region` for a building of `template`, with room for it and
-/// in its side's supply where it has to be.
+/// A spot in `region` for a building of `template`, with room for it, clear
+/// of the enemy guard zones `guarded`, and in its side's supply where it
+/// has to be.
 fn spot_for(
     planner: &mut Planner,
     picture: &Picture,
+    guarded: &[([f32; 2], f32)],
     region: usize,
     template: &Id,
 ) -> Option<[f32; 2]> {
     let world = picture.world;
     let c = &planner.ego().goal_engine.construction;
     let needs_supply = c.construct_in_supply_only || world.economy_of(template).supply_required;
-    let fits = |at: [f32; 2]| {
-        (!needs_supply || world.supplied(picture.player, at))
-            && world.room_to_build(picture.player, template, at, tgmap::UNPACKED_FACING)
-    };
     let shape = (world.rules.buildable.get(template))
         .and_then(|b| b.obstacle.as_ref())
         .map_or(tgdata::Shape::Point, |o| o.shape);
-    let step = placement_step(&shape) + world.rules.building_padding;
-    find_spot(planner, world, region, step, fits)
+    let placed = shape.padded(world.rules.building_padding);
+    let facing = crate::packing::unpack_facing(tgmap::UNPACKED_FACING);
+    let fits = |at: [f32; 2]| {
+        (!needs_supply || world.supplied(picture.player, at))
+            && unguarded(guarded, &Obstacle::new(at, facing, placed))
+            && world.room_to_build(picture.player, template, at, tgmap::UNPACKED_FACING)
+    };
+    find_spot(planner, world, region, placement_step(&placed), fits)
 }
 
 /// Every building its side could build: what its builders `has` can

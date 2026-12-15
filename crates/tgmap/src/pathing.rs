@@ -256,6 +256,12 @@ impl Pathing {
         &self.area_rules
     }
 
+    /// The longest side, in tiles, a region's pieces are cut to on this
+    /// map.
+    pub fn widest_patch(&self) -> usize {
+        crate::cutting::widest(self.side, &self.area_rules)
+    }
+
     /// The areas moves are planned over.
     pub fn path_areas(&self) -> &PathAreas {
         &self.path_areas

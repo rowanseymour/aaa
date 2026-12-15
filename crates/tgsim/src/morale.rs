@@ -457,10 +457,10 @@ impl World {
         }
     }
 
-    /// The guard zones of the organization at `r`'s enemies, as where each
-    /// is and how far it reaches: one round each living enemy thing that
-    /// sends out units of its own.
-    fn guard_zones(&self, r: usize) -> Vec<([f32; 2], f32)> {
+    /// The guard zones of `player`'s enemies, as where each is and how far
+    /// it reaches: one round each living enemy thing that sends out units
+    /// of its own.
+    pub(crate) fn guard_zones(&self, player: u32) -> Vec<([f32; 2], f32)> {
         let zones = &self.rules.guard_zones;
         let units = (self.units.iter()).filter(|unit| unit.alive()).map(|unit| {
             let piece = Piece::Organization(unit.organization);
@@ -472,7 +472,9 @@ impl World {
         (units.chain(buildings))
             .filter_map(|(template, piece, at)| {
                 let range = *zones.get(template)?;
-                self.hostile(r, piece).then_some((at, range))
+                let owner = self.piece_owner(piece);
+                let enemy = self.sides.relation(player, owner) == crate::Relation::Enemy;
+                enemy.then_some((at, range))
             })
             .collect()
     }
@@ -524,7 +526,7 @@ impl World {
             enemies: (self.remaining_organizations())
                 .filter(|&e| self.hostile(r, Piece::Organization(e)))
                 .collect(),
-            guarded: self.guard_zones(r),
+            guarded: self.guard_zones(owner),
             providers,
         };
         points
@@ -1489,12 +1491,16 @@ mod tests {
         let mut w = standoff();
         let template = w.units[1].template.clone();
         w.rules.guard_zones.insert(template, 30.0);
-        let zones = w.guard_zones(0);
+        let zones = w.guard_zones(w.organizations[0].owner);
         assert_eq!(zones, vec![(w.units[1].position, 30.0)]);
         // Not one's own side's, and not the dead.
-        assert!(w.guard_zones(1).iter().all(|z| z.0 != w.units[1].position));
+        assert!(
+            w.guard_zones(w.organizations[1].owner)
+                .iter()
+                .all(|z| z.0 != w.units[1].position)
+        );
         w.units[1].die(0.0);
-        assert!(w.guard_zones(0).is_empty());
+        assert!(w.guard_zones(w.organizations[0].owner).is_empty());
     }
 
     #[test]
