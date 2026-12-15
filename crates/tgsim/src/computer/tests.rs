@@ -427,6 +427,27 @@ fn its_trucks_drive_off_to_unpack_away_from_the_enemy() {
 }
 
 #[test]
+fn its_trucks_unpack_only_out_of_enemy_guard_zones() {
+    let mut w = base();
+    testing::numbered_truck(&mut w, 40, 1, [20.0, 40.0]);
+    let mut enemy = testing::raised_company(&mut w, 2);
+    enemy.id = 50;
+    enemy.place([60.0, 40.0], [0.0, 1.0]);
+    let e = w.add_organization(&enemy);
+    let mut ego = mood();
+    ego.goal_engine.unpacking.num_random_regions = 0;
+    let unpacks = |w: &World| {
+        let orders = planner(vec![ego.clone()]).thought(w, 1);
+        (orders.iter()).any(|o| matches!(o, Command::Unpack { .. }))
+    };
+    assert!(unpacks(&w));
+    // The enemy's guard zone over the whole map leaves it nowhere.
+    let template = w.units[w.organizations[e].units[0]].template.clone();
+    w.rules.guard_zones.insert(template, 1000.0);
+    assert!(!unpacks(&w));
+}
+
+#[test]
 fn it_researches_what_its_mood_rates() {
     let mut w = base();
     let research = |id: &str| tgdata::Research {
@@ -1530,6 +1551,40 @@ fn a_build_flare_on_a_place_raises_building_in_its_region() {
     w.apply(1, flare("team_build", None, here)).unwrap();
     let orders = planner(vec![ego]).thought(&w, 1);
     assert!(builds(&orders), "{orders:?}");
+}
+
+/// Where `orders` have something built.
+fn built_at(orders: &[Command]) -> Option<[f32; 2]> {
+    (orders.iter()).find_map(|o| match *o {
+        Command::Build { at, .. } => Some(at),
+        _ => None,
+    })
+}
+
+#[test]
+fn it_keeps_its_building_spots_out_of_enemy_guard_zones() {
+    let mut w = builder();
+    let ego = likes_bunkers();
+    let first = built_at(&planner(vec![ego.clone()]).thought(&w, 1)).expect("it builds");
+    // An enemy that keeps a guard zone round where it would have built.
+    let template = w.units[1].template.clone();
+    w.rules.guard_zones.insert(template.clone(), 2.0);
+    w.units[1].position = first;
+    crate::testing::put_organization(&mut w, 1, first);
+    let at = built_at(&planner(vec![ego.clone()]).thought(&w, 1)).expect("it builds");
+    // Its padded footprint clear of the zone, not just its centre.
+    let bunker = &w.rules.buildable[&Id::from("bunker")];
+    let shape = bunker
+        .obstacle
+        .as_ref()
+        .map_or(tgdata::Shape::Point, |o| o.shape);
+    let room = tgmap::Obstacle::new(at, [0.0, 1.0], shape.padded(w.rules.building_padding));
+    let zone = tgmap::Obstacle::new(first, room.facing, tgdata::Shape::Circle { radius: 2.0 });
+    assert!(crate::distance(at, first) > 2.0, "{at:?}");
+    assert!(!room.overlaps(&zone), "{at:?} {room:?}");
+    // One reaching over the whole region leaves it nowhere to build.
+    w.rules.guard_zones.insert(template, 1000.0);
+    assert!(!builds(&planner(vec![ego]).thought(&w, 1)));
 }
 
 #[test]

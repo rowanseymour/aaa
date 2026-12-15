@@ -75,7 +75,7 @@ pub(crate) fn cut_afresh(pathing: &Pathing, terrains: &TileTerrains) -> (Vec<Reg
 }
 
 /// The longest side a piece is cut to on a map `side` tiles across.
-fn widest(side: usize, rules: &AreaRules) -> usize {
+pub(crate) fn widest(side: usize, rules: &AreaRules) -> usize {
     let w = rules.widest * libm::powf(side as f32 / rules.base_width, rules.width_power);
     (w.round() as usize).max(1)
 }
