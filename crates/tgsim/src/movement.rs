@@ -256,11 +256,13 @@ impl Unit {
     }
 
     /// Ends what it was playing as it sets off with its first step,
-    /// taking up any stance that was waiting on that.
+    /// taking up any stance that was waiting on that. A trigger's animation
+    /// cut short leaves it locked
+    /// ([triggers](../../../docs/spec/triggers.toml#actor-performs-animation)).
     fn take_first_step(&mut self) {
         if !self.set_off {
             self.set_off = true;
-            (self.playing, self.idle_until) = (0.0, None);
+            (self.playing, self.idle_until, self.performing) = (0.0, None, None);
             self.take_due_stance(0.0);
         }
     }
@@ -2154,6 +2156,7 @@ impl World {
                 let probe = (to, unit.facing);
                 around.blocker(pathing, others, unit, probe, Some(&here), Others::All)
             };
+            let stood = !unit.set_off;
             let looked = match unit.drive((top.min(limit), own), reach, step, blocker) {
                 Ok(looked) => looked,
                 Err(b) => {
@@ -2161,6 +2164,10 @@ impl World {
                     true
                 }
             };
+            let unit = &mut self.units[u];
+            if stood && unit.set_off && now < unit.summoning_till {
+                unit.summoning_till = f32::INFINITY;
+            }
             if looked {
                 self.think(u);
                 // One going back is back from its first look inside, not

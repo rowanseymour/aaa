@@ -442,6 +442,38 @@ impl World {
         self.triggers.locks.things.extend(buildings);
     }
 
+    /// Has the unit at `u` play `animation` for a trigger, for `length`
+    /// seconds or its look's own animation's: one on the move stands where
+    /// he is till his next look, and he's locked till it ends
+    /// ([triggers](../../../docs/spec/triggers.toml#actor-performs-animation)).
+    pub(crate) fn perform(&mut self, u: usize, animation: &tgdata::Id, length: f32) {
+        let set = self.animations_in(u, self.units[u].stance.as_ref());
+        let length = set
+            .and_then(|s| s.lengths.get(animation))
+            .map_or(length, |&l| l);
+        let now = self.time;
+        let unit = &mut self.units[u];
+        unit.take_due_stance(now);
+        let ends = now + length.max(0.0);
+        (unit.playing, unit.performing) = (ends, Some(ends));
+        if unit.moving() {
+            (unit.speed, unit.set_off) = (0.0, false);
+            unit.course.wait = unit.course.wait.max(unit.look);
+        }
+        self.triggers.locks.things.insert(self.units[u].id);
+    }
+
+    /// Unlocks each unit whose trigger's animation has played to its end.
+    pub(crate) fn end_performances(&mut self) {
+        let now = self.time;
+        for unit in &mut self.units {
+            if unit.performing.is_some_and(|ends| now >= ends) {
+                unit.performing = None;
+                self.triggers.locks.things.remove(&unit.id);
+            }
+        }
+    }
+
     /// Unlocks `t`, and a regiment's units with it.
     fn unlock(&mut self, t: Thing) {
         let id = self.thing_id(t);

@@ -163,7 +163,8 @@ pub fn start(
             let view = view?;
             let looks = view.looks.iter().flat_map(|(_, list)| list);
             let all = view.animations.iter().chain(looks);
-            Some((template, all.map(|a| Id::from(a.ids.as_str())).collect()))
+            let lengths = all.rev().map(|a| (Id::from(a.ids.as_str()), a.length));
+            Some((template, lengths.collect()))
         })
         .collect();
     let mut world = World::new(&map, rules);

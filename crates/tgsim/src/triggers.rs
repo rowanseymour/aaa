@@ -1274,22 +1274,20 @@ impl World {
                 self.show(Scripted::FlashButton(command.to_string()))
             }
             Effect::ActorPerformsAnimation => {
-                // A lone unit is named by its organization's id too.
-                let thing = match self.thing(p.first())? {
-                    Thing::Unit(u) => crate::Target::Unit(u),
-                    Thing::Building(b) => crate::Target::Building(b),
+                // A lone unit is named by its organization's id too. Only
+                // men, which have characters, play animations.
+                let u = match self.thing(p.first())? {
+                    Thing::Unit(u) => u,
                     Thing::Organization(r) if self.lone(r) => {
-                        crate::Target::Unit(*self.organizations[r].units.first()?)
+                        *self.organizations[r].units.first()?
                     }
-                    Thing::Organization(_) | Thing::Prop(_) => return None,
+                    _ => return None,
                 };
                 let animation = Id::from(name(p.get(1)).filter(|a| !a.is_empty())?);
-                let template = match thing {
-                    crate::Target::Unit(u) => &self.units[u].template,
-                    crate::Target::Building(b) => &self.buildings[b].template,
-                };
-                let has = self.rules.animations.get(template);
-                has.is_some_and(|a| a.contains(&animation)).then_some(())?;
+                let lengths = self.rules.animations.get(&self.units[u].template)?;
+                let &length = lengths.get(&animation)?;
+                self.perform(u, &animation, length);
+                let thing = crate::Target::Unit(u);
                 self.show(Scripted::Animation { thing, animation })
             }
             Effect::ChangeWeather => {
@@ -3570,7 +3568,7 @@ mod tests {
             vec![actor_id(unit), string("mi_animation", "build1")],
         );
         let template = w.units[0].template.clone();
-        (w.rules.animations).insert(template, [Id::from("build1")].into());
+        (w.rules.animations).insert(template, [(Id::from("build1"), 1.0)].into());
         assert!(w.run_effect(&build).is_some());
         let animation = Scripted::Animation {
             thing: crate::Target::Unit(0),
@@ -3601,7 +3599,7 @@ mod tests {
         // Its model has to have it.
         assert!(w.run_effect(&build).is_none());
         let template = w.units[0].template.clone();
-        let animations = [Id::from("idle"), Id::from("Build1")].into();
+        let animations = [(Id::from("idle"), 1.0), (Id::from("Build1"), 2.0)].into();
         w.rules.animations.insert(template, animations);
         assert!(w.run_effect(&dance).is_none());
         assert!(w.triggers.shown.is_empty());
@@ -3612,6 +3610,62 @@ mod tests {
             animation: Id::from("build1"),
         };
         assert_eq!(shown, Some(animation));
+    }
+
+    /// `w` with its unit `u` able to play `build1` for 2 seconds, and the
+    /// effect that has it.
+    fn plays_build1(w: &mut World, u: usize) -> Element {
+        let template = w.units[u].template.clone();
+        (w.rules.animations).insert(template, [(Id::from("build1"), 2.0)].into());
+        element(
+            "actor_performs_animation",
+            vec![actor_id(w.units[u].id), string("mi_animation", "build1")],
+        )
+    }
+
+    #[test]
+    fn a_man_is_locked_while_a_trigger_plays_his_animation() {
+        let mut w = foes();
+        let build = plays_build1(&mut w, 0);
+        assert!(w.run_effect(&build).is_some());
+        assert!(w.locked(2) && !w.locked(1));
+        run(&mut w, 1.9);
+        assert!(w.locked(2));
+        run(&mut w, 0.2);
+        assert!(!w.locked(2));
+        // A building has no character to play it.
+        let mut w =
+            crate::testing::with_buildings(foes(), &[crate::testing::building(9, 2, [5.0, 5.0])]);
+        let template = w.buildings[0].template.clone();
+        (w.rules.animations).insert(template, [(Id::from("build1"), 2.0)].into());
+        let build = element(
+            "actor_performs_animation",
+            vec![actor_id(9), string("mi_animation", "build1")],
+        );
+        assert!(w.run_effect(&build).is_none());
+        assert!(!w.locked(9));
+    }
+
+    #[test]
+    fn a_man_on_the_move_stops_to_play_it_then_walks_on_still_locked() {
+        let mut w = foes();
+        let from = w.units[0].position;
+        move_to(&mut w, 1, 0, [from[0], from[1] + 20.0]);
+        run(&mut w, 1.0);
+        let build = plays_build1(&mut w, 0);
+        assert!(w.run_effect(&build).is_some());
+        let stopped = w.units[0].position;
+        w.tick();
+        assert_eq!(w.units[0].position, stopped);
+        // He walks on by his next look, cutting it short.
+        run(&mut w, 1.3);
+        assert!(w.units[0].position != stopped);
+        assert!(w.units[0].performing.is_none());
+        // And stays locked past its end, till a trigger unlocks him.
+        run(&mut w, 2.0);
+        assert!(w.locked(2));
+        assert!(w.run_effect(&element("actors_unlock", vec![])).is_some());
+        assert!(!w.locked(2));
     }
 
     #[test]

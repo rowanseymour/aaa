@@ -301,9 +301,10 @@ pub struct Rules {
     /// What the map's triggers make that's a building, by template, each
     /// standing anywhere and owned by nobody.
     pub made_buildings: HashMap<Id, tgmap::Building>,
-    /// The animations each template's model can play, by template, for
-    /// triggers to have its things play.
-    pub animations: HashMap<Id, HashSet<Id>>,
+    /// The seconds each animation of each template's character takes, by
+    /// template and the animation's ids, for triggers to have its things
+    /// play. A look's own animation of the same ids may take another time.
+    pub animations: HashMap<Id, HashMap<Id, f32>>,
     /// The blocking shape of each organization template, which it needs
     /// room for where it's made.
     pub organization_shapes: HashMap<Id, tgdata::Shape>,

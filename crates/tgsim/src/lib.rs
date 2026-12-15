@@ -1106,8 +1106,13 @@ pub struct Unit {
     /// The game time it came down on, for one that died in the air.
     pub landed: Option<f32>,
     /// The game time a unit come down by parachute ends playing its landing,
-    /// till which a stop doesn't drop its use.
+    /// till which a stop doesn't drop its use. Setting off before then
+    /// leaves it summoning for good
+    /// ([deliveries](../../../docs/spec/deliveries.toml#landing-cut-short)).
     pub summoning_till: f32,
+    /// The game time the animation a trigger has it play ends, unlocking
+    /// it, unless it sets off first.
+    pub(crate) performing: Option<f32>,
     /// The properties it has for a time, such as an operation's.
     pub properties: Vec<Held>,
     /// The terrain it's on, as [`tgmap::TileTerrains::get`] takes it: its
@@ -1231,7 +1236,8 @@ impl Unit {
             self.stance_due,
             self.stance_heard,
             self.playing,
-        ) = (None, None, None, 0.0);
+            self.performing,
+        ) = (None, None, None, 0.0, None);
     }
 }
 
@@ -2065,6 +2071,7 @@ impl World {
         timed!(self.keep_exploring());
         timed!(self.take_queued());
         timed!(self.keep_rampaging());
+        timed!(self.end_performances());
         timed!(self.keep_idling());
         timed!(self.keep_stances());
         timed!(self.keep_entrenchment());
@@ -2262,7 +2269,7 @@ digest!(Unit {
     health_factor,
     fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mended, died, death, dying, stance, stance_due,
     stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, walking_out, walked_out_of, stepped_from, set_off, walk_out_checks, short_route_at, descent,
-    aloft, landed, summoning_till, properties, airbase, defender,
+    aloft, landed, summoning_till, performing, properties, airbase, defender,
 } skip {
     // Its template's.
     speed_max, ethereal,
