@@ -140,7 +140,7 @@ pub fn show(
                     &mut drawn.0,
                     &mut assets,
                     &thing,
-                    |m, c, a, t| m.spawn_unit(c, a, t, delivery.owner, 0.0),
+                    |m, c, a, t| m.spawn_unit(c, a, t, delivery.owner),
                 )
             });
             if let Some(e) = plane {
@@ -285,7 +285,7 @@ pub fn show(
                 &mut drawn.0,
                 &mut assets,
                 &thing,
-                |m, c, a, t| m.spawn_unit(c, a, t, sortie.owner, 0.0),
+                |m, c, a, t| m.spawn_unit(c, a, t, sortie.owner),
             )
         });
         if let Some(e) = plane {

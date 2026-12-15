@@ -34,8 +34,9 @@ pub struct Rig {
 /// The animations a rig plays in one look.
 struct ClipSet {
     idle: Clip,
-    /// Timed per world unit moved rather than per second.
-    moving: Option<Clip>,
+    /// Its move animations in the order its set lists them, each with its
+    /// `walk_distance` and timed per play rather than per second.
+    moving: Vec<(f32, Clip)>,
     /// What it plays once to use an ability, by the animation's ids.
     abilities: Vec<(String, Clip)>,
     /// Ways it can die, each held at its end, by the animation's ids.
@@ -135,13 +136,14 @@ impl Moves {
     }
 }
 
-/// The `.kf` files a rig plays, each with how long one play takes: in
-/// world units moved for `moving`, else in seconds. With no `idle` it idles
-/// with the keyframes the model's own nodes carry.
+/// The `.kf` files a rig plays, each with how long one play takes: its
+/// `walk_distance` for those in `moving`, else in seconds. With no `idle`
+/// it idles with the keyframes the model's own nodes carry.
 #[derive(Default)]
 pub struct Clips {
     pub idle: Option<(Arc<Nif>, f32)>,
-    pub moving: Option<(Arc<Nif>, f32)>,
+    /// Its move animations, in the order its set lists them.
+    pub moving: Vec<(Arc<Nif>, f32)>,
     /// What it plays once to use an ability, by the animation's ids.
     pub abilities: Vec<(String, Arc<Nif>, f32)>,
     /// Its deaths, by the animation's ids.
@@ -316,7 +318,11 @@ impl Nodes {
     /// The clips of one look bound to these nodes; `None` without an
     /// idle one.
     fn clip_set(&self, nif: &Nif, clips: &Clips) -> Option<ClipSet> {
-        let moving = (clips.moving.as_ref()).and_then(|(kf, length)| self.clip(kf, *length));
+        // Its length plays no part
+        // ([stances](../../../docs/spec/stances.toml#move-animation-speed-changes)).
+        let moving = (clips.moving.iter())
+            .filter_map(|(kf, walk)| Some((*walk, self.clip(kf, 1.0)?)))
+            .collect();
         let idle = match &clips.idle {
             Some((kf, length)) => self.clip(kf, *length)?,
             None => self.own_clip(nif)?,
@@ -601,6 +607,7 @@ impl Rig {
             joints: joints.clone(),
             time: offset,
             moving: None,
+            scale: 1.0,
             once: None,
             pace: Pace::default(),
             phase: None,
@@ -694,11 +701,13 @@ fn squash(transform: &mut Transform, pose: &nif::Transform) {
 pub struct Playing {
     rig: Arc<Rig>,
     joints: Vec<Entity>,
-    /// Into the current animation, in seconds, or world units moved while
+    /// Into the current animation, in seconds, or in plays of it while
     /// moving.
     time: f32,
     /// Speed in world units a second while moving.
     moving: Option<f32>,
+    /// The model's scale, which its strides are made longer by.
+    scale: f32,
     /// An animation it's playing once instead.
     once: Option<Once>,
     pace: Pace,
@@ -740,6 +749,12 @@ enum OnceClip {
 }
 
 impl ClipSet {
+    /// The move animation it plays at `speed`, with its `walk_distance`.
+    fn moving_at(&self, speed: f32) -> Option<&(f32, Clip)> {
+        self.moving
+            .get(move_at(self.moving.iter().map(|(w, _)| *w), speed)?)
+    }
+
     fn once(&self, clip: OnceClip) -> &Clip {
         match clip {
             OnceClip::Ability(i) => &self.abilities[i].1,
@@ -772,6 +787,16 @@ impl ClipSet {
     fn death(&self, ids: &str) -> Option<OnceClip> {
         named(&self.deaths, ids).map(OnceClip::Death)
     }
+}
+
+/// Which of the move animations with these `walk_distance`s, in their
+/// set's order, plays at `speed`: each covers speeds up to halfway to the
+/// next's, and the last any above
+/// ([stances](../../../docs/spec/stances.toml#move-animation-by-speed)).
+fn move_at(walks: impl Iterator<Item = f32> + Clone, speed: f32) -> Option<usize> {
+    let last = walks.clone().count().checked_sub(1)?;
+    let mut limits = walks.clone().zip(walks.skip(1)).map(|(a, b)| (a + b) / 2.0);
+    Some(limits.position(|limit| speed <= limit).unwrap_or(last))
 }
 
 /// Seconds the longest of `channels`' controllers runs.
@@ -891,12 +916,15 @@ impl Playing {
 
     /// Switches between idling and moving at `speed`, for rigs with a
     /// moving animation. Setting off ends what it was playing once
-    /// ([stances](../../../docs/spec/stances.toml#move-ends-animation)).
+    /// ([stances](../../../docs/spec/stances.toml#move-ends-animation));
+    /// a new speed while moving carries on from where it was in whichever
+    /// move animation suits it
+    /// ([stances](../../../docs/spec/stances.toml#move-animation-speed-changes)).
     pub fn set_moving(&mut self, speed: Option<f32>) {
         if self.held || self.dying() {
             return;
         }
-        let speed = speed.filter(|_| set_of(&self.rig, self.look).moving.is_some());
+        let speed = speed.filter(|_| !set_of(&self.rig, self.look).moving.is_empty());
         if speed.is_some() != self.moving.is_some() {
             self.time = 0.0;
             self.posed = false;
@@ -918,7 +946,13 @@ impl Playing {
             }
         }
         if self.once.is_none() && !self.held {
-            self.time += dt * self.moving.unwrap_or(1.0);
+            // Plays a second: its speed over the length of its stride.
+            let rate = match self.moving.and_then(|v| Some((v, set.moving_at(v)?))) {
+                Some((speed, (walk, _))) if self.scale * walk > 0.0 => speed / (self.scale * walk),
+                Some(_) => 0.0,
+                None => 1.0,
+            };
+            self.time += dt * rate;
         }
     }
 
@@ -933,10 +967,8 @@ impl Playing {
                 (clip, once.time.min(clip.length * 0.999))
             }
             None => {
-                let clip = match (&set.moving, self.moving) {
-                    (Some(clip), Some(_)) => clip,
-                    _ => &set.idle,
-                };
+                let moving = self.moving.and_then(|v| set.moving_at(v));
+                let clip = moving.map_or(&set.idle, |(_, clip)| clip);
                 (clip, self.time)
             }
         };
@@ -978,11 +1010,18 @@ impl Playing {
 pub fn play(
     time: Res<Time>,
     real: Res<Time<Real>>,
-    mut rigs: Query<(&mut Playing, Option<&crate::screen::OnScreen>)>,
+    mut rigs: Query<(
+        &mut Playing,
+        Option<&GlobalTransform>,
+        Option<&crate::screen::OnScreen>,
+    )>,
     mut transforms: Query<&mut Transform>,
 ) {
-    for (mut p, on) in &mut rigs {
+    for (mut p, placed, on) in &mut rigs {
         let dt = p.pace.dt(&time, &real);
+        if let Some(scale) = placed.map(|g| g.scale().x) {
+            p.bypass_change_detection().scale = scale;
+        }
         if dt == 0.0 && p.posed {
             continue;
         }
@@ -1439,7 +1478,7 @@ mod tests {
         };
         let set = |attack| ClipSet {
             idle: clip(3.0),
-            moving: None,
+            moving: Vec::new(),
             abilities: vec![("attack1".into(), clip(attack))],
             deaths: Vec::new(),
         };
@@ -1456,6 +1495,7 @@ mod tests {
             joints: Vec::new(),
             time: 2.0,
             moving: None,
+            scale: 1.0,
             once: None,
             pace: Pace::default(),
             phase: None,
@@ -1481,6 +1521,67 @@ mod tests {
     }
 
     #[test]
+    fn move_animations_share_out_speeds_at_their_strides_midpoints() {
+        // Walk then jog, as AA's infantry list them.
+        assert_eq!(move_at([1.5, 2.5].into_iter(), 1.0), Some(0));
+        assert_eq!(move_at([1.5, 2.5].into_iter(), 2.0), Some(0));
+        assert_eq!(move_at([1.5, 2.5].into_iter(), 2.01), Some(1));
+        assert_eq!(move_at([1.5, 2.5].into_iter(), 9.0), Some(1));
+        // Set order, not sorted.
+        assert_eq!(move_at([2.5, 1.5].into_iter(), 1.0), Some(0));
+        // The same stride: the first up to it, the second above.
+        assert_eq!(move_at([2.0, 2.0].into_iter(), 2.0), Some(0));
+        assert_eq!(move_at([2.0, 2.0].into_iter(), 2.1), Some(1));
+        assert_eq!(move_at([0.6].into_iter(), 5.0), Some(0));
+        assert_eq!(move_at(std::iter::empty(), 1.0), None);
+    }
+
+    #[test]
+    fn a_new_speed_changes_the_move_animation_without_restarting_it() {
+        let clip = |length| Clip {
+            channels: Vec::new(),
+            speed: 1.0,
+            length,
+        };
+        let rig = Rig {
+            nodes: Vec::new(),
+            index: HashMap::new(),
+            meshes: Vec::new(),
+            own: ClipSet {
+                idle: clip(3.0),
+                moving: vec![(1.5, clip(1.0)), (2.5, clip(1.0))],
+                abilities: Vec::new(),
+                deaths: Vec::new(),
+            },
+            own_file: false,
+            looks: Vec::new(),
+        };
+        let mut p = Playing {
+            rig: Arc::new(rig),
+            joints: Vec::new(),
+            time: 0.0,
+            moving: None,
+            scale: 2.0,
+            once: None,
+            pace: Pace::default(),
+            phase: None,
+            held: false,
+            look: None,
+            turned: Vec::new(),
+            posed: false,
+        };
+        // Walking at 1.5 a second, twice the size: half a stride a second.
+        p.set_moving(Some(1.5));
+        p.advance(1.0);
+        assert_eq!(p.time, 0.5);
+        // Jogging at 5 carries on from there, a stride a second.
+        p.set_moving(Some(5.0));
+        assert_eq!(p.time, 0.5);
+        p.advance(0.5);
+        assert_eq!(p.time, 1.0);
+    }
+
+    #[test]
     fn setting_off_ends_a_fidget_for_the_move_animation() {
         let clip = |length| Clip {
             channels: Vec::new(),
@@ -1493,7 +1594,7 @@ mod tests {
             meshes: Vec::new(),
             own: ClipSet {
                 idle: clip(3.0),
-                moving: Some(clip(1.0)),
+                moving: vec![(1.0, clip(1.0))],
                 abilities: vec![("fidget5".into(), clip(10.0))],
                 deaths: vec![("die1".into(), clip(2.0))],
             },
@@ -1505,6 +1606,7 @@ mod tests {
             joints: Vec::new(),
             time: 2.0,
             moving: None,
+            scale: 1.0,
             once: None,
             pace: Pace::default(),
             phase: None,
@@ -1545,7 +1647,7 @@ mod tests {
             meshes: Vec::new(),
             own: ClipSet {
                 idle,
-                moving: None,
+                moving: Vec::new(),
                 abilities: Vec::new(),
                 deaths: Vec::new(),
             },
@@ -1563,6 +1665,7 @@ mod tests {
             joints: joints.clone(),
             time: 0.0,
             moving: None,
+            scale: 1.0,
             once: None,
             pace: Pace::default(),
             phase: None,
@@ -1616,7 +1719,7 @@ mod tests {
             meshes: Vec::new(),
             own: ClipSet {
                 idle,
-                moving: None,
+                moving: Vec::new(),
                 abilities: Vec::new(),
                 deaths: Vec::new(),
             },
@@ -1639,6 +1742,7 @@ mod tests {
             joints: vec![joint],
             time: 0.0,
             moving: None,
+            scale: 1.0,
             once: None,
             pace: Pace::default(),
             phase: None,
@@ -1688,7 +1792,7 @@ mod tests {
             meshes: Vec::new(),
             own: ClipSet {
                 idle,
-                moving: None,
+                moving: Vec::new(),
                 abilities: Vec::new(),
                 deaths: Vec::new(),
             },
@@ -1719,6 +1823,7 @@ mod tests {
             joints: vec![top, plane],
             time: 0.0,
             moving: None,
+            scale: 1.0,
             once: None,
             pace: Pace::default(),
             phase: None,

@@ -328,8 +328,7 @@ fn arrive(
                 let thing =
                     crate::views::thing_at(&stage.ground, Footing::Air, 0, plane, at, [0.0, 1.0]);
                 let mut parts = assets.models();
-                if let Some(e) = models.spawn_unit(&mut commands, &mut parts, &thing, owner, speed)
-                {
+                if let Some(e) = models.spawn_unit(&mut commands, &mut parts, &thing, owner) {
                     commands.entity(e).insert((
                         Backdrop,
                         Flier { speed, height },
@@ -382,7 +381,7 @@ fn spawn_troops(
         let thing =
             crate::views::thing_at(&stage.ground, Footing::Ground, id, troops, at, [1.0, 0.0]);
         let mut parts = assets.models();
-        if let Some(e) = models.spawn_unit(commands, &mut parts, &thing, owner, speed) {
+        if let Some(e) = models.spawn_unit(commands, &mut parts, &thing, owner) {
             commands
                 .entity(e)
                 .insert((Backdrop, marcher, Visibility::Hidden));
@@ -442,7 +441,7 @@ fn spawn_regiment(
         let thing =
             crate::views::thing_at(&stage.ground, Footing::Ground, id, template, at, [1.0, 0.0]);
         let mut parts = assets.models();
-        if let Some(e) = models.spawn_unit(commands, &mut parts, &thing, owner, slowest) {
+        if let Some(e) = models.spawn_unit(commands, &mut parts, &thing, owner) {
             commands.entity(e).insert((Backdrop, member));
         }
     }

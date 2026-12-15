@@ -341,7 +341,7 @@ impl Models {
         let view = &portrait.view;
         let plays = Plays {
             idle: idle(view),
-            moving: None,
+            moves: false,
             once: |a| a.kind != AnimationKind::Idle,
         };
         let model = self.model(assets, &path, view, plays)?;
@@ -390,7 +390,15 @@ impl Models {
         let view = self.view(template)?.clone();
         let path = view.models.first()?.clone();
         let extent = self.measures(&path)?.extent?;
-        let model = self.model(assets, &path, &view, Plays::unit(&view, None))?;
+        let model = self.model(
+            assets,
+            &path,
+            &view,
+            Plays {
+                moves: false,
+                ..Plays::unit(&view)
+            },
+        )?;
         let root = commands.spawn(sitter(path, layer)).id();
         let colour = self.colour_of(owner);
         self.spawn_meshes(commands, assets, root, model, staged(Some(colour)), 0.0);

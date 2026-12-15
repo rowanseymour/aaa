@@ -735,19 +735,28 @@ pub(crate) struct Paint {
 pub(crate) struct Plays<'a> {
     /// What it idles with, as a rig; without one it stands as modelled.
     pub idle: Option<&'a tgdata::Animation>,
-    pub moving: Option<&'a tgdata::Animation>,
+    /// Whether it plays its move animations as it moves.
+    pub moves: bool,
     /// Picks those it plays once when told to.
     pub once: fn(&tgdata::Animation) -> bool,
 }
 
 impl<'a> Plays<'a> {
-    /// A unit's: idling, moving with `moving`, and using its abilities and
-    /// dying once each.
-    pub fn unit(view: &'a View, moving: Option<&'a tgdata::Animation>) -> Self {
+    /// A unit's: idling, moving, and using its abilities and dying once
+    /// each.
+    pub fn unit(view: &'a View) -> Self {
         Plays {
             idle: idle(view),
-            moving,
+            moves: true,
             once,
+        }
+    }
+
+    /// The move animations of `view`'s it plays, in the order it lists them.
+    fn moving_in<'v>(&self, view: &'v View) -> Vec<&'v tgdata::Animation> {
+        match self.moves {
+            true => moving_in(&view.animations).collect(),
+            false => Vec::new(),
         }
     }
 
@@ -760,8 +769,9 @@ impl<'a> Plays<'a> {
 
     /// What it plays in each of `view`'s looks that has its own
     /// animations, by the look's ids: the look's own, and of its plain
-    /// look's those the look has none of its name for. It idles with the
-    /// look's own idle if it has one.
+    /// look's those the look has none of its name for, after the look's own
+    /// ([stances](../../../docs/spec/stances.toml#move-animation-by-speed)).
+    /// It idles with the look's own idle if it has one.
     fn looks(&self, view: &'a View) -> Vec<(&'a str, LookPlays<'a>)> {
         let same = |a: &tgdata::Animation, b: &tgdata::Animation| {
             a.kind == b.kind && a.ids.eq_ignore_ascii_case(&b.ids)
@@ -770,7 +780,11 @@ impl<'a> Plays<'a> {
         let once = self.once;
         (view.looks.iter())
             .map(|(look, list)| {
-                let moving = (self.moving).map(|m| list.iter().find(|a| same(a, m)).unwrap_or(m));
+                let plain = self.moving_in(view).into_iter().filter(|a| !named(list, a));
+                let moving = match self.moves {
+                    true => moving_in(list).chain(plain).collect(),
+                    false => Vec::new(),
+                };
                 let own = self.once_in(view).filter(|a| !named(list, a));
                 let plays = LookPlays {
                     idle: idle_in(list).or(self.idle),
@@ -786,7 +800,7 @@ impl<'a> Plays<'a> {
 /// What a model plays in one of its looks.
 struct LookPlays<'a> {
     idle: Option<&'a tgdata::Animation>,
-    moving: Option<&'a tgdata::Animation>,
+    moving: Vec<&'a tgdata::Animation>,
     once: Vec<&'a tgdata::Animation>,
 }
 
@@ -1025,21 +1039,18 @@ impl Models {
         self.view(template).map_or(Footing::Ground, |v| v.footing)
     }
 
-    /// Spawns a unit of the player `owner` that moves at `speed`, its model
-    /// playing the moving animation that suits that speed while
-    /// [`crate::Playing::set_moving`] says it's moving. `None` if its model
-    /// can't be drawn.
+    /// Spawns a unit of the player `owner`, its model playing a move
+    /// animation while [`crate::Playing::set_moving`] says it's moving.
+    /// `None` if its model can't be drawn.
     pub fn spawn_unit(
         &mut self,
         commands: &mut Commands,
         assets: &mut ModelAssets,
         thing: &Thing,
         owner: u32,
-        speed: f32,
     ) -> Option<Entity> {
         let view = self.view(&thing.head.template)?.clone();
-        let moving = moving(&view, speed);
-        self.spawn_model(commands, assets, thing, Some(owner), &view, moving)
+        self.spawn_model(commands, assets, thing, Some(owner), &view, true)
     }
 
     /// Spawns an object that stands still, such as a building, painted in
@@ -1052,7 +1063,7 @@ impl Models {
         owner: Option<u32>,
     ) -> Option<Entity> {
         let view = self.view(&thing.head.template)?.clone();
-        self.spawn_model(commands, assets, thing, owner, &view, None)
+        self.spawn_model(commands, assets, thing, owner, &view, false)
     }
 
     /// Spawns the model a building plays once as it packs, or unpacks,
@@ -1096,7 +1107,7 @@ impl Models {
         owner: u32,
     ) -> Option<Entity> {
         let falling = self.view(&thing.head.template)?.falling_view()?;
-        self.spawn_model(commands, assets, thing, Some(owner), &falling, None)
+        self.spawn_model(commands, assets, thing, Some(owner), &falling, false)
     }
 
     /// Whether `thing` is an organization drawn as its members: one whose
@@ -1136,7 +1147,7 @@ impl Models {
         let Some(view) = self.view(&thing.head.template).cloned() else {
             return Placed::Missing;
         };
-        match self.spawn_model(commands, assets, thing, owner, &view, None) {
+        match self.spawn_model(commands, assets, thing, owner, &view, false) {
             Some(root) => {
                 roots.push(root);
                 Placed::Drawn
@@ -1154,10 +1165,14 @@ impl Models {
         thing: &Thing,
         owner: Option<u32>,
         view: &View,
-        moving: Option<&tgdata::Animation>,
+        moves: bool,
     ) -> Option<Entity> {
         let path = variation(thing, view)?;
-        let model = self.model(assets, path, view, Plays::unit(view, moving))?;
+        let plays = Plays {
+            moves,
+            ..Plays::unit(view)
+        };
+        let model = self.model(assets, path, view, plays)?;
         let paint = self.owners_paint(owner);
         let test = self.screen_test(path, view.scale * thing.placement.scale);
         let mut root = commands.spawn((
@@ -1436,12 +1451,13 @@ impl Models {
             let clips = (l
                 .idle
                 .into_iter()
-                .chain(l.moving)
+                .chain(l.moving.iter().copied())
                 .chain(l.once.iter().copied()))
             .map(clip_key);
             std::iter::once(format!("look {look}")).chain(clips)
         });
-        let own = (plays.idle.into_iter().chain(plays.moving).chain(once)).map(clip_key);
+        let moving = plays.moving_in(view);
+        let own = (plays.idle.into_iter().chain(moving).chain(once)).map(clip_key);
         let key = ModelKey::playing(path, own.chain(in_looks), view);
         if let Some(model) = self.models.get(&key) {
             return model.clone();
@@ -1459,7 +1475,7 @@ impl Models {
     fn clips(&mut self, view: &View, plays: Plays) -> Option<Clips> {
         let own = LookPlays {
             idle: plays.idle,
-            moving: plays.moving,
+            moving: plays.moving_in(view),
             once: plays.once_in(view).collect(),
         };
         let mut clips = self.look_clips(&own)?;
@@ -1477,7 +1493,9 @@ impl Models {
             idle: Some((self.clip(&idle.kf)?, idle.length)),
             ..Clips::default()
         };
-        clips.moving = (plays.moving).and_then(|a| Some((self.clip(&a.kf)?, a.walk_distance?)));
+        clips.moving = (plays.moving.iter())
+            .filter_map(|a| Some((self.clip(&a.kf)?, a.walk_distance?)))
+            .collect();
         for a in &plays.once {
             let Some(kf) = self.clip(&a.kf) else {
                 continue;
@@ -1700,15 +1718,9 @@ pub struct ModelAssets<'a> {
     pub particles: &'a mut particles::TextureArray,
 }
 
-/// The moving animation that best suits `speed`: the one whose stride
-/// takes as long, played at its natural pace.
-fn moving(view: &View, speed: f32) -> Option<&tgdata::Animation> {
-    view.animations
-        .iter()
-        .filter(|a| a.kind == AnimationKind::Move)
-        .filter_map(|a| Some((a, a.walk_distance? / a.length - speed)))
-        .min_by(|(_, a), (_, b)| a.abs().total_cmp(&b.abs()))
-        .map(|(a, _)| a)
+/// The move animations of `list`, in its order.
+fn moving_in(list: &[tgdata::Animation]) -> impl Iterator<Item = &tgdata::Animation> {
+    list.iter().filter(|a| a.kind == AnimationKind::Move)
 }
 
 /// Whether an animation is one units play once when told to: using an
