@@ -627,18 +627,33 @@ pub(crate) fn button<'a>(
     disabled: bool,
     kit: &mut Kit,
 ) -> EntityCommands<'a> {
+    saying(commands, stage, (widget, within), id, disabled, None, kit)
+}
+
+/// A [`button`] saying `said` where it's given, in place of its layout's
+/// words, as for a button whose words the game fills in.
+pub(crate) fn saying<'a>(
+    commands: &'a mut Commands,
+    stage: Entity,
+    (widget, within): (&Widget, Rect),
+    id: &str,
+    disabled: bool,
+    said: Option<&str>,
+    kit: &mut Kit,
+) -> EntityCommands<'a> {
     let at = widget.bounds(within);
     let pictured: Vec<_> = (widget.view.iter().flat_map(|v| &v.children))
         .filter_map(|f| Some((f.clone(), kit.pictures.sized(f.texture.as_deref()?)?.0)))
         .collect();
     let client = widget.child("Client");
     // Its words are its client's view's, or else its client's label's.
+    let worded = |part: &ViewElement| said.is_some() || part.text.is_some();
     let words = client.and_then(|c| {
         let client_at = c.bounds(at);
         match c.view.as_ref().filter(|v| v.text.is_some()) {
             Some(view) => Some((client_at, view.clone())),
             None => {
-                let label = c.label_part().filter(|l| l.text.is_some())?;
+                let label = c.label_part().filter(|l| worded(l))?;
                 Some((label.bounds.place(client_at), label.clone()))
             }
         }
@@ -675,9 +690,10 @@ pub(crate) fn button<'a>(
         let disabled = (part.children.iter())
             .find(|o| o.when.iter().any(|w| w == "DISABLED"))
             .map_or(colour, |o| Color::srgb_from_array(o.colour));
-        let text = kit
-            .strings
-            .localized(part.text.as_deref().unwrap_or_default());
+        let text = match said {
+            Some(said) => said.to_string(),
+            None => (kit.strings).localized(part.text.as_deref().unwrap_or_default()),
+        };
         let holder = commands
             .spawn((
                 Laid::over(client_at, Vec2::new(at.left, at.top)),

@@ -22,8 +22,31 @@ pub struct PauseMenu {
     was_paused: bool,
 }
 
+/// What the menu is put up on, which goes when it closes.
 #[derive(Component)]
-struct Overlay;
+pub(crate) struct Overlay;
+
+/// The column the menu's entries go in.
+#[derive(Component)]
+pub(crate) struct Entries;
+
+/// One of the menu's entries: the slot it fills in the layout's game menu,
+/// named as the layout names it, and its words. Greyed entries have no
+/// [`ButtonId`](ui::ButtonId).
+#[derive(Component, Clone)]
+pub(crate) struct Entry {
+    pub slot: &'static str,
+    pub words: String,
+}
+
+impl Entry {
+    pub(crate) fn new(slot: &'static str, words: impl Into<String>) -> Self {
+        Entry {
+            slot,
+            words: words.into(),
+        }
+    }
+}
 
 /// What the menu says that the game's data has words for.
 #[derive(Resource)]
@@ -198,6 +221,10 @@ fn toggle(
     }
 }
 
+/// The slots resigning and leaving fill.
+pub(crate) const RESIGN: &str = "ButtonResign";
+pub(crate) const LEAVE: &str = "ButtonFinished";
+
 /// Puts the menu up, offering to resign `side` if it's the player's to.
 fn open(
     commands: &mut Commands,
@@ -222,54 +249,71 @@ fn open(
             ui::scrim(ui::layer::DIALOG),
         ))
         .id();
-    let column = commands.spawn((ChildOf(overlay), ui::dialog())).id();
-    commands.spawn_button(column, "Options", Font::Large, "pause.options", options);
+    let column = commands
+        .spawn((ChildOf(overlay), ui::dialog(), Entries))
+        .id();
+    commands
+        .spawn_button(column, "Options", Font::Large, "pause.options", options)
+        .insert(Entry::new("ButtonOptions", "Options"));
     commands.queue(move |world: &mut World| crate::saves::game_menu::add_buttons(world, column));
     let connection = words.connection.clone();
+    let entry = Entry::new("ButtonConnectionStatus", connection.clone());
     // Greyed where there's nobody else to be connected to.
     if crate::connection::openable(&orders) {
-        commands.spawn_button(
-            column,
-            connection,
-            Font::Large,
-            "pause.connection",
-            connection_status,
-        );
+        commands
+            .spawn_button(
+                column,
+                connection,
+                Font::Large,
+                "pause.connection",
+                connection_status,
+            )
+            .insert(entry);
     } else {
-        commands.spawn((ui::disabled(connection, Font::Large), ChildOf(column)));
+        let greyed = ui::disabled(connection, Font::Large);
+        commands.spawn((greyed, entry, ChildOf(column)));
     }
     if let Some(side) = side {
-        commands.spawn_button(
-            column,
-            "Resign",
-            Font::Large,
-            "pause.resign",
-            ask_resign(side),
-        );
+        commands
+            .spawn_button(
+                column,
+                "Resign",
+                Font::Large,
+                "pause.resign",
+                ask_resign(side),
+            )
+            .insert(Entry::new(RESIGN, "Resign"));
     }
     if let Some(leaving) = leaving {
-        commands.spawn_button(
-            column,
-            leaving,
-            Font::Large,
-            "pause.leave",
-            crate::leaving::ask_end,
-        );
+        let entry = Entry::new(LEAVE, leaving.clone());
+        commands
+            .spawn_button(
+                column,
+                leaving,
+                Font::Large,
+                "pause.leave",
+                crate::leaving::ask_end,
+            )
+            .insert(entry);
     }
-    commands.spawn_button(
-        column,
-        "Quit to Desktop",
-        Font::Large,
-        "pause.quit",
-        ask_quit,
-    );
-    commands.spawn_button(
-        column,
-        "Return to Game",
-        Font::Large,
-        "pause.return",
-        resume,
-    );
+    commands
+        .spawn_button(
+            column,
+            "Quit to Desktop",
+            Font::Large,
+            "pause.quit",
+            ask_quit,
+        )
+        .insert(Entry::new("ButtonQuit", "Quit to Desktop"));
+    commands
+        .spawn_button(
+            column,
+            "Return to Game",
+            Font::Large,
+            "pause.return",
+            resume,
+        )
+        .insert(Entry::new("ButtonReturnToGame", "Return to Game"));
 }
 
 /// Opens the connection dialog over the menu.

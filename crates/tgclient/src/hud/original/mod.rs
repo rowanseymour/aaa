@@ -25,6 +25,7 @@ mod bars;
 mod chat;
 mod confirm;
 mod experience;
+mod game_menu;
 mod groups;
 pub(crate) mod laid;
 pub(crate) mod lettering;
@@ -65,6 +66,7 @@ impl Plugin for OriginalHudPlugin {
                 messages::spawn.after(spawn),
                 chat::spawn.after(spawn),
                 confirm::read,
+                game_menu::read,
                 grey_icons,
                 crate::object_display::redraw,
             ),
@@ -76,6 +78,7 @@ impl Plugin for OriginalHudPlugin {
                 objectives::leave,
                 technologies::leave,
                 confirm::leave,
+                game_menu::leave,
             ),
         )
         .add_systems(OnExit(crate::Screen::Match), |mut commands: Commands| {
@@ -87,6 +90,7 @@ impl Plugin for OriginalHudPlugin {
                 match_textures,
                 (
                     confirm::restyle.run_if(resource_exists::<confirm::Look>),
+                    game_menu::restyle.run_if(resource_exists::<game_menu::Look>),
                     fit_view,
                     messages::letter,
                     lettering::scale,

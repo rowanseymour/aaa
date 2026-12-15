@@ -294,7 +294,7 @@ title = "Leaving"
 [[topic.rule]]
 id = "ways-to-leave"
 tags = ["code"]
-text = '''A player leaves by choosing to (the game menu's leave entry, see [outcome](outcome.toml)), by being kicked, or by being dropped after holding the match (lost, slow or out of sync). Every remaining machine removes them at the same step and posts one line; the lines and their kinds are in [messages](messages.toml). A drop reads exactly like choosing to leave ("Player %s quit the game"): nothing tells the others the player was lost rather than gone by choice, beyond the connection dialog they saw while the match was held.'''
+text = '''A player leaves by choosing to (the game menu's leave entry, see [game menu](game-menu.toml#leave-words)), by being kicked, or by being dropped after holding the match (lost, slow or out of sync). Every remaining machine removes them at the same step and posts one line; the lines and their kinds are in [messages](messages.toml). A drop reads exactly like choosing to leave ("Player %s quit the game"): nothing tells the others the player was lost rather than gone by choice, beyond the connection dialog they saw while the match was held.'''
 
 [[topic.rule]]
 id = "side-kept-on-leave"
@@ -309,7 +309,7 @@ text = '''A machine that leaves on purpose, host or not, says so to the others a
 [[topic.rule]]
 id = "host-ends-match"
 tags = ["code"]
-text = '''Only the host ends the match, and it ends it for everyone. When the host leaves with End Mission (the match over) or Abort Mission (only computer opponents left; see [outcome](outcome.toml#end-mission)), every machine still in the game leaves the match at the same step for the scoring screen, and the game is back in its lobby (see [Back to the lobby](#back-to-the-lobby)). After End Mission the others are first told "The host has ended the game."; after Abort Mission nothing is said. Nobody quits: the host stays host, and no one's side is taken over.'''
+text = '''Only the host ends the match, and it ends it for everyone. When the host leaves with End Mission (the match over) or Abort Mission (only computer opponents left; see [game menu](game-menu.toml#leave-words)), every machine still in the game leaves the match at the same step for the scoring screen, and the game is back in its lobby (see [Back to the lobby](#back-to-the-lobby)). After End Mission the others are first told "The host has ended the game."; after Abort Mission nothing is said. Nobody quits: the host stays host, and no one's side is taken over.'''
 
 [[topic.rule]]
 id = "host-leaves-mid-match"

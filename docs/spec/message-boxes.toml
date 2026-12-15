@@ -114,14 +114,9 @@ text = '''The map takes clicks and orders outside the box while it's up, as it d
 [[topic.rule]]
 id = "keys"
 tags = ["code", "data"]
-text = '''Enter presses the box's accept button and Esc its cancel button (`map enter MessageBoxAccept`, `map esc MessageBoxCancel` in `hotkeys_ui.txt`). A confirmation's Ok is its accept and Cancel its cancel. A notice with only Ok has no cancel button, so Esc doesn't answer it.'''
+text = '''Enter presses the box's accept button and Esc its cancel button (`map enter MessageBoxAccept`, `map esc MessageBoxCancel` in `hotkeys_ui.txt`). A confirmation's Ok is its accept and Cancel its cancel.'''
 
 [[topic.rule]]
 id = "keys-go-to-the-box"
 tags = ["game"]
-text = '''While a confirmation is up, Enter and Esc answer it and do nothing else: Enter doesn't also open the chat line, and Esc doesn't also open the game menu, as each does with no box up.'''
-
-[[open]]
-q = '''A notice with only Ok has no cancel button: does Esc then open the game menu over it, or do nothing?'''
-by = "analysis"
-asked = 2026-12-14
+text = '''While a box is up, Enter and Esc go only to it: Enter doesn't also open the chat line, and Esc doesn't also open the game menu, as each does with no box up. On a notice with only Ok, Esc does nothing at all: the box stays up, the game menu doesn't open, and the match carries on behind it until its Ok is pressed.'''

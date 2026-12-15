@@ -325,7 +325,7 @@ text = '''The simulation doesn't stop. Everything keeps running, triggers includ
 [[topic.rule]]
 id = "end-mission"
 tags = ["code", "data"]
-text = '''The match ends for real only when the host (or the single player) leaves it. Once it's over the game menu's entry to leave reads "End Mission" for the host; before that it reads "Resign" for a player with a side, "Abort Mission" for a host whose only opponents left are AI, and "Leave Game" for an observer.'''
+text = '''The match ends for real only when the host (or the single player) leaves it, with the game menu's leave entry, which reads "End Mission" once the match is over ([game menu](game-menu.toml#leave-words)).'''
 
 [[topic]]
 title = "What the player sees"

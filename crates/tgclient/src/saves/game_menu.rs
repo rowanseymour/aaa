@@ -11,6 +11,7 @@ use bevy::ui_widgets::Activate;
 use super::{Opening, Purpose, SINGLE_MAP_EXTENSION, Words};
 use crate::campaigns::{Campaigns, Playing, Progress};
 use crate::messages::MessageLog;
+use crate::pause::Entry;
 use crate::ui::{self, Font, SpawnButton};
 use crate::{Data, Loaded, Orders, Raising, Screen, Sim, lobby};
 
@@ -64,18 +65,22 @@ pub(crate) fn add_buttons(world: &mut World, column: Entity) {
     let save = said("game_menu_ButtonSave_Client_View_text", "Save");
     let (loadable, savable) = (can_load(world), can_save(world));
     let mut commands = world.commands();
+    let load_entry = Entry::new("ButtonLoad", load.clone());
     let load = match loadable {
         true => (commands.spawn_button(column, load, Font::Large, "pause.load", open_load)).id(),
         false => commands
             .spawn((ui::disabled(load, Font::Large), ChildOf(column)))
             .id(),
     };
+    let save_entry = Entry::new("ButtonSave", save.clone());
     let save = match savable {
         true => (commands.spawn_button(column, save, Font::Large, "pause.save", open_save)).id(),
         false => commands
             .spawn((ui::disabled(save, Font::Large), ChildOf(column)))
             .id(),
     };
+    commands.entity(load).insert(load_entry);
+    commands.entity(save).insert(save_entry);
     commands.entity(column).insert_children(1, &[load, save]);
     world.flush();
 }
