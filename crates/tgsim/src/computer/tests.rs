@@ -1418,24 +1418,40 @@ fn an_explore_flare_draws_its_explorer() {
     assert_eq!(p.fighting.exploring(0), Some(0));
 }
 
+/// Whether player 1's rifleman is sent to the building at [60, 60].
+fn sent_to_building(orders: &[Command]) -> bool {
+    orders.contains(&Command::Move {
+        organization: 0,
+        to: [60.0, 60.0],
+        facing: None,
+    })
+}
+
 #[test]
 fn it_goes_to_defend_its_building_when_an_enemy_hits_it() {
     let mut w = testing::with_buildings(allies(), &[testing::building(9, 1, [60.0, 60.0])]);
     let mut p = planner(vec![mood()]);
-    let centre = w.regions.regions[1].centre;
-    let defends = |orders: &[Command]| {
-        orders.contains(&Command::Move {
-            organization: 0,
-            to: centre,
-            facing: None,
-        })
-    };
     let orders = p.thought(&w, 1);
-    assert!(!defends(&orders), "{orders:?}");
+    assert!(!sent_to_building(&orders), "{orders:?}");
     w.time += 60.0;
     w.buildings[0].struck = Some(testing::struck(2, None, w.time));
     let orders = p.thought(&w, 1);
-    assert!(defends(&orders), "{orders:?}");
+    assert!(sent_to_building(&orders), "{orders:?}");
+}
+
+#[test]
+fn it_defends_its_allys_building_for_less() {
+    let w = testing::with_buildings(allies(), &[testing::building(9, 3, [60.0, 60.0])]);
+    let sent = |multiplier: f32| {
+        let mut ego = likes_houses();
+        ego.goal_engine
+            .combat
+            .teamwork
+            .defend_friendly_kingdom_actor_multiplier = multiplier;
+        sent_to_building(&planner(vec![ego]).thought(&w, 1))
+    };
+    assert!(sent(0.2));
+    assert!(!sent(0.0));
 }
 
 #[test]

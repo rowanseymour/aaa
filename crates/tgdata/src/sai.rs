@@ -462,8 +462,18 @@ pub struct Combat {
     #[default(3)]
     pub attack_commit_distance: u32,
     pub defend_priority: DefendPriority,
+    pub teamwork: Teamwork,
     pub air_attacks: AirAttacks,
     pub bombardement: Bombardement,
+}
+
+/// How it weighs its allies' fights.
+#[derive(SmartDefault, Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct Teamwork {
+    /// What defending an ally's thing is multiplied by.
+    #[default(0.2)]
+    pub defend_friendly_kingdom_actor_multiplier: f32,
 }
 
 /// What bombarding a thing is worth.
