@@ -10,6 +10,7 @@ use tgdata::sai::Destroy;
 use super::fighting::piece_worth;
 use super::flares::mend_on;
 use super::liking;
+use super::liking::Parts;
 use super::picture::{Picture, combat_value};
 use super::planner::{Goal, Key, Planner, Work};
 use crate::{Command, Piece, World};
@@ -160,7 +161,7 @@ fn repair(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             continue;
         }
         let piece = Piece::Building(b);
-        let priority = piece_worth(&ego, picture, piece) * (1.0 - health)
+        let priority = piece_worth(&ego, picture, piece, Parts::ALL) * (1.0 - health)
             + mend_on(planner.flares.heeded(), piece);
         out.push(Goal {
             key: Key::Repair(b),
@@ -246,15 +247,8 @@ fn destroy(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             Riddance::Disband(r) => Piece::Organization(r),
         };
         let cv = combat_value(world, piece);
-        let templates = picture.templates(piece);
-        let worth = liking::worth(
-            &ego,
-            world,
-            &picture.balance,
-            &templates,
-            picture.unpacks(piece),
-            cv,
-        );
+        let things = liking::things(picture, piece);
+        let worth = liking::worth(&ego, picture, picture.player, Parts::ALL, &things);
         let mut economic = -worth * d.economic_value_mult;
         if economic > 0.0 && !trouble {
             economic = 0.0;

@@ -71,21 +71,34 @@ impl Offer<'_> {
         out
     }
 
-    /// What it's worth to the side.
-    fn worth(&self, ego: &Ego, picture: &Picture) -> f32 {
-        let unpacks = self
-            .organization
-            .unpacks
-            .as_ref()
-            .map(|u| &u.building.template);
-        liking::worth(
-            ego,
-            picture.world,
-            &picture.balance,
-            &self.templates(),
+    /// What it's worth to the side with `parts` weighed: weighed nowhere,
+    /// its organization's own template and each of its members, a single
+    /// unit as just the one.
+    fn worth(&self, ego: &Ego, picture: &Picture, parts: liking::Parts) -> f32 {
+        let o = self.organization;
+        let world = picture.world;
+        let unpacks = o.unpacks.as_ref().map(|u| &u.building.template);
+        let one = |template, unpacks, mobile| liking::One {
+            template,
             unpacks,
-            self.combat_value,
-        )
+            at: None,
+            mobile,
+            strength: world.template_value(template),
+            standing: false,
+            own: Vec::new(),
+        };
+        let mut things = Vec::new();
+        if !o.lone() {
+            things.push(one(&o.template, unpacks, true));
+        }
+        for m in &o.members {
+            things.push(one(
+                &m.template,
+                unpacks.filter(|_| o.lone()),
+                m.speed > 0.0,
+            ));
+        }
+        liking::worth(ego, picture, picture.player, parts, &things)
     }
 
     /// Whether it's a builder or a truck, rather than for fighting.
@@ -297,7 +310,7 @@ fn request_priority(ego: &Ego, picture: &Picture, request: &RecruitRequest, thin
     let named: Vec<&Id> = request.recruit_ids.iter().collect();
     let n = liking::owned(picture, &named, property);
     let mut priority = request.base_priority
-        + thing.worth(ego, picture) * request.economic_value_multiplier
+        + thing.worth(ego, picture, liking::Parts::MILITARY) * request.economic_value_multiplier
         - request.repeat_penalty * n as f32;
     if n == 0 {
         priority += request.one_time_bonus;
@@ -473,7 +486,7 @@ fn candidate(
     };
     let cv = offer.combat_value;
     let mut score = cv * cv_mult + cv / offer.cost.max(1.0) * ratio_mult;
-    score += offer.worth(ego, picture) * r.economic_value_multiplier;
+    score += offer.worth(ego, picture, liking::Parts::ECONOMIC) * r.economic_value_multiplier;
     score += liking::priority(ego, picture, &offer.templates(), false);
     // The economy's preview counts ammo and oil the side would run short
     // of at what buying them costs.
@@ -762,7 +775,7 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
     }
     let (mut out, mut wanted) = (Vec::new(), Vec::new());
     for region in by_region {
-        let Some((priority, template)) = best.clone() else {
+        let Some((_, template)) = best.clone() else {
             continue;
         };
         // One no builder of its can build asks for a builder that can.
@@ -781,6 +794,8 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
             .and_then(|&(_, at)| site_at(picture, &template, at));
         if let Some(b) = site {
             let piece = Piece::Building(b);
+            let priority =
+                building_worth(&ego, picture, &template, Some(world.buildings[b].position));
             let Some(&r) = builders
                 .iter()
                 .find(|&&r| world.mend_target(r, piece).is_some())
@@ -820,6 +835,7 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
             continue;
         };
         planner.economy.sites.insert(region, (template.clone(), at));
+        let priority = building_worth(&ego, picture, &template, Some(at));
         // Build flares on places in the region raise whichever it builds,
         // until its site stands.
         let flared = (planner.flares.heeded().iter())
@@ -859,15 +875,21 @@ fn best_building(ego: &Ego, picture: &Picture, has: &[usize]) -> Option<(f32, Id
     }
     let mut best: Option<(f32, Id)> = None;
     for template in all {
-        let value = world.template_value(&template);
-        let templates = [&template];
-        let score = liking::worth(ego, world, &picture.balance, &templates, None, value)
-            + liking::priority(ego, picture, &templates, false);
+        let score = building_worth(ego, picture, &template, None);
         if score > 0.0 && best.as_ref().is_none_or(|(b, _)| score > *b) {
             best = Some((score, template));
         }
     }
     best
+}
+
+/// What a building of `template` is worth to it to build, at `at` once
+/// it has a spot for it.
+fn building_worth(ego: &Ego, picture: &Picture, template: &Id, at: Option<[f32; 2]>) -> f32 {
+    let one = liking::to_build(picture.world, template, at);
+    let parts = liking::Parts::ALL;
+    liking::worth(ego, picture, picture.player, parts, &[one])
+        + liking::priority(ego, picture, &[template], false)
 }
 
 /// Its site of a building of `template` at `at`, if one stands there.
