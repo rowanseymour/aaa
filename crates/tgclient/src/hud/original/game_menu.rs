@@ -15,17 +15,15 @@ use crate::ui::{ButtonId, Surface};
 
 const WIDGET: &str = "GameMenuDialog";
 
-/// Each of the layout's slots, and what fills it: the first of those
-/// roles the menu offers.
-const SLOTS: [(&str, &[Role]); 7] = [
-    ("ButtonOptions", &[Role::Options]),
-    ("ButtonLoad", &[Role::Load]),
-    ("ButtonSave", &[Role::Save]),
-    ("ButtonConnectionStatus", &[Role::Connection]),
-    // Leaving, or else resigning, takes the leave entry's slot.
-    (LEAVE, &[Role::Leave, Role::Resign]),
-    ("ButtonQuit", &[Role::Quit]),
-    ("ButtonReturnToGame", &[Role::Return]),
+/// Each of the layout's slots, and the entry that fills it.
+const SLOTS: [(&str, Role); 7] = [
+    ("ButtonOptions", Role::Options),
+    ("ButtonLoad", Role::Load),
+    ("ButtonSave", Role::Save),
+    ("ButtonConnectionStatus", Role::Connection),
+    (LEAVE, Role::Leave),
+    ("ButtonQuit", Role::Quit),
+    ("ButtonReturnToGame", Role::Return),
 ];
 
 /// The slot whose words are the entry's own, as they're worked out as the
@@ -46,10 +44,8 @@ pub(super) fn read(mut commands: Commands, loaded: Res<Loaded>) {
 
 /// Which of `entries` fills `slot`.
 fn filling<'a>(slot: &str, entries: &[(Entity, &'a Entry)]) -> Option<(Entity, &'a Entry)> {
-    let (_, roles) = SLOTS.iter().find(|(s, _)| s.eq_ignore_ascii_case(slot))?;
-    roles
-        .iter()
-        .find_map(|&role| entries.iter().find(|(_, e)| e.role == role).copied())
+    let (_, role) = SLOTS.iter().find(|(s, _)| s.eq_ignore_ascii_case(slot))?;
+    entries.iter().find(|(_, e)| e.role == *role).copied()
 }
 
 /// Draws each menu that's up and not drawn yet in the original's look,
@@ -121,16 +117,16 @@ mod tests {
     }
 
     #[test]
-    fn leaving_fills_its_slot_or_else_resigning_does() {
-        let resign = entry(Role::Resign, "Resign", false);
-        let leave = entry(Role::Leave, "Abort Mission", false);
+    fn each_entry_fills_its_own_slot() {
+        let leave = entry(Role::Leave, "Resign", false);
+        let quit = entry(Role::Quit, "Quit", false);
         let (a, b) = (
             Entity::from_raw_u32(1).unwrap(),
             Entity::from_raw_u32(2).unwrap(),
         );
-        let both = [(a, &resign), (b, &leave)];
-        assert_eq!(filling(LEAVE, &both).map(|f| f.0), Some(b));
-        assert_eq!(filling(LEAVE, &both[..1]).map(|f| f.0), Some(a));
+        let both = [(a, &leave), (b, &quit)];
+        assert_eq!(filling(LEAVE, &both).map(|f| f.0), Some(a));
+        assert_eq!(filling("ButtonQuit", &both).map(|f| f.0), Some(b));
         assert!(filling("ButtonOptions", &both).is_none());
         assert!(filling("ButtonSeparator", &both).is_none());
     }

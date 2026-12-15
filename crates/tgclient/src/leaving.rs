@@ -23,6 +23,7 @@ pub struct LeavingPlugin;
 impl Plugin for LeavingPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnExit(Screen::Match), put_away)
+            .add_systems(Update, note_people.run_if(resource_added::<Sim>))
             .add_systems(OnEnter(Screen::Debriefing), spawn)
             .add_systems(OnExit(Screen::Debriefing), original::leave)
             .add_systems(
@@ -137,6 +138,7 @@ pub(crate) fn leave_match(
     local: Res<Local>,
     loaded: Option<Res<Loaded>>,
     mission: Option<Res<Mission>>,
+    opposed: Option<Res<PeopleOpposed>>,
     campaign: InCampaign<'_>,
     mut orders: Option<ResMut<Orders>>,
     mut next: ResMut<NextState<Screen>>,
@@ -147,10 +149,11 @@ pub(crate) fn leave_match(
     };
     let multiplayer = orders.as_ref().is_some_and(|o| o.multiplayer());
     let side = local.0;
+    let opposed = opposed.is_some_and(|o| o.0);
     // Leaving one that isn't over, as an observer or with people still
     // against it, leaves it to the rest.
     if let Some(orders) = orders.as_deref_mut()
-        && (sim.0.over || side.is_some_and(|s| aborts(&sim.0, s, orders)))
+        && (sim.0.over || aborts(&sim.0, side, orders, opposed))
     {
         crate::returning::close(&mut commands, orders, false);
     }
@@ -174,15 +177,64 @@ pub(crate) fn leave_match(
     next.set(Screen::Debriefing);
 }
 
-/// Whether leaving the match, not yet over, aborts it for everyone
-/// ([outcome#end-mission]): it's hosted here, and only computer players
-/// are left against `side`, played here.
+/// Whether the people in the match started it on opposing sides, noted
+/// as it begins ([game-menu#leave-words]).
 ///
-/// [outcome#end-mission]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/outcome.toml
-pub(crate) fn aborts(world: &tgsim::World, side: u32, orders: &Orders) -> bool {
-    let playing = world.held(side) && world.outcome(side) == Outcome::Playing;
+/// [game-menu#leave-words]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/game-menu.toml
+#[derive(Resource, Clone, Copy, Default)]
+pub(crate) struct PeopleOpposed(pub(crate) bool);
+
+/// Notes whether the people in the match the game has just been given
+/// start it opposed.
+pub(crate) fn note_people(mut commands: Commands, sim: Res<Sim>) {
+    let opposed = any_opposed(&sim.0, &people(&sim.0));
+    commands.insert_resource(PeopleOpposed(opposed));
+}
+
+/// The sides people play that are still in the match: held, and neither
+/// lost nor won.
+pub(crate) fn people(world: &tgsim::World) -> Vec<u32> {
+    let still = |&p: &u32| world.held(p) && world.outcome(p) == Outcome::Playing;
+    world.sides.names.keys().copied().filter(still).collect()
+}
+
+/// Whether the people playing `a` and `b` oppose each other: they're on
+/// different teams, or either is on none.
+fn oppose(world: &tgsim::World, a: u32, b: u32) -> bool {
+    let team = |p: u32| world.sides.player(p).and_then(|p| p.team);
+    match (team(a), team(b)) {
+        (Some(a), Some(b)) => a != b,
+        _ => true,
+    }
+}
+
+/// Whether any two of `sides` oppose each other.
+fn any_opposed(world: &tgsim::World, sides: &[u32]) -> bool {
+    let mut pairs =
+        (sides.iter().enumerate()).flat_map(|(i, &a)| sides[i + 1..].iter().map(move |&b| (a, b)));
+    pairs.any(|(a, b)| oppose(world, a, b))
+}
+
+/// Whether leaving the match, not yet over, aborts it for everyone
+/// ([game-menu#leave-words]): it's hosted here, and either no other
+/// person with a side still in it is in the game, or the people started
+/// out `opposed` and those still in it no longer oppose each other.
+/// `side` is the side played here, if any.
+///
+/// [game-menu#leave-words]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/game-menu.toml
+pub(crate) fn aborts(
+    world: &tgsim::World,
+    side: Option<u32>,
+    orders: &Orders,
+    opposed: bool,
+) -> bool {
     let hosting = orders.hosts() && !orders.backup();
-    !world.over && hosting && playing && world.only_computers_against(side)
+    if world.over || !hosting {
+        return false;
+    }
+    let people = people(world);
+    let others = people.iter().filter(|&&p| Some(p) != side).count();
+    others == 0 || opposed && !any_opposed(world, &people)
 }
 
 /// What the debriefing of a campaign mission says, marking it complete
