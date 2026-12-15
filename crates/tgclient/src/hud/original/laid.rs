@@ -3,7 +3,9 @@
 //! tiled frames, strips, pictures, labels, scrolling boxes and buttons,
 //! each node placed and sized by [`Laid`] and kept to the [`LayoutScale`].
 
+use bevy::picking::events::{PointerDrag, PointerDragStart};
 use bevy::picking::hover::Hovered;
+use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
 use bevy::text::Font as Face;
 use bevy::ui::{InteractionDisabled, RelativeCursorPosition, ScrollPosition};
@@ -79,6 +81,14 @@ pub(crate) struct Scrolled {
 pub(crate) struct Arrow {
     area: Entity,
     by: f32,
+}
+
+/// A scroll bar's grip, dragged to scroll its box, and how far the box was
+/// scrolled as the drag in hand began.
+#[derive(Component)]
+pub(crate) struct Grip {
+    area: Entity,
+    from: f32,
 }
 
 /// What drawing a layout reads from: its pictures, its fonts and its
@@ -565,9 +575,11 @@ pub(crate) fn scroller(
                                 },
                                 Node::default(),
                                 ImageNode::new(image).with_mode(NodeImageMode::Stretch),
-                                Pickable::IGNORE,
+                                Grip { area, from: 0.0 },
                                 ChildOf(bar_node),
                             ))
+                            .observe(grab)
+                            .observe(drag)
                             .id();
                     }
                 }
@@ -640,6 +652,57 @@ fn scroll_by(
         let end = (node.content_size().y - node.size().y).max(0.0) * node.inverse_scale_factor();
         at.y = (at.y + arrow.by * scale.0).clamp(0.0, end);
     }
+}
+
+/// Notes how far a grip's box is scrolled as a drag of it begins.
+fn grab(
+    mut start: On<PointerDragStart>,
+    mut grips: Query<&mut Grip>,
+    areas: Query<&ScrollPosition>,
+) {
+    start.propagate(false);
+    if start.button != PointerButton::Primary {
+        return;
+    }
+    if let Ok(mut grip) = grips.get_mut(start.entity)
+        && let Ok(at) = areas.get(grip.area)
+    {
+        grip.from = at.y;
+    }
+}
+
+/// Scrolls a dragged grip's box, so the grip keeps under the pointer along
+/// its travel.
+fn drag(
+    mut drag: On<PointerDrag>,
+    grips: Query<&Grip>,
+    scale: Res<LayoutScale>,
+    ui: Res<UiScale>,
+    mut areas: Query<(&Scrolled, &mut ScrollPosition, &ComputedNode)>,
+) {
+    drag.propagate(false);
+    if drag.button != PointerButton::Primary || ui.0 <= 0.0 {
+        return;
+    }
+    let Ok(grip) = grips.get(drag.entity) else {
+        return;
+    };
+    if let Ok((scrolled, mut at, node)) = areas.get_mut(grip.area) {
+        let end = (node.content_size().y - node.size().y).max(0.0) * node.inverse_scale_factor();
+        let [top, bottom] = scrolled.travel;
+        let travel = (bottom - top) * scale.0;
+        at.y = dragged(grip.from, drag.distance.y / ui.0, travel, end);
+    }
+}
+
+/// How far a box that can scroll to `end` is scrolled once its grip, the
+/// box scrolled `from` as it was taken, has been dragged `by` along a
+/// `travel`.
+fn dragged(from: f32, by: f32, travel: f32, end: f32) -> f32 {
+    if travel <= 0.0 {
+        return from.clamp(0.0, end);
+    }
+    (from + by / travel * end).clamp(0.0, end)
 }
 
 /// A button placed `within` its parent's bounds, drawn from its layout in
@@ -882,5 +945,88 @@ pub(crate) fn show_bars(
                 grip.at = Some(Vec2::new(x, y));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_grip_dragged_its_whole_travel_scrolls_its_box_to_the_end() {
+        assert_eq!(dragged(0.0, 50.0, 100.0, 300.0), 150.0);
+        assert_eq!(dragged(0.0, 100.0, 100.0, 300.0), 300.0);
+        assert_eq!(dragged(150.0, -25.0, 100.0, 300.0), 75.0);
+    }
+
+    #[test]
+    fn a_grip_dragged_past_its_travel_stops_at_either_end() {
+        assert_eq!(dragged(200.0, 500.0, 100.0, 300.0), 300.0);
+        assert_eq!(dragged(200.0, -500.0, 100.0, 300.0), 0.0);
+        assert_eq!(dragged(200.0, 10.0, 0.0, 300.0), 200.0);
+    }
+
+    #[test]
+    fn dragging_a_grip_scrolls_its_box_from_where_it_was_taken() {
+        use bevy::camera::NormalizedRenderTarget;
+        use bevy::picking::backend::HitData;
+        use bevy::picking::events::Pointer;
+        use bevy::picking::pointer::{Location, PointerId};
+
+        let mut world = World::new();
+        world.insert_resource(LayoutScale(2.0, 2.0));
+        world.insert_resource(UiScale(1.0));
+        // A box 100 tall holding 400, its grip travelling 50 layout pixels.
+        let node = ComputedNode {
+            size: Vec2::new(100.0, 100.0),
+            content_size: Vec2::new(100.0, 400.0),
+            inverse_scale_factor: 1.0,
+            ..default()
+        };
+        let area = world
+            .spawn((ScrollPosition(Vec2::new(0.0, 60.0)), node))
+            .id();
+        let grip = world
+            .spawn(Grip { area, from: 0.0 })
+            .observe(grab)
+            .observe(drag)
+            .id();
+        world.entity_mut(area).insert(Scrolled {
+            bar: Entity::PLACEHOLDER,
+            grip,
+            travel: [10.0, 60.0],
+        });
+        let pointer = || {
+            let target = NormalizedRenderTarget::None {
+                width: 0,
+                height: 0,
+            };
+            let position = Vec2::ZERO;
+            Pointer::new(PointerId::Mouse, Location { target, position })
+        };
+        let hit = || HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
+        let drag_by = |world: &mut World, button, y: f32| {
+            world.trigger(PointerDrag {
+                entity: grip,
+                pointer: pointer(),
+                button,
+                distance: Vec2::new(0.0, y),
+                delta: Vec2::ZERO,
+            });
+            world.flush();
+            world.get::<ScrollPosition>(area).unwrap().y
+        };
+        world.trigger(PointerDragStart {
+            entity: grip,
+            pointer: pointer(),
+            button: PointerButton::Primary,
+            hit: hit(),
+        });
+        world.flush();
+        // Half the grip's 100 pixels of travel is half the box's 300.
+        assert_eq!(drag_by(&mut world, PointerButton::Primary, 50.0), 210.0);
+        assert_eq!(drag_by(&mut world, PointerButton::Primary, -20.0), 0.0);
+        assert_eq!(drag_by(&mut world, PointerButton::Primary, 500.0), 300.0);
+        assert_eq!(drag_by(&mut world, PointerButton::Secondary, 0.0), 300.0);
     }
 }
