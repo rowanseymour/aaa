@@ -230,9 +230,9 @@ One slot per human player, kept up to date while the dialog is open:
 - The host icon, shown on the host's slot only.
 - The status icon for the status above (`status_icon_*`), hidden while the status is ok.
 - The player's name as the game shows it elsewhere (side glyph and colour, see [messages](messages.toml)).
-- The ping: a coloured ping glyph then whole milliseconds. Green below `ServerBrowserLowPingCutoff` (stock 200), yellow below `ServerBrowserMediumPingCutoff` (stock 500), red otherwise; the glyphs are `PingIconGreenGlyphInfo`, `PingIconYellowGlyphInfo` and `PingIconRedGlyphInfo`.
-- A Kick toggle and "%d/%d Votes" (that player's kick votes, then votes needed): the ordinary vote to kick that one player, with its lines (see Pause, speed, chat, votes). Both show only outside a hold and only when more than two players have sides; the toggle isn't on your own slot, works only if you have a side, and stays down while your vote against that player stands.
-- Its tooltip shows "Host" for the host, then the ping, how well packets are getting through, and the status's text.
+- The ping: a coloured ping glyph alone (the milliseconds are in the tooltip). Green below `ServerBrowserLowPingCutoff` (stock 200), yellow below `ServerBrowserMediumPingCutoff` (stock 500), red otherwise; the glyphs are `PingIconGreenGlyphInfo`, `PingIconYellowGlyphInfo` and `PingIconRedGlyphInfo`.
+- A Kick toggle and "%d/%d Votes" (that player's kick votes, then votes needed): the ordinary vote to kick that one player, with its lines (see Pause, speed, chat, votes). Both show only outside a hold and only when more than two players have sides; the toggle isn't on your own slot, works only if you have a side, and stays down while your vote against that player stands (though it doesn't look it, see [connection dialog](connection-dialog.toml#kick-look)).
+- A tooltip with the ping in milliseconds and more ([connection dialog](connection-dialog.toml#slot-tooltip)).
 '''
 
 [[topic.rule]]
