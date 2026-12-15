@@ -161,7 +161,7 @@ fn repair(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             continue;
         }
         let piece = Piece::Building(b);
-        let priority = piece_worth(&ego, picture, piece, Parts::ALL) * (1.0 - health)
+        let priority = piece_worth(&ego, picture, piece, Parts::KEPT) * (1.0 - health)
             + mend_on(planner.flares.heeded(), piece);
         out.push(Goal {
             key: Key::Repair(b),

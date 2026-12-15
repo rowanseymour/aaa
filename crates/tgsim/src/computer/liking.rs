@@ -103,6 +103,8 @@ pub(super) struct Parts {
     pub supplies: bool,
     /// Its strength.
     pub military: bool,
+    /// How far it is from the computer player's centre.
+    pub distance: bool,
 }
 
 impl Parts {
@@ -111,25 +113,38 @@ impl Parts {
         enemy: false,
         supplies: false,
         military: false,
+        distance: false,
     };
-    /// A target to attack, or to aim a special operation at.
+    /// A target to attack.
     pub const TARGET: Parts = Parts {
+        distance: true,
+        ..Parts::OPERATION
+    };
+    /// A thing to aim a special operation at.
+    pub const OPERATION: Parts = Parts {
         enemy: false,
         supplies: true,
         military: true,
+        distance: false,
     };
     /// A thing to defend, or one a request is for.
     pub const MILITARY: Parts = Parts {
         enemy: false,
         supplies: false,
         military: true,
+        distance: false,
     };
-    /// A thing of its own kept or got rid of: repaired, built, sold or
-    /// disbanded.
-    pub const ALL: Parts = Parts {
+    /// A thing of its own kept: repaired or built.
+    pub const KEPT: Parts = Parts {
         enemy: true,
         supplies: true,
         military: true,
+        distance: false,
+    };
+    /// A thing of its own got rid of: sold or disbanded.
+    pub const ALL: Parts = Parts {
+        distance: true,
+        ..Parts::KEPT
     };
 }
 
@@ -177,9 +192,35 @@ pub(super) fn worth(ego: &Ego, picture: &Picture, side: u32, parts: Parts, thing
             true => military(ego, picture.world, one),
             false => 0.0,
         };
-        out += (brings + supplies + military) * ego.goal_engine.actor_value.scaling_mult;
+        let distance = match (parts.distance, one.at) {
+            (true, Some(at)) => distance_factor(ego, picture.world, picture.side_centre, at),
+            _ => 1.0,
+        };
+        out += (brings + supplies + military) * distance * ego.goal_engine.actor_value.scaling_mult;
     }
     out
+}
+
+/// What a thing's worth is scaled by at `at`, by how far that is from
+/// its side's `centre` over the map's diagonal
+/// ([computer-players#worth-distance]).
+///
+/// [computer-players#worth-distance]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/computer-players.toml
+pub(super) fn distance_factor(
+    ego: &Ego,
+    world: &World,
+    centre: Option<[f32; 2]>,
+    at: [f32; 2],
+) -> f32 {
+    let size = world.pathing.size();
+    let on_map = |p: [f32; 2]| p.iter().all(|c| (0.0..=size).contains(c));
+    let Some(centre) = centre.filter(|&c| on_map(c) && on_map(at)) else {
+        return 1.0;
+    };
+    let v = &ego.goal_engine.actor_value;
+    let diagonal = size * std::f32::consts::SQRT_2;
+    let near = 1.0 - crate::distance(at, centre) / diagonal;
+    v.distance_mult_min + (v.distance_mult_max - v.distance_mult_min) * near
 }
 
 /// What one thing makes and uses, by how much a side whose economy stands
