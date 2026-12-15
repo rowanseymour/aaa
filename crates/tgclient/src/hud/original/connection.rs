@@ -13,14 +13,15 @@ use tgsim::Sides;
 use super::laid::{self, Kit, Laid};
 use super::lettering;
 use super::messages::LogLetters;
-use super::windows;
+use super::{Drawing, windows};
 use crate::connection::{
     self as shared, Connected, Countdown, Kick, KickOf, KicksOf, PingGlyphOf, Shown, StandingOf,
     Typing, Votes,
 };
+use crate::drawn::{Drawn, Picture};
 use crate::messages::{LINE_GAP, WholeLog};
 use crate::ui;
-use crate::{Loaded, Screen};
+use crate::{Loaded, Orders, Screen, Sim};
 
 const WIDGET: &str = "ConnectionStatusDialog";
 const TITLE: &str = "TitleLabel";
@@ -48,11 +49,7 @@ fn glyph(name: String) -> String {
     format!("{}/{name}.png", ui::GLYPH_DIR)
 }
 
-pub(super) fn read(
-    mut commands: Commands,
-    loaded: Res<Loaded>,
-    mut dialog: ResMut<shared::Dialog>,
-) {
+pub(super) fn read(mut commands: Commands, loaded: Res<Loaded>) {
     let widgets = loaded.game.game_widgets();
     // Without the dialog in its layout, it keeps our look.
     if let Some(widget) = widgets.iter().find(|w| w.name == WIDGET) {
@@ -68,21 +65,40 @@ pub(super) fn read(
                 .next()
                 .map(glyph),
         });
-        dialog.redraw();
     }
 }
 
-/// Gives the dialog back to our look as the original's interface comes
-/// down.
-pub(super) fn leave(mut commands: Commands, mut dialog: ResMut<shared::Dialog>) {
+/// Forgets the dialog's layout as the original's interface comes down.
+pub(super) fn leave(mut commands: Commands) {
     commands.remove_resource::<Look>();
-    dialog.redraw();
+}
+
+/// Draws the dialog in the original's look where it's up and not drawn
+/// yet.
+pub(super) fn draw(
+    mut commands: Commands,
+    layout: Res<Look>,
+    look: Res<shared::Look>,
+    sim: Option<Res<Sim>>,
+    mut drawing: Drawing,
+    roots: Query<(Entity, &Shown), Without<Drawn>>,
+) {
+    if roots.is_empty() {
+        return;
+    }
+    let sides = sim.as_ref().map(|sim| &sim.0.sides);
+    drawing.draw(|kit| {
+        for (root, shown) in &roots {
+            layout.draw::<Orders>(&mut commands, root, shown, &look, sides, kit);
+            commands.entity(root).insert(Drawn);
+        }
+    });
 }
 
 impl Look {
     /// Draws the dialog as `shown` over `root`, with `look`'s icons and
     /// each client's side from `sides`.
-    pub(crate) fn draw<C: Connected>(
+    fn draw<C: Connected>(
         &self,
         commands: &mut Commands,
         root: Entity,
@@ -101,9 +117,13 @@ impl Look {
             },
             GlobalZIndex(ui::layer::PAGE),
             ui::Covers,
+            // Nothing's drawn behind it.
+            ui::Surface::Clear,
         ));
         let stage = windows::stage(commands, root);
-        commands.entity(stage).insert(DespawnOnExit(Screen::Match));
+        commands
+            .entity(stage)
+            .insert((Picture, DespawnOnExit(Screen::Match)));
         let at = widget.bounds(Rect::SCREEN);
         if let Some(view) = &widget.view {
             laid::elements(commands, stage, view, Rect::SCREEN, kit);
@@ -170,7 +190,7 @@ fn slots<C: Connected>(
     // Kept within the list, which is narrower than a slot.
     let width = slot_at.width().min(laid::items(players, at).width());
     for slotted in &shown.seats {
-        let seat = slotted.seat;
+        let seat = &slotted.seat;
         let line = commands
             .spawn((
                 Laid {

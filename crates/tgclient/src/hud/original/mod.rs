@@ -24,9 +24,9 @@ mod abilities;
 mod bars;
 mod chat;
 mod confirm;
-pub(crate) mod connection;
+mod connection;
 mod experience;
-pub(crate) mod file_dialog;
+mod file_dialog;
 mod game_menu;
 mod groups;
 pub(crate) mod laid;
@@ -73,6 +73,7 @@ impl Plugin for OriginalHudPlugin {
                 // What either interface drew before is drawn again in ours.
                 crate::confirm::redraw,
                 crate::pause::redraw,
+                crate::drawn::redraw::<crate::connection::Shown>,
                 connection::read,
                 file_dialog::read,
                 grey_icons,
@@ -89,6 +90,7 @@ impl Plugin for OriginalHudPlugin {
                 game_menu::leave,
                 crate::confirm::redraw,
                 crate::pause::redraw,
+                crate::drawn::redraw::<crate::connection::Shown>,
                 connection::leave,
                 file_dialog::leave,
             ),
@@ -154,6 +156,15 @@ impl Plugin for OriginalHudPlugin {
                     .in_set(super::Draw),
             )
                 .run_if(in_state(DRAWN)),
+        )
+        .add_systems(
+            Update,
+            connection::draw
+                .after(crate::connection::LayOut)
+                .before(crate::connection::Draw)
+                .run_if(in_state(DRAWN))
+                .run_if(resource_exists::<connection::Look>)
+                .run_if(resource_exists::<crate::Orders>),
         );
     }
 }

@@ -14,6 +14,7 @@ use bevy::ui_widgets::Activate;
 use tgdata::PingLook;
 use tghost::protocol::{Seated, Standing, Status};
 
+use crate::drawn::{self, Picture};
 use crate::lan::Staged;
 use crate::loading::LoadingScreen;
 use crate::ui::{self, Font, Ink, SpawnButton};
@@ -278,7 +279,7 @@ pub struct Dialog {
     /// When, by the real clock, the match was found held.
     held_since: Option<f32>,
     /// How it's laid out, to lay it out again only when that changes.
-    drawn: Option<Drawn>,
+    drawn: Option<LaidOut>,
     /// What's being typed in its chat, kept while it's laid out again.
     typing: String,
 }
@@ -298,16 +299,16 @@ enum Opened {
 /// and each client's slot by who it is and the players it plays. What's
 /// in the slots is kept up to date in place.
 #[derive(Clone, PartialEq)]
-struct Drawn {
+struct LaidOut {
     opened: Opened,
     held: bool,
     seats: Vec<(u32, Vec<u32>, bool)>,
 }
 
-impl Drawn {
-    fn of(opened: Opened, status: &Status) -> Drawn {
+impl LaidOut {
+    fn of(opened: Opened, status: &Status) -> LaidOut {
         let seats = status.seats.iter();
-        Drawn {
+        LaidOut {
             opened,
             held: status.held,
             seats: seats
@@ -390,7 +391,8 @@ impl Plugin for ConnectionPlugin {
                 // drops its orders while they run.
                 (
                     watch::<Orders>,
-                    draw::<Orders>,
+                    lay_out::<Orders>.in_set(LayOut),
+                    draw::<Orders>.in_set(Draw),
                     fill_in::<Orders>,
                     keys::<Orders>,
                     show_typing,
@@ -404,7 +406,8 @@ impl Plugin for ConnectionPlugin {
                 (
                     watch::<Staged>,
                     unfocus,
-                    draw::<Staged>,
+                    lay_out::<Staged>.in_set(LayOut),
+                    draw::<Staged>.in_set(Draw),
                     fill_in::<Staged>,
                     keys::<Staged>,
                     show_typing,
@@ -460,11 +463,6 @@ pub fn closed(dialog: Res<Dialog>) -> bool {
 impl Dialog {
     pub fn is_open(&self) -> bool {
         self.opened.is_some()
-    }
-
-    /// Has it laid out afresh, as when the interface it's drawn in changes.
-    pub(crate) fn redraw(&mut self) {
-        self.drawn = None;
     }
 }
 
@@ -524,10 +522,13 @@ struct Naming<'w> {
 
 /// What the dialog shows as it's laid out: its title, each client's
 /// slot and whether it has the vote to kick it out, and what's at its
-/// foot. What's in the slots is filled in by [`fill_in`].
-pub(crate) struct Shown<'a> {
+/// foot. What's in the slots is filled in by [`fill_in`]. It's kept on
+/// the dialog's [`Root`], and either interface draws it
+/// ([`drawn`](crate::drawn)).
+#[derive(Component)]
+pub(crate) struct Shown {
     pub title: String,
-    pub seats: Vec<Slot<'a>>,
+    pub seats: Vec<Slot>,
     /// Whether the player plays a side, so can vote.
     pub voter: bool,
     /// Whether the match is held, so the lower panel shows.
@@ -537,28 +538,30 @@ pub(crate) struct Shown<'a> {
 }
 
 /// A client's slot in the dialog.
-pub(crate) struct Slot<'a> {
-    pub seat: &'a Seated,
+pub(crate) struct Slot {
+    pub seat: Seated,
     /// Whether the vote to kick it out shows on it, and whether its toggle
     /// does: not on the player's own, nor the host's.
     pub kicks: Option<bool>,
 }
 
-/// What draws the dialog in the original interface's look, while that's up.
-pub(crate) type Original<'w> = Option<Res<'w, crate::hud::original::connection::Look>>;
+/// Where the dialog is laid out afresh, before it's drawn.
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct LayOut;
 
-/// Lays the dialog out as it stands, or takes it down once it's closed.
-#[allow(clippy::too_many_arguments)]
-fn draw<C: Connected>(
+/// Where the dialog is drawn in our look, after the original's interface
+/// has drawn it where it does.
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Draw;
+
+/// Lays the dialog out as it stands, for an interface to draw, or takes it
+/// down once it's closed.
+fn lay_out<C: Connected>(
     mut commands: Commands,
     orders: Res<C>,
     mut dialog: ResMut<Dialog>,
     words: Res<Words>,
-    look: Res<Look>,
-    naming: Naming,
     roots: Query<Entity, With<Root>>,
-    original: Original,
-    mut drawing: crate::hud::original::Drawing,
 ) {
     let empty = Status::default();
     let status = orders.status().unwrap_or(&empty);
@@ -571,7 +574,7 @@ fn draw<C: Connected>(
         return;
     }
     roots.iter().for_each(|e| commands.entity(e).despawn());
-    dialog.drawn = dialog.opened.map(|opened| Drawn::of(opened, status));
+    dialog.drawn = dialog.opened.map(|opened| LaidOut::of(opened, status));
     let Some(opened) = dialog.opened else {
         return;
     };
@@ -580,13 +583,13 @@ fn draw<C: Connected>(
         None => words.hosting.clone(),
         Some(at) => messages::filled(&words.connected_to, &[at]),
     };
-    let kicks = (dialog.drawn.as_ref()).is_some_and(Drawn::kicks);
+    let kicks = (dialog.drawn.as_ref()).is_some_and(LaidOut::kicks);
     let me = orders.me();
     let shown = Shown {
         title,
         seats: (status.seats.iter())
             .map(|seat| Slot {
-                seat,
+                seat: seat.clone(),
                 // Whoever runs the host is there for good.
                 kicks: (kicks && !seat.players.is_empty())
                     .then_some(seat.client != me && !seat.host),
@@ -600,13 +603,20 @@ fn draw<C: Connected>(
         // Loading, only once the match is held.
         leave: opened != Opened::Loading || status.held,
     };
-    let root = commands.spawn((Root, DespawnOnExit(C::SCREEN))).id();
-    match original {
-        Some(layout) => {
-            let sides = naming.sim.as_ref().map(|sim| &sim.0.sides);
-            drawing.draw(|kit| layout.draw::<C>(&mut commands, root, &shown, &look, sides, kit));
-        }
-        None => ours::<C>(&mut commands, root, &shown, &words, &look, &naming),
+    commands.spawn((Root, shown, DespawnOnExit(C::SCREEN)));
+}
+
+/// Draws the dialog in our look where no interface has drawn it yet.
+fn draw<C: Connected>(
+    mut commands: Commands,
+    words: Res<Words>,
+    look: Res<Look>,
+    naming: Naming,
+    roots: Query<(Entity, &Shown), Without<drawn::Drawn>>,
+) {
+    for (root, shown) in &roots {
+        ours::<C>(&mut commands, root, shown, &words, &look, &naming);
+        commands.entity(root).insert(drawn::Drawn);
     }
 }
 
@@ -623,6 +633,7 @@ fn ours<C: Connected>(
     let panel = commands
         .spawn((
             ChildOf(root),
+            Picture,
             ui::panel(
                 ui::Surface::Panel,
                 Node {
@@ -651,9 +662,9 @@ fn ours<C: Connected>(
         ui::label(words.ping.clone(), Font::Body, Ink::Muted),
     ));
     for slotted in &shown.seats {
-        let line = slot(commands, panel, slotted.seat, look, naming);
+        let line = slot(commands, panel, &slotted.seat, look, naming);
         if let Some(toggle) = slotted.kicks {
-            kick_vote::<C>(commands, line, slotted.seat, words, toggle, shown.voter);
+            kick_vote::<C>(commands, line, &slotted.seat, words, toggle, shown.voter);
         }
     }
     if shown.held {
@@ -1433,5 +1444,25 @@ mod tests {
         assert!(m.shown().contains(&"Close".to_string()));
         m.press("Close");
         assert!(m.shown().is_empty());
+    }
+
+    #[test]
+    fn drawn_afresh_it_shows_the_same() {
+        let mut m = Match::new();
+        m.second(false);
+        open(&mut m.app.world_mut().resource_mut::<Dialog>());
+        m.second(false);
+        let before = m.shown();
+        let roots = |m: &mut Match| {
+            let world = m.app.world_mut();
+            let mut roots = world.query_filtered::<Entity, With<Root>>();
+            roots.iter(world).collect::<Vec<_>>()
+        };
+        let root = roots(&mut m);
+        let world = m.app.world_mut();
+        world.run_system_cached(drawn::redraw::<Shown>).unwrap();
+        m.app.update();
+        assert_eq!(roots(&mut m), root, "the description stays");
+        assert_eq!(m.shown(), before);
     }
 }
