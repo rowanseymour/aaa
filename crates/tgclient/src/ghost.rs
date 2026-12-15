@@ -216,7 +216,7 @@ pub fn land(
                 let thing = thing_at(ground, footing, m.id, template, m.position, m.facing);
                 let e = drawn
                     .0
-                    .spawn_unit(&mut commands, &mut models, &thing, player, m.speed)?;
+                    .spawn_unit(&mut commands, &mut models, &thing, player)?;
                 commands.entity(e).insert(DespawnOnExit(Screen::Match));
                 if !fits {
                     commands.entity(e).insert(Unfit);

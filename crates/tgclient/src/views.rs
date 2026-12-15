@@ -86,7 +86,6 @@ fn spawn_unit_view(
     assets: &mut ModelAssets,
     ground: &Ground,
     thing: &Thing,
-    speed: f32,
     trailer: Option<&tgsim::Trailer>,
     owner: u32,
     unit: usize,
@@ -116,7 +115,7 @@ fn spawn_unit_view(
             ));
         }
     }
-    let Some(e) = models.spawn_unit(commands, assets, thing, owner, speed) else {
+    let Some(e) = models.spawn_unit(commands, assets, thing, owner) else {
         return false;
     };
     let depth = models.remains_depth(thing, false);
@@ -238,7 +237,6 @@ pub(crate) fn setup(
             &mut model_assets,
             &map.ground,
             &thing,
-            m.speed,
             sim.0.units[i].trailer.as_ref(),
             owner,
             i,
@@ -425,7 +423,6 @@ pub(crate) fn spawn_views(
             &mut models,
             &map.ground,
             &thing,
-            organization.speed,
             unit.trailer.as_ref(),
             organization.owner,
             u,
@@ -799,8 +796,7 @@ pub(crate) fn show_units(
             turn_turrets(p, fighter, &unit.turrets, &mut view.turrets, sim.0.steps, t);
         }
         if let Some(mut playing) = playing.filter(|_| unit.alive()) {
-            let speed = sim.0.organizations[unit.organization].speed;
-            playing.set_moving(unit.walking().then_some(speed));
+            playing.set_moving(unit.walking().then(|| unit.travel_speed()));
         }
     }
 }

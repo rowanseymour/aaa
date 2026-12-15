@@ -248,6 +248,12 @@ impl Unit {
         !self.course.path.is_empty()
     }
 
+    /// World units a second it's travelling at: its speed as its place in
+    /// its regiment paces it.
+    pub fn travel_speed(&self) -> f32 {
+        self.speed * self.course.pace
+    }
+
     /// Whether it's walking: set off along its route and not stood still
     /// since, which it plays its move animation for
     /// ([stances](../../../docs/spec/stances.toml#move-ends-animation)).
