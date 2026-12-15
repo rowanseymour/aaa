@@ -35,6 +35,7 @@ mod messages;
 mod object;
 mod objectives;
 mod politics;
+mod resign;
 mod shortage;
 mod technologies;
 mod times;
@@ -70,6 +71,7 @@ impl Plugin for OriginalHudPlugin {
                 chat::spawn.after(spawn),
                 confirm::read,
                 game_menu::read,
+                resign::read,
                 // What either interface drew before is drawn again in ours.
                 crate::confirm::redraw,
                 crate::pause::redraw,
@@ -88,6 +90,7 @@ impl Plugin for OriginalHudPlugin {
                 technologies::leave,
                 confirm::leave,
                 game_menu::leave,
+                resign::leave,
                 crate::confirm::redraw,
                 crate::pause::redraw,
                 crate::drawn::redraw::<crate::connection::Shown>,
@@ -103,6 +106,7 @@ impl Plugin for OriginalHudPlugin {
             (
                 match_textures,
                 (
+                    (resign::draw.run_if(resource_exists::<resign::Look>)),
                     (confirm::draw.run_if(resource_exists::<confirm::Look>))
                         .before(crate::confirm::Draw),
                     (game_menu::draw.run_if(resource_exists::<game_menu::Look>))

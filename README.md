@@ -43,7 +43,7 @@ It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org). Nam
 | Data files          | ✅ Maps, models and saved games read in full |
 | Rendering           | ✅ Ground, water, units, animations, effects and lighting |
 | Sound and video     | ✅ Sounds placed in 3D, music, speech with subtitles, and videos |
-| UI                  | 🟡 Menus, lobby, campaign screens, in-match interface, debriefing and options; the original interface's windows still drawn in ours |
+| UI                  | ✅ Menus, lobby, campaign screens, in-match interface, debriefing and options, with the original interface drawn from its own layouts |
 | Movement and combat | ✅ Regiments, planes and ships move, fight, rout and take buildings and cities, with special operations |
 | Economy and supply  | ✅ Income, upkeep, supply, building, recruiting and research |
 | Scripted campaigns  | ✅ Missions played in order from the campaign screen, with their triggers, videos and objectives |

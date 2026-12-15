@@ -37,8 +37,7 @@ pub(crate) enum Role {
     Load,
     Save,
     Connection,
-    Resign,
-    /// Leaving for the debriefing, or the game.
+    /// Leaving the match, or resigning from it ([`Leave`]).
     Leave,
     Quit,
     Return,
@@ -52,7 +51,6 @@ impl Role {
             Role::Load => "pause.load",
             Role::Save => "pause.save",
             Role::Connection => "pause.connection",
-            Role::Resign => "pause.resign",
             Role::Leave => "pause.leave",
             Role::Quit => "pause.quit",
             Role::Return => "pause.return",
@@ -121,14 +119,25 @@ pub(crate) fn grey(commands: &mut Commands, overlay: Entity, role: Role, words: 
 pub struct Words {
     options: String,
     connection: String,
-    resign: String,
     quit: String,
     back: String,
-    /// The entry that leaves for the debriefing: once the match is over,
-    /// before then alone, and as an observer.
+    /// The leave entry's words for each [`Leave`], the host's then
+    /// another's.
     end: String,
     abort: String,
+    host_leave: String,
     leave: String,
+    host_resign: String,
+    resign: String,
+    /// What the leave entry asks first, in a campaign mission and
+    /// otherwise.
+    to_debriefing: String,
+    to_score: String,
+    /// The resign dialog's buttons.
+    resign_button: String,
+    vote_button: String,
+    leave_button: String,
+    cancel_button: String,
 }
 
 impl Words {
@@ -137,7 +146,6 @@ impl Words {
         Words {
             options: said("game_menu_ButtonOptions_Client_View_text", "Options"),
             connection: crate::connection::Words::menu_entry(strings),
-            resign: said("ui_game_menu_resign_resign", "Resign"),
             quit: said("game_menu_ButtonQuit_Client_View_text", "Quit to Desktop"),
             back: said(
                 "game_menu_ButtonReturnToGame_Client_View_text",
@@ -148,19 +156,95 @@ impl Words {
                 "ui_game_menu_leave_game_host_game_not_over_only_ai_left",
                 "Abort Mission",
             ),
-            leave: said("game_menu_ButtonLeaveGame_Client_View_text", "Leave Game"),
+            host_leave: said(
+                "ui_game_menu_leave_game_host_game_not_over_observer",
+                "Leave Game",
+            ),
+            leave: said("ui_game_menu_leave_game_non_host_observing", "Leave Game"),
+            host_resign: said("ui_game_menu_leave_game_host_game_not_over", "Resign"),
+            resign: said(
+                "ui_game_menu_leave_game_non_host_non_film_not_over",
+                "Resign",
+            ),
+            to_debriefing: said("campaign_end_confirm", "Exit to Debriefing?"),
+            to_score: said("score_screen_confirm", "Exit to Score Screen?"),
+            resign_button: said("ui_game_menu_resign_resign", "Resign"),
+            vote_button: said("ui_game_menu_resign_vote_to_resign", "Vote To Resign"),
+            leave_button: said("game_menu_ButtonLeaveGame_Client_View_text", "Leave Game"),
+            cancel_button: said("game_menu_ButtonCancel_Client_View_text", "Cancel"),
         }
     }
 
-    /// What the entry that leaves for the debriefing reads, if there's one:
-    /// a player who can't abort the match, with people to play on
-    /// against, resigns instead.
-    fn leaving(&self, over: bool, abort: bool, side: bool) -> Option<&str> {
-        match (over, abort, side) {
-            (true, _, _) => Some(&self.end),
-            (false, true, _) => Some(&self.abort),
-            (false, false, false) => Some(&self.leave),
-            (false, false, true) => None,
+    /// What the leave entry reads, doing `leave`, for the host or another
+    /// ([game-menu#leave-words]).
+    ///
+    /// [game-menu#leave-words]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/game-menu.toml
+    fn leaving(&self, leave: Leave, host: bool) -> &str {
+        match (leave, host) {
+            (Leave::End, _) => &self.end,
+            (Leave::Abort, _) => &self.abort,
+            (Leave::Game, true) => &self.host_leave,
+            (Leave::Game, false) => &self.leave,
+            (Leave::Resign, true) => &self.host_resign,
+            (Leave::Resign, false) => &self.resign,
+        }
+    }
+}
+
+/// What the menu's leave entry does ([game-menu#leave-does]).
+///
+/// [game-menu#leave-does]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/game-menu.toml
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Leave {
+    /// Ends the match, over, for everyone.
+    End,
+    /// Ends the match, not over, for everyone.
+    Abort,
+    /// Leaves the game to the rest, with no resigning.
+    Game,
+    /// Opens the resign dialog.
+    Resign,
+}
+
+/// How the match stands for the player as the menu opens, which decides
+/// its leave entry.
+#[derive(Clone, Copy, Debug, Default)]
+struct Standing {
+    /// Whether the match is hosted here, alone or for others.
+    host: bool,
+    over: bool,
+    /// Whether the player has a side still in it.
+    side: bool,
+    /// Whether leaving would end the match for everyone.
+    aborts: bool,
+    /// Whether another person with a side still in it is in the game.
+    others: bool,
+}
+
+impl Standing {
+    /// What the leave entry does ([game-menu#leave-words]).
+    ///
+    /// [game-menu#leave-words]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/game-menu.toml
+    fn leave(self) -> Leave {
+        match self.host {
+            true if self.over => Leave::End,
+            true if self.aborts => Leave::Abort,
+            true if !self.side => Leave::Game,
+            true => Leave::Resign,
+            false if !self.over && self.side => Leave::Resign,
+            false => Leave::Game,
+        }
+    }
+
+    /// Whether doing `leave` asks first ([game-menu#leave-asks]).
+    ///
+    /// [game-menu#leave-asks]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/game-menu.toml
+    fn asks(self, leave: Leave) -> bool {
+        match leave {
+            Leave::Resign => false,
+            Leave::Game => self.host || self.over,
+            Leave::Abort => !(self.side && self.others),
+            Leave::End => true,
         }
     }
 }
@@ -260,6 +344,7 @@ fn toggle(
     mut boxes: Query<&mut Visibility, With<SelectionBox>>,
     sim: Option<Res<Sim>>,
     local: Option<Res<Local>>,
+    opposed: Option<Res<crate::leaving::PeopleOpposed>>,
 ) {
     let escape = keys.just_pressed(KeyCode::Escape);
     let button = button.0;
@@ -288,30 +373,47 @@ fn toggle(
         // under the menu, as nothing updates it while it's open.
         focus.set_if_neq(Focus::Nothing);
         boxes.iter_mut().for_each(|mut v| *v = Visibility::Hidden);
-        // A side of the player's own that's still in a match going on.
-        let playing = |&side: &u32| sim.as_ref().is_some_and(|s| !s.0.over && s.0.held(side));
-        let side = local.and_then(|l| l.0).filter(playing);
-        let over = sim.as_ref().is_some_and(|s| s.0.over);
-        // It may end the match only where no person is left to play on.
-        let abort = orders.players().is_none()
-            || (sim.as_ref()).is_some_and(|s| {
-                side.is_some_and(|side| crate::leaving::aborts(&s.0, side, &orders))
-            });
-        let leaving = words.leaving(over, abort, side.is_some());
-        let leaving = leaving.map(str::to_string);
-        let side = side.filter(|&side| orders.may(&Action::Resign(side)));
-        open(&mut commands, &words, menu, orders, side, leaving);
+        let local = local.and_then(|l| l.0);
+        let opposed = opposed.is_some_and(|o| o.0);
+        let leaving = sim.map(|s| leaving(&s.0, local, &orders, opposed));
+        open(&mut commands, &words, menu, orders, leaving);
     }
 }
 
-/// Puts the menu up, offering to resign `side` if it's the player's to.
+/// How the player leaves the match in `world`, played here as `local`:
+/// how it stands, the side they'd resign, and whether resigning is a vote
+/// as the resign dialog words it.
+fn leaving(
+    world: &tgsim::World,
+    local: Option<u32>,
+    orders: &Orders,
+    opposed: bool,
+) -> (Standing, Option<u32>, bool) {
+    let people = crate::leaving::people(world);
+    let side = local.filter(|s| people.contains(s) && orders.allowed(&Action::Resign(*s)));
+    let others: Vec<u32> = people.into_iter().filter(|&p| Some(p) != side).collect();
+    let standing = Standing {
+        host: !orders.multiplayer() || orders.hosts() && !orders.backup(),
+        over: world.over,
+        side: side.is_some(),
+        aborts: crate::leaving::aborts(world, local, orders, opposed),
+        others: !others.is_empty(),
+    };
+    // Two people on no team count as team-mates here
+    // ([game-menu#resign-dialog-buttons]).
+    let team = |p: u32| world.sides.player(p).map(|p| p.team);
+    let vote = side.is_some_and(|s| others.iter().any(|&o| team(o) == team(s)));
+    (standing, side, vote)
+}
+
+/// Puts the menu up, its leave entry as `leaving` says, if there's a
+/// match to leave.
 fn open(
     commands: &mut Commands,
     words: &Words,
     mut menu: ResMut<PauseMenu>,
     mut orders: ResMut<Orders>,
-    side: Option<u32>,
-    leaving: Option<String>,
+    leaving: Option<(Standing, Option<u32>, bool)>,
 ) {
     menu.open = true;
     // A multiplayer match, even one hosted here, is other people's too,
@@ -342,23 +444,20 @@ fn open(
         ),
         false => grey(commands, overlay, Role::Connection, connection),
     }
-    if let Some(side) = side {
-        offer(
-            commands,
-            overlay,
-            Role::Resign,
-            &words.resign,
-            ask_resign(side),
-        );
-    }
-    if let Some(leaving) = leaving {
-        offer(
-            commands,
-            overlay,
-            Role::Leave,
-            leaving,
-            crate::leaving::ask_end,
-        );
+    if let Some((standing, side, vote)) = leaving {
+        let leave = standing.leave();
+        let said = words.leaving(leave, standing.host);
+        let asks = standing.asks(Leave::Game);
+        match (leave, side) {
+            (Leave::Resign, Some(side)) => {
+                let then = offer_resign(side, vote, asks);
+                offer(commands, overlay, Role::Leave, said, then);
+            }
+            _ => {
+                let then = offer_leave(standing.asks(leave));
+                offer(commands, overlay, Role::Leave, said, then);
+            }
+        }
     }
     offer(commands, overlay, Role::Quit, &words.quit, ask_quit);
     offer(commands, overlay, Role::Return, &words.back, resume);
@@ -401,19 +500,106 @@ fn connection_status(_: On<Activate>, mut dialog: ResMut<crate::connection::Dial
     crate::connection::open(&mut dialog);
 }
 
-/// Asks whether to resign `side`, and does if so, closing the menu.
-fn ask_resign(side: u32) -> impl Fn(On<Activate>, Commands, Res<confirm::Words>) {
+/// Whether a campaign mission is being played, which leaving goes to the
+/// debriefing of.
+type InCampaign<'w> = Option<Res<'w, crate::campaigns::Playing>>;
+
+/// Leaves the match, asking first if it `asks` ([game-menu#leave-asks]).
+///
+/// [game-menu#leave-asks]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/game-menu.toml
+fn offer_leave(
+    asks: bool,
+) -> impl Fn(On<Activate>, Commands, Res<confirm::Words>, Res<Words>, InCampaign) {
+    move |_, mut commands, confirm_words, words, campaign| {
+        leave(
+            &mut commands,
+            asks,
+            &confirm_words,
+            &words,
+            campaign.is_some(),
+        );
+    }
+}
+
+fn leave(
+    commands: &mut Commands,
+    asks: bool,
+    confirm_words: &confirm::Words,
+    words: &Words,
+    campaign: bool,
+) {
+    if !asks {
+        commands.run_system_cached(crate::leaving::leave_match);
+        return;
+    }
+    let question = match campaign {
+        true => words.to_debriefing.clone(),
+        false => words.to_score.clone(),
+    };
+    let end = crate::leaving::end_mission;
+    confirm::confirm(commands, confirm_words, Screen::Match, question, end);
+}
+
+/// The resign dialog, asked as a question is ([game-menu#the-resign-dialog]).
+///
+/// [game-menu#the-resign-dialog]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/game-menu.toml
+#[derive(Component)]
+pub(crate) struct Resigning;
+
+/// What each of the resign dialog's buttons is [`called`](ui::called), top
+/// to bottom.
+pub(crate) const RESIGN_BUTTONS: [&str; 3] = ["resign.resign", "resign.leave", "resign.cancel"];
+
+/// Closes the menu and opens the resign dialog for `side`, its resign
+/// button a `vote`, its Leave Game asking first if `asks`
+/// ([game-menu#leave-does]).
+///
+/// [game-menu#leave-does]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/game-menu.toml
+fn offer_resign(side: u32, vote: bool, asks: bool) -> impl Fn(On<Activate>, Commands, Res<Words>) {
     move |_, mut commands, words| {
-        let resign = move |_: On<Activate>,
-                           mut commands: Commands,
-                           menu: ResMut<PauseMenu>,
-                           mut orders: ResMut<Orders>,
-                           overlays: Query<Entity, With<Overlay>>| {
-            orders.act(Action::Resign(side));
-            close(&mut commands, menu, orders, &overlays);
+        commands.run_system_cached(close_menu);
+        let asked = confirm::ask(&mut commands, Screen::Match, "");
+        commands.entity(asked.root()).insert(Resigning);
+        let said = match vote {
+            true => words.vote_button.clone(),
+            false => words.resign_button.clone(),
         };
-        let question = words.sure.clone();
-        confirm::confirm(&mut commands, &words, Screen::Match, question, resign);
+        let [resign, leaves, cancel] = RESIGN_BUTTONS;
+        let resigns = move |_: On<Activate>, mut orders: ResMut<Orders>| {
+            orders.act(Action::Resign(side));
+        };
+        confirm::offer(&mut commands, asked, said, resign, resigns);
+        let leaving = move |_: On<Activate>,
+                            mut commands: Commands,
+                            confirm_words: Res<confirm::Words>,
+                            words: Res<Words>,
+                            campaign: InCampaign| {
+            leave(
+                &mut commands,
+                asks,
+                &confirm_words,
+                &words,
+                campaign.is_some(),
+            );
+        };
+        let said = words.leave_button.clone();
+        confirm::offer(&mut commands, asked, said, leaves, leaving);
+        let said = words.cancel_button.clone();
+        let cancel = confirm::offer(&mut commands, asked, said, cancel, confirm::nothing);
+        // Escape cancels.
+        (commands.entity(cancel).entry::<confirm::Answer>()).and_modify(|mut a| a.default = true);
+    }
+}
+
+/// Closes the menu, if it's up.
+fn close_menu(
+    mut commands: Commands,
+    menu: ResMut<PauseMenu>,
+    orders: ResMut<Orders>,
+    overlays: Query<Entity, With<Overlay>>,
+) {
+    if menu.open {
+        close(&mut commands, menu, orders, &overlays);
     }
 }
 
@@ -746,7 +932,6 @@ mod tests {
             "Load",
             "Save",
             "Connection Status",
-            "Resign",
             "Abort Mission",
             "Quit to Desktop",
             "Return to Game",
@@ -759,36 +944,107 @@ mod tests {
     }
 
     #[test]
-    fn the_entry_that_leaves_suits_how_the_match_stands() {
+    fn the_leave_entry_suits_how_the_match_stands() {
+        // `game-menu#leave-words`
+        let host = Standing {
+            host: true,
+            side: true,
+            ..Default::default()
+        };
+        let guest = Standing {
+            host: false,
+            ..host
+        };
+        let over = |s: Standing| Standing { over: true, ..s };
+        let watching = |s: Standing| Standing { side: false, ..s };
+        let aborts = Standing {
+            aborts: true,
+            ..host
+        };
+        assert_eq!(over(host).leave(), Leave::End);
+        assert_eq!(aborts.leave(), Leave::Abort);
+        assert_eq!(watching(host).leave(), Leave::Game);
+        assert_eq!(host.leave(), Leave::Resign);
+        assert_eq!(guest.leave(), Leave::Resign);
+        assert_eq!(over(guest).leave(), Leave::Game);
+        assert_eq!(watching(guest).leave(), Leave::Game);
         let words = Words::default();
-        // Over; able to abort; neither, without a side, then with one.
-        assert_eq!(words.leaving(true, false, true), Some("End Mission"));
-        assert_eq!(words.leaving(false, true, true), Some("Abort Mission"));
-        assert_eq!(words.leaving(false, false, false), Some("Leave Game"));
-        assert_eq!(words.leaving(false, false, true), None);
+        assert_eq!(words.leaving(Leave::End, true), "End Mission");
+        assert_eq!(words.leaving(Leave::Abort, true), "Abort Mission");
     }
 
     #[test]
-    fn resigning_asks_first_then_resigns_the_player_s_side() {
+    fn some_ways_out_ask_first_and_some_dont() {
+        // `game-menu#leave-asks`
+        let host = Standing {
+            host: true,
+            side: true,
+            ..Default::default()
+        };
+        let guest = Standing {
+            host: false,
+            ..host
+        };
+        assert!(!host.asks(Leave::Resign));
+        assert!(!guest.asks(Leave::Game));
+        assert!(
+            Standing {
+                over: true,
+                ..guest
+            }
+            .asks(Leave::Game)
+        );
+        assert!(host.asks(Leave::Game));
+        assert!(host.asks(Leave::End));
+        // Aborting with another person still in, as team-mates, goes at once.
+        assert!(
+            !Standing {
+                others: true,
+                ..host
+            }
+            .asks(Leave::Abort)
+        );
+        assert!(host.asks(Leave::Abort));
+        assert!(
+            Standing {
+                side: false,
+                ..host
+            }
+            .asks(Leave::Abort)
+        );
+    }
+
+    #[test]
+    fn a_single_player_aborts_after_asking_where_they_ll_go() {
         let mut app = playing(Some(1));
         escape(&mut app);
-        press(&mut app, "Resign");
+        assert!(!labels(&mut app).contains(&"Resign".to_string()));
+        press(&mut app, "Abort Mission");
         assert!(asking(&mut app) && open(&app));
-        press(&mut app, "Ok");
-        assert!(!open(&app));
-        let world = app.world_mut();
-        let mut sim = world.remove_resource::<Sim>().unwrap();
-        world.resource_mut::<Orders>().carry_out(&mut sim.0);
-        let asked = crate::orders::testing::asked(world.resource::<Orders>().record());
-        assert!(asked.contains(&Action::Resign(1)));
-        assert!(sim.0.resigned(1));
-        world.insert_resource(sim);
-        // Once it has, there's nothing to resign.
+        assert!(labels(&mut app).contains(&"Exit to Score Screen?".to_string()));
+    }
+
+    #[test]
+    fn resigning_opens_the_resign_dialog_in_place_of_the_menu() {
+        // `game-menu#resign-dialog-when`, `game-menu#resign-dialog-buttons`
+        let (mut app, _theirs) = hosting_for_others();
+        app.insert_resource(crate::leaving::PeopleOpposed(true));
         escape(&mut app);
-        assert!(!labels(&mut app).contains(&"Resign".to_string()));
-        // Nor for one who only watches.
-        let mut app = playing(None);
+        press(&mut app, "Resign");
+        assert!(!open(&app) && asking(&mut app));
+        let texts = labels(&mut app);
+        // Two people on no team count as team-mates.
+        for said in ["Vote To Resign", "Leave Game", "Cancel"] {
+            assert!(texts.contains(&said.to_string()), "{texts:?}");
+        }
+        // Its match yet to begin, the host takes no resigning, but the
+        // dialog closes all the same.
+        press(&mut app, "Vote To Resign");
+        assert!(!asking(&mut app) && !open(&app));
+        // Cancel leaves neither it nor the menu up.
         escape(&mut app);
-        assert!(!labels(&mut app).contains(&"Resign".to_string()));
+        press(&mut app, "Resign");
+        press(&mut app, "Cancel");
+        assert!(!asking(&mut app) && !open(&app));
     }
 }
