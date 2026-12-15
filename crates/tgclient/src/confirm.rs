@@ -41,6 +41,25 @@ words_default!(Words);
 #[derive(Component)]
 pub(crate) struct Question;
 
+/// What a [`Question`] asks, for an interface that draws it its own way:
+/// its words, the box our interface draws it in, what else is put in that
+/// box, and the row its answers go in.
+#[derive(Component)]
+pub(crate) struct Asking {
+    pub words: String,
+    pub panel: Entity,
+    pub body: Entity,
+    pub row: Entity,
+}
+
+/// An answer to a [`Question`]: its words and what it's
+/// [`called`](ui::called).
+#[derive(Component)]
+pub(crate) struct Answer {
+    pub words: String,
+    pub id: String,
+}
+
 pub struct ConfirmPlugin;
 
 impl Plugin for ConfirmPlugin {
@@ -114,6 +133,7 @@ impl Asked {
 /// Puts `question` up on `screen` with no answers yet: [`offer`] adds
 /// them. Escape or leaving the screen takes it down.
 pub fn ask(commands: &mut Commands, screen: Screen, question: impl Into<String>) -> Asked {
+    let question = question.into();
     let root = commands
         .spawn((Question, DespawnOnExit(screen), ui::scrim(layer::QUESTION)))
         .id();
@@ -135,7 +155,7 @@ pub fn ask(commands: &mut Commands, screen: Screen, question: impl Into<String>)
             ui::Edge::Card,
         ))
         .id();
-    commands.spawn((ui::text(question, Font::Question), ChildOf(dialog)));
+    commands.spawn((ui::text(question.clone(), Font::Question), ChildOf(dialog)));
     // What's put in the box goes between the question and the answers.
     let body = commands
         .spawn((
@@ -158,6 +178,12 @@ pub fn ask(commands: &mut Commands, screen: Screen, question: impl Into<String>)
             },
         ))
         .id();
+    commands.entity(root).insert(Asking {
+        words: question,
+        panel: dialog,
+        body,
+        row,
+    });
     Asked {
         root,
         row,
@@ -179,8 +205,12 @@ pub fn offer<M>(
     let dismiss = move |_: On<Activate>, mut commands: Commands| {
         commands.entity(root).try_despawn();
     };
+    let said = Answer {
+        words: words.clone(),
+        id: id.to_string(),
+    };
     commands
-        .spawn((answer(words), ui::called(id), ChildOf(row)))
+        .spawn((answer(words), ui::called(id), said, ChildOf(row)))
         .observe(then)
         .observe(dismiss)
         .id()

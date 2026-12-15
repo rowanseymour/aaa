@@ -23,6 +23,7 @@ use bevy::ui_widgets::Button;
 mod abilities;
 mod bars;
 mod chat;
+mod confirm;
 mod experience;
 mod groups;
 pub(crate) mod laid;
@@ -63,13 +64,19 @@ impl Plugin for OriginalHudPlugin {
                 technologies::spawn.after(spawn),
                 messages::spawn.after(spawn),
                 chat::spawn.after(spawn),
+                confirm::read,
                 grey_icons,
                 crate::object_display::redraw,
             ),
         )
         .add_systems(
             OnExit(DRAWN),
-            (leave, objectives::leave, technologies::leave),
+            (
+                leave,
+                objectives::leave,
+                technologies::leave,
+                confirm::leave,
+            ),
         )
         .add_systems(OnExit(crate::Screen::Match), |mut commands: Commands| {
             commands.remove_resource::<Greyed>();
@@ -79,6 +86,7 @@ impl Plugin for OriginalHudPlugin {
             (
                 match_textures,
                 (
+                    confirm::restyle.run_if(resource_exists::<confirm::Look>),
                     fit_view,
                     messages::letter,
                     lettering::scale,
