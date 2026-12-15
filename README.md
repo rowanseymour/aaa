@@ -62,7 +62,15 @@ Started with this because this is the game I know and love.
 
 ## Kohan II
 
-TODO
+Plays on the same engine as AA, so K2's maps, buildings and companies already draw, move and
+fight. What's K2's own, such as designing and recruiting companies and building structures, is
+tracked in [K2's issues](https://github.com/rowanseymour/aak2/issues?q=is%3Aissue%20state%3Aopen%20label%3AK2).
+
+<p>
+<a href="docs/screenshots/k2-main-menu.jpg"><img src="docs/screenshots/k2-main-menu.jpg" width="32%" alt="K2's main menu"></a>
+<a href="docs/screenshots/k2-battleground.jpg"><img src="docs/screenshots/k2-battleground.jpg" width="32%" alt="A Drauga village at the start of a match on the Battleground map"></a>
+<a href="docs/screenshots/k2-skirmish.jpg"><img src="docs/screenshots/k2-skirmish.jpg" width="32%" alt="Drauga and Gauri companies fighting on the Battleground map"></a>
+</p>
 
 ## Running
 
