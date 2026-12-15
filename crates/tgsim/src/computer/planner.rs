@@ -358,8 +358,9 @@ impl Planner {
     fn plan(&mut self, world: &World, player: u32) -> Vec<Command> {
         let (learnt, settings) = (&self.learning, &self.profile.moods[self.mood].learning);
         let enemy = |p| learnt.enemy_factor(p, world.time, settings);
-        let picture = Picture::learnt(world, player, &mut self.known, &enemy);
+        let mut picture = Picture::learnt(world, player, &mut self.known, &enemy);
         self.choose_mood(&picture);
+        picture.side_centre = fighting::side_centre(self, &picture);
         let since = self.since.unwrap_or(world.time);
         let obey = self.ego().goal_engine.team_commands.obey_flare_priority;
         self.flares.heed(&picture, since, obey);
@@ -452,7 +453,7 @@ impl Planner {
         let n = &engine.internal_flares;
         let best = (picture.known.iter())
             .filter(|k| picture.region(k.at) == Some(region))
-            .map(|k| fighting::piece_worth(self.ego(), picture, k.piece))
+            .map(|k| fighting::target_worth(self.ego(), picture, k.piece, k.at))
             .fold(0.0f32, f32::max);
         let priority = match best * n.occluded_target_flare_priority_mult {
             p if p > 0.0 => p,

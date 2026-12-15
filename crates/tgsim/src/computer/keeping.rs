@@ -247,14 +247,15 @@ fn destroy(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         };
         let cv = combat_value(world, piece);
         let templates = picture.templates(piece);
-        let worth = liking::worth(
-            &ego,
-            world,
-            &picture.balance,
-            &templates,
-            picture.unpacks(piece),
-            cv,
-        );
+        let worth =
+            liking::worth(
+                &ego,
+                world,
+                &picture.balance,
+                &templates,
+                picture.unpacks(piece),
+                cv,
+            ) * liking::distance_factor(&ego, world, picture.side_centre, world.middle(piece));
         let mut economic = -worth * d.economic_value_mult;
         if economic > 0.0 && !trouble {
             economic = 0.0;

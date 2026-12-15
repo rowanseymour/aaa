@@ -62,6 +62,9 @@ pub(super) struct Picture<'w> {
     pub owned: Vec<f32>,
     /// Where the side's economy stands.
     pub balance: crate::Balance,
+    /// Its side's centre, which its things' worth falls away from, if it
+    /// has one.
+    pub side_centre: Option<[f32; 2]>,
     /// Which units the side sees, by index into [`World::units`].
     pub seen_units: Vec<bool>,
     /// Region-to-region travel, worked out as it's asked for, and that over
@@ -111,6 +114,7 @@ impl<'w> Picture<'w> {
             enemy_border: vec![0.0; regions],
             owned: vec![0.0; regions],
             balance: world.balance(player),
+            side_centre: None,
             seen_units: world.sees_units(player),
             travel: Default::default(),
             land: Default::default(),

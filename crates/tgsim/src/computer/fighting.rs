@@ -51,21 +51,33 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     out
 }
 
-/// What a thing is worth attacking, or defending: its worth as its own
-/// side reckons it, and how much the mood likes its kind.
+/// What a thing is worth defending: its worth as its own side reckons it,
+/// and how much the mood likes its kind.
 pub(super) fn piece_worth(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
-    let world = picture.world;
-    let value = combat_value(world, piece);
+    own_worth(ego, picture, piece) + liking::priority(ego, picture, &picture.templates(piece), true)
+}
+
+/// What a thing at `at` is worth attacking: as [`piece_worth`], its own
+/// side's worth of it falling away the farther it is from this side's
+/// centre.
+pub(super) fn target_worth(ego: &Ego, picture: &Picture, piece: Piece, at: [f32; 2]) -> f32 {
+    let distance = liking::distance_factor(ego, picture.world, picture.side_centre, at);
     let templates = picture.templates(piece);
+    own_worth(ego, picture, piece) * distance + liking::priority(ego, picture, &templates, true)
+}
+
+/// A thing's worth as its own side reckons it.
+fn own_worth(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
+    let world = picture.world;
     let balance = picture.balance_of(world.piece_owner(piece));
     liking::worth(
         ego,
         world,
         &balance,
-        &templates,
+        &picture.templates(piece),
         picture.unpacks(piece),
-        value,
-    ) + liking::priority(ego, picture, &templates, true)
+        combat_value(world, piece),
+    )
 }
 
 /// How much strength a fight in `region` wants, by the mood's curve for
@@ -103,7 +115,7 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let Some(region) = picture.region(known.at) else {
             continue;
         };
-        let worth = piece_worth(ego, picture, known.piece);
+        let worth = target_worth(ego, picture, known.piece, known.at);
         // One remembered, not seen, is looked for at the region's centre.
         let at = match known.seen {
             true => known.at,
@@ -271,7 +283,7 @@ fn attack_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             continue;
         }
         let known = picture.known.iter().find(|k| k.piece == piece);
-        let worth = known.map_or(0.0, |_| piece_worth(ego, picture, piece));
+        let worth = known.map_or(0.0, |k| target_worth(ego, picture, piece, k.at));
         let to = known.map_or(flares[0].at, |k| k.at);
         let Some(region) = picture.region(to) else {
             continue;
@@ -463,7 +475,7 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let flared: Vec<usize> = explore_flares().filter_map(|f| f.region).collect();
     let unexplored = unexplored(picture, &island, kind.percent_to_count_region_explored);
     let hidden = hidden(picture, kind);
-    let centre = kingdom_centre(planner, picture, &ego.goal_engine.exploration);
+    let centre = picture.side_centre;
     let [from_centre, from_last, from_explorer] = kind.distance_factors();
     let mut out = Vec::new();
     for n in 0..kind.num_goals {
@@ -686,29 +698,19 @@ fn hidden(picture: &Picture, kind: &tgdata::sai::Explore) -> BTreeMap<usize, u32
 }
 
 /// Where its side's centre is: the middle of the buildings it has held
-/// for long enough, a settlement's as one unless they each count.
-fn kingdom_centre(
-    planner: &Planner,
-    picture: &Picture,
-    e: &tgdata::sai::Exploration,
-) -> Option<[f32; 2]> {
+/// for long enough, its settlements' among them if the mood says so
+/// ([computer-players#side-centre]).
+///
+/// [computer-players#side-centre]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/computer-players.toml
+pub(super) fn side_centre(planner: &Planner, picture: &Picture) -> Option<[f32; 2]> {
     let world = picture.world;
-    let long_enough = e.kingdom_center_min_time_owned;
-    let mut settlements = HashSet::new();
-    let mut at: Vec<[f32; 2]> = Vec::new();
-    for &b in &picture.buildings {
+    let e = &planner.ego().goal_engine.exploration;
+    let held = (picture.buildings.iter().copied()).filter(|&b| {
         let since = planner.keeping.held_since(Piece::Building(b));
-        if since.is_none_or(|t| world.time < t + long_enough) {
-            continue;
-        }
-        if let Some(s) = world.settlement_of(b)
-            && !e.kingdom_center_count_settlement_bldgs
-            && !settlements.insert(s)
-        {
-            continue;
-        }
-        at.push(world.buildings[b].position);
-    }
+        since.is_some_and(|t| world.time >= t + e.kingdom_center_min_time_owned)
+            && (e.kingdom_center_count_settlement_bldgs || world.settlement_of(b).is_none())
+    });
+    let at: Vec<[f32; 2]> = held.map(|b| world.buildings[b].position).collect();
     let n = at.len() as f32;
     (n > 0.0).then(|| {
         let sum = at

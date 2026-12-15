@@ -390,6 +390,12 @@ pub struct ActorValue {
     pub military_cv_mult: f32,
     #[default(1.0)]
     pub military_value_scaling_mult: f32,
+    /// What a thing's worth is scaled by at the side's centre's farthest
+    /// from it and at the centre itself, as a share of the map's diagonal.
+    #[default(0.01)]
+    pub distance_mult_min: f32,
+    #[default(1.0)]
+    pub distance_mult_max: f32,
 }
 
 /// How much strength an attack or defence wants.

@@ -115,6 +115,28 @@ pub(super) fn worth(
     scaled(ego, economic, combat_value)
 }
 
+/// What a thing's worth is scaled by at `at`, by how far that is from
+/// its side's `centre` over the map's diagonal
+/// ([computer-players#worth-distance]).
+///
+/// [computer-players#worth-distance]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/computer-players.toml
+pub(super) fn distance_factor(
+    ego: &Ego,
+    world: &World,
+    centre: Option<[f32; 2]>,
+    at: [f32; 2],
+) -> f32 {
+    let size = world.pathing.size();
+    let on_map = |p: [f32; 2]| p.iter().all(|c| (0.0..=size).contains(c));
+    let Some(centre) = centre.filter(|&c| on_map(c) && on_map(at)) else {
+        return 1.0;
+    };
+    let v = &ego.goal_engine.actor_value;
+    let diagonal = size * std::f32::consts::SQRT_2;
+    let near = 1.0 - crate::distance(at, centre) / diagonal;
+    v.distance_mult_min + (v.distance_mult_max - v.distance_mult_min) * near
+}
+
 /// A thing's `economic` worth and its strength together, scaled.
 fn scaled(ego: &Ego, economic: f32, combat_value: f32) -> f32 {
     let v = &ego.goal_engine.actor_value;
