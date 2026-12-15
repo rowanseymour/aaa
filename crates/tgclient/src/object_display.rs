@@ -4,8 +4,9 @@
 //! four [`Mode`]s:
 //!
 //! - Simple actor, for a building or a unit on its own: its portrait over
-//!   its health, and what a building's been asked to commission, the first
-//!   with its progress; clicking one calls it off.
+//!   its health, and what a building, or a unit that recruits, has been
+//!   asked to commission, the first with its progress; clicking one calls
+//!   it off.
 //! - Company, for an organization: its officer's portrait over the
 //!   organization's health, a card per other unit with the unit's health, and
 //!   its banner under its attack efficiency, marked where that's heading. An
@@ -30,7 +31,7 @@
 //! stands in only where none of those can be drawn.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use bevy::ecs::system::SystemParam;
@@ -133,6 +134,11 @@ pub(crate) struct Detail {
     pub(crate) seen_as: Option<Target>,
     /// Who holds what's shown, which a trigger's hand-over changes.
     pub(crate) owners: Vec<u32>,
+    /// What has the queue shown, if anything shown has one.
+    pub(crate) recruiter: Option<Recruiter>,
+    /// The templates of what's in that queue, if the player may see it:
+    /// only its owner's side and their allies do.
+    pub(crate) queued: Vec<String>,
 }
 
 /// What a property's icon is tinted by: where its holder has it from.
@@ -205,8 +211,7 @@ impl Mode {
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum Actor {
     Organization(usize),
-    /// With the templates of what it's commissioning.
-    Building(usize, Vec<String>),
+    Building(usize),
     /// One unit of the selected organization, on its own: the
     /// organization's index, then the unit's.
     Unit(usize, usize),
@@ -392,8 +397,8 @@ pub enum Fill {
     /// An organization's units' health, evened out over them.
     Organization(usize),
     Building(usize),
-    /// How far along a building's first commission is.
-    Progress(usize),
+    /// How far along the first commission in a queue is.
+    Progress(Recruiter),
     /// How much of a relay's supply stockpile is left.
     Stockpile(usize),
     /// The health of a delivery's aircraft, which nothing hurts.
@@ -440,11 +445,11 @@ pub enum Says {
     Delivery(usize),
     /// A flare, by its id.
     Flare(u32),
-    /// What a building is commissioning, by place in its queue, and
-    /// whether it shows in an HQ's place, where one that waits still says
-    /// how far along it is.
+    /// What a building or unit is commissioning, by place in its queue,
+    /// and whether it shows in an HQ's place, where one that waits still
+    /// says how far along it is.
     Queued {
-        building: usize,
+        of: Recruiter,
         place: usize,
         held: bool,
     },
@@ -511,10 +516,70 @@ pub struct UnitPicture(pub(crate) usize);
 #[derive(Component)]
 pub struct Pick(pub(crate) usize);
 
-/// One of what a building is commissioning, by place in its queue, which
-/// calls it off.
+/// One of what a building or unit is commissioning, by place in its
+/// queue, which calls it off.
 #[derive(Component)]
-pub struct Queued(pub(crate) usize);
+pub struct Queued(pub(crate) Recruiter, pub(crate) usize);
+
+/// What has a queue of commissions: a building, or a lone unit that
+/// recruits from its own list, such as a battleship, whose queue shows as
+/// a building's does ([recruiting#battleship-queue]).
+///
+/// [recruiting#battleship-queue]: ../../../docs/spec/recruiting.toml
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Recruiter {
+    Building(usize),
+    /// By index into the sim's units.
+    Unit(usize),
+}
+
+impl Recruiter {
+    /// What it's been asked for, first the one under way.
+    pub(crate) fn queue(self, sim: &World) -> &VecDeque<tgsim::Commission> {
+        static EMPTY: VecDeque<tgsim::Commission> = VecDeque::new();
+        match self {
+            Recruiter::Building(b) => &sim.buildings[b].queue,
+            Recruiter::Unit(u) => sim.yard(u).map_or(&EMPTY, |y| &y.queue),
+        }
+    }
+
+    /// Game seconds spent on the first of its queue.
+    fn progress(self, sim: &World) -> f32 {
+        match self {
+            Recruiter::Building(b) => sim.buildings[b].progress,
+            Recruiter::Unit(u) => sim.yard(u).map_or(0.0, |y| y.progress),
+        }
+    }
+
+    /// Why its queue is held up, if it is.
+    fn paused(self, sim: &World) -> Option<&Pause> {
+        match self {
+            Recruiter::Building(b) => sim.buildings[b].paused.as_ref(),
+            Recruiter::Unit(u) => sim.yard(u).and_then(|y| y.paused.as_ref()),
+        }
+    }
+
+    fn owner(self, sim: &World) -> u32 {
+        match self {
+            Recruiter::Building(b) => sim.buildings[b].owner,
+            Recruiter::Unit(u) => sim.organizations[sim.units[u].organization].owner,
+        }
+    }
+
+    /// The command calling off the commission with id `commission`.
+    fn cancel(self, sim: &World, commission: u32) -> tgsim::Command {
+        match self {
+            Recruiter::Building(building) => tgsim::Command::CancelCommission {
+                building,
+                commission,
+            },
+            Recruiter::Unit(u) => tgsim::Command::CancelFrom {
+                organization: sim.units[u].organization,
+                commission,
+            },
+        }
+    }
+}
 
 /// What the display is drawn with, loaded with the match.
 #[derive(Resource)]
@@ -783,16 +848,10 @@ pub(crate) fn marked(sim: &World, marker: Marker) -> Val {
 fn wanted(
     sim: &World,
     hqs: &[tgsim::Hq],
-    local: Option<u32>,
     selection: &Selection,
     alone: Option<(usize, Target)>,
 ) -> Option<Mode> {
-    let building = |b: usize| {
-        // Only its side and their allies see what it's commissioning.
-        let queue =
-            (sim.buildings[b].queue.iter()).filter(|_| ours(sim, local, sim.buildings[b].owner));
-        Actor::Building(b, queue.map(|c| c.template().to_string()).collect())
-    };
+    let building = Actor::Building;
     let actor = match *selection {
         // A Division HQ's building, selected, shows on its own once asked.
         Selection::Building(b) if alone.is_some_and(|(_, of)| of == Target::Building(b)) => {
@@ -825,7 +884,7 @@ fn wanted(
 /// The HQ `actor` is, if it's one: a Division HQ's building, or its truck.
 fn hq<'a>(sim: &World, hqs: &'a [tgsim::Hq], actor: &Actor) -> Option<&'a tgsim::Hq> {
     let id = match *actor {
-        Actor::Building(b, _) => sim.hq_of(b)?,
+        Actor::Building(b) => sim.hq_of(b)?,
         Actor::Organization(r) => sim.organizations[r].id,
         Actor::Unit(..) | Actor::Flare(_) => return None,
     };
@@ -860,7 +919,7 @@ enum Holder {
 fn holder(sim: &World, mode: &Mode) -> Option<Holder> {
     Some(match *mode.actor()? {
         Actor::Organization(r) => Holder::Piece(Piece::Organization(r)),
-        Actor::Building(b, _) => building_holder(sim, b),
+        Actor::Building(b) => building_holder(sim, b),
         Actor::Unit(_, u) => Holder::Unit(u),
         Actor::Flare(_) => return None,
     })
@@ -1026,19 +1085,17 @@ fn detail(
     sim: &World,
     hqs: &[tgsim::Hq],
     looks: &Looks,
+    local: Option<u32>,
     mode: &Mode,
     shown: &[(Id, Tint)],
 ) -> Detail {
-    let queued = match mode.actor() {
-        Some(Actor::Building(_, queue)) => queue.len(),
-        _ => 0,
-    };
+    let (recruiter, queued) = queue_shown(sim, local, mode);
     let slots: Vec<Place> = shown_hq(sim, hqs, mode).map_or(Vec::new(), |hq| {
         let attached = sim.attached(hq.id).map(Place::Organization);
         let places = (hq.places as usize).min(MAX_SLOTS);
         attached
             .chain(sim.bound_for(hq.id).map(Place::Flown))
-            .chain((0..queued).map(Place::Queued))
+            .chain((0..queued.len()).map(Place::Queued))
             .chain(std::iter::repeat(Place::Empty))
             .take(places)
             .collect()
@@ -1059,7 +1116,7 @@ fn detail(
     // An HQ's building shows the banner of the organization it unpacked
     // from.
     let unpacked = match mode.actor() {
-        Some(Actor::Building(b, _)) => sim.buildings[*b].unpacked_from,
+        Some(Actor::Building(b)) => sim.buildings[*b].unpacked_from,
         _ => None,
     };
     let flying = own.iter().copied().chain(unpacked).chain(attached);
@@ -1067,17 +1124,17 @@ fn detail(
     let banners = flying.map(|r| (r, wears(r), sim.lacks_supply(r))).collect();
     let properties = holder(sim, mode).map_or(Vec::new(), |of| held(sim, looks, of, shown));
     let stockpile = match mode.actor() {
-        Some(&Actor::Building(b, _)) => shows_stockpile(sim, b),
+        Some(&Actor::Building(b)) => shows_stockpile(sim, b),
         _ => false,
     };
     let seen_as = match mode.actor() {
         Some(&Actor::Organization(r)) => Some(Target::Unit(captain(sim, looks, r))),
-        Some(&Actor::Building(b, _)) => Some(Target::Building(b)),
+        Some(&Actor::Building(b)) => Some(Target::Building(b)),
         Some(&Actor::Unit(_, u)) => Some(Target::Unit(u)),
         Some(&Actor::Flare(_)) | None => None,
     };
     let owners = match mode.actor() {
-        Some(&Actor::Building(b, _)) => vec![sim.buildings[b].owner],
+        Some(&Actor::Building(b)) => vec![sim.buildings[b].owner],
         Some(&Actor::Unit(r, _)) => vec![sim.organizations[r].owner],
         _ => own.iter().map(|&r| sim.organizations[r].owner).collect(),
     };
@@ -1089,7 +1146,29 @@ fn detail(
         stockpile,
         seen_as,
         owners,
+        recruiter,
+        queued,
     }
+}
+
+/// What has the queue `mode` shows, if anything, and the templates in
+/// it, which only its owner's side and their allies see
+/// ([object-display#description-gives-way-to-queue]).
+///
+/// [object-display#description-gives-way-to-queue]: ../../../docs/spec/object-display.toml
+fn queue_shown(sim: &World, local: Option<u32>, mode: &Mode) -> (Option<Recruiter>, Vec<String>) {
+    let recruiter = match mode.actor() {
+        Some(&Actor::Building(b)) => Some(Recruiter::Building(b)),
+        Some(&Actor::Organization(r)) => sim.recruiting_unit(r).map(Recruiter::Unit),
+        _ => None,
+    };
+    let queued =
+        (recruiter.filter(|of| ours(sim, local, of.owner(sim)))).map_or(Vec::new(), |of| {
+            (of.queue(sim).iter())
+                .map(|c| c.template().to_string())
+                .collect()
+        });
+    (recruiter, queued)
 }
 
 /// Works out what the display should show, for either interface to draw.
@@ -1122,7 +1201,7 @@ pub fn choose(
             alone.0 = None;
         }
     }
-    let mode = wanted(&sim.0, &hqs, local.0, &selection, alone.0);
+    let mode = wanted(&sim.0, &hqs, &selection, alone.0);
     let mode = mode.map(|m| {
         let shown = match &showing.now {
             Some((was, detail)) if holder(&sim.0, was) == holder(&sim.0, &m) => {
@@ -1130,7 +1209,7 @@ pub fn choose(
             }
             _ => &[],
         };
-        let detail = detail(&sim.0, &hqs, &looks, &m, shown);
+        let detail = detail(&sim.0, &hqs, &looks, local.0, &m, shown);
         (m, detail)
     });
     // Who plays decides what owners are called.
@@ -1147,6 +1226,7 @@ pub fn choose(
                     && was.members == now.members
                     && was.seen_as == now.seen_as
                     && was.owners == now.owners
+                    && was.queued == now.queued
             }
             _ => false,
         };
@@ -1221,11 +1301,12 @@ impl Holding {
                 building, place, ..
             } => {
                 let of = Says::Queued {
-                    building,
+                    of: Recruiter::Building(building),
                     place,
                     held: true,
                 };
-                card.insert((Button, id, Queued(place), says(of), Pickable::default()))
+                let queued = Queued(Recruiter::Building(building), place);
+                card.insert((Button, id, queued, says(of), Pickable::default()))
                     .observe(cancel);
             }
             &Holding::Flown(_, d, plane) => {
@@ -1456,8 +1537,8 @@ pub(crate) trait Parts<'a> {
     fn defense(&mut self, target: Target, template: &Id);
     /// What a lone thing's template says of it.
     fn description(&mut self, says: String);
-    /// What the building at `b` is commissioning.
-    fn queue(&mut self, b: usize);
+    /// What `of` is commissioning.
+    fn queue(&mut self, of: Recruiter);
     /// The relay at `b`'s stockpile, under its portrait.
     fn stockpile(&mut self, b: usize);
     /// The organization at `r`'s banner, between its efficiency and morale.
@@ -1482,7 +1563,7 @@ pub(crate) trait Parts<'a> {
                 self.simple_actor(actor)
             }
             Mode::Company(Actor::Organization(r)) => self.organization(*r),
-            Mode::Company(Actor::Building(b, _)) => {
+            Mode::Company(Actor::Building(b)) => {
                 let b = *b;
                 // A Division HQ's building, its captain, shows on its own
                 // from its portrait.
@@ -1532,7 +1613,7 @@ pub(crate) trait Parts<'a> {
                 let own = Some(&sim.organizations[r].template);
                 (Target::Unit(captain), unit, own, Status::Organization(r))
             }
-            Actor::Building(b, _) => {
+            Actor::Building(b) => {
                 self.structure(b, None);
                 let template = sim.buildings[b].template.clone();
                 // Selected, an HQ's building is its organization's; a
@@ -1562,11 +1643,12 @@ pub(crate) trait Parts<'a> {
         if sim.defense(target).is_some() {
             self.defense(target, &template);
         }
-        match *actor {
+        let detail = &self.shows().detail;
+        match detail.recruiter.filter(|_| !detail.queued.is_empty()) {
             // What it's commissioning shows where its description would.
-            Actor::Building(b, ref queue) if !queue.is_empty() => self.queue(b),
+            Some(of) => self.queue(of),
             // An organization's template says more of it than its captain's.
-            _ => {
+            None => {
                 let shows = self.shows();
                 let says = own
                     .into_iter()
@@ -1641,7 +1723,7 @@ pub(crate) trait Parts<'a> {
 /// such slot, and for several things.
 fn portrayed<'a>(sim: &'a World, looks: &'a Looks, mode: &Mode) -> Option<(&'a str, u32)> {
     match mode.actor()? {
-        Actor::Building(b, _) => {
+        Actor::Building(b) => {
             let building = &sim.buildings[*b];
             Some((building.template.as_str(), building.owner))
         }
@@ -1723,7 +1805,7 @@ pub fn portray(
         // Each thing shown on its own gets a portrait afresh, where a
         // organization keeps one that's already up.
         let alone = match mode {
-            Mode::SimpleActor(Actor::Building(b, _)) => Some((Lone::Building, *b)),
+            Mode::SimpleActor(Actor::Building(b)) => Some((Lone::Building, *b)),
             Mode::SimpleActor(Actor::Organization(r)) => Some((Lone::Organization, *r)),
             Mode::SimpleActor(Actor::Unit(_, u)) => Some((Lone::Unit, *u)),
             _ => None,
@@ -2081,12 +2163,9 @@ fn measure(sim: &World, fill: Fill) -> (f32, f32) {
             let b = &sim.buildings[b];
             (b.health, b.max_health())
         }
-        Fill::Progress(b) => {
-            let b = &sim.buildings[b];
-            b.queue
-                .front()
-                .map_or((0.0, 0.0), |c| (100.0 * b.progress / c.seconds, 100.0))
-        }
+        Fill::Progress(of) => (of.queue(sim).front()).map_or((0.0, 0.0), |c| {
+            (100.0 * of.progress(sim) / c.seconds, 100.0)
+        }),
         Fill::Stockpile(b) => {
             let max = sim.supply_of(b).map_or(0.0, |s| s.stockpile_max);
             (sim.buildings[b].supply.stockpile, max)
@@ -2124,11 +2203,7 @@ impl Teller<'_> {
             Says::Organization(r) => self.organization_tip(r),
             Says::Flare(id) => self.flare_tip(id),
             Says::Delivery(d) => self.delivery_tip(d),
-            Says::Queued {
-                building,
-                place,
-                held,
-            } => self.queued_tip(building, place, held),
+            Says::Queued { of, place, held } => self.queued_tip(of, place, held),
         }
     }
 
@@ -2254,25 +2329,24 @@ impl Teller<'_> {
         lines
     }
 
-    /// The tooltip of what's at `place` in building `b`'s queue, which
-    /// gives no description.
-    fn queued_tip(&self, b: usize, place: usize, held: bool) -> Vec<String> {
+    /// The tooltip of what's at `place` in `of`'s queue, which gives no
+    /// description.
+    fn queued_tip(&self, of: Recruiter, place: usize, held: bool) -> Vec<String> {
         let (sim, looks) = (self.sim, self.looks);
-        let building = &sim.buildings[b];
-        let Some(commission) = building.queue.get(place) else {
+        let Some(commission) = of.queue(sim).get(place) else {
             return Vec::new();
         };
         let mut lines = vec![self.name(commission.template())];
         // Only the first is under way.
         let (now, _) = match place {
-            0 => measure(sim, Fill::Progress(b)),
+            0 => measure(sim, Fill::Progress(of)),
             _ => (0.0, 100.0),
         };
         if place == 0 || held {
             let done = format!("{}%", now as u32);
             lines.push(self.row("ui_tooltip_item_title_production_percentage", done));
         }
-        if let (0, Some(pause)) = (place, &building.paused) {
+        if let (0, Some(pause)) = (place, of.paused(sim)) {
             let why = match pause {
                 Pause::Limit(_) => "ui_tooltip_queue_paused_unit_limit",
                 Pause::Disabled => "ui_tooltip_queue_paused_disabled",
@@ -3005,12 +3079,11 @@ pub(crate) fn pick(
     }
 }
 
-/// One of a building's commissions clicked: calls it off.
+/// One of a building's or unit's commissions clicked: calls it off.
 pub(crate) fn cancel(
     activate: On<Activate>,
     places: Query<&Queued>,
     mouse: Res<ButtonInput<MouseButton>>,
-    selection: Res<Selection>,
     local: Res<Local>,
     sim: Res<Sim>,
     mut orders: ResMut<Orders>,
@@ -3018,15 +3091,10 @@ pub(crate) fn cancel(
     if !left(&mouse) {
         return;
     }
-    let chosen = selection.building();
-    if let (Ok(place), Some(b), Some(player)) = (places.get(activate.entity), chosen, local.0) {
+    if let (Ok(&Queued(of, place)), Some(player)) = (places.get(activate.entity), local.0) {
         // By id, as what's at that place may change before it's carried out.
-        if let Some(c) = sim.0.buildings[b].queue.get(place.0) {
-            let cancel = tgsim::Command::CancelCommission {
-                building: b,
-                commission: c.id,
-            };
-            let _ = orders.give(&sim.0, player, cancel);
+        if let Some(c) = of.queue(&sim.0).get(place) {
+            let _ = orders.give(&sim.0, player, of.cancel(&sim.0, c.id));
         }
     }
 }
@@ -3088,7 +3156,7 @@ mod tests {
         let u = sim.organizations[0].units[0];
         let shown = |selected: &[usize], alone| {
             let selection = Selection::of(selected.to_vec());
-            wanted(&sim, &[], Some(1), &selection, alone)
+            wanted(&sim, &[], &selection, alone)
         };
         let alone = Some((0, Target::Unit(u)));
         assert_eq!(
@@ -3108,10 +3176,10 @@ mod tests {
     fn a_flare_selected_shows_on_its_own_and_nothing_shows_nothing() {
         let sim = crate::orders::testing::fresh();
         assert_eq!(
-            wanted(&sim, &[], Some(1), &Selection::Flare(7), None),
+            wanted(&sim, &[], &Selection::Flare(7), None),
             Some(Mode::SimpleActor(Actor::Flare(7)))
         );
-        assert_eq!(wanted(&sim, &[], Some(1), &Selection::Nothing, None), None);
+        assert_eq!(wanted(&sim, &[], &Selection::Nothing, None), None);
     }
 
     #[test]
@@ -3121,8 +3189,8 @@ mod tests {
         assert_eq!(owning(&sim, Target::Building(0)), Some(0));
         let alone = Some((0, Target::Building(0)));
         assert!(matches!(
-            wanted(&sim, &[], Some(1), &Selection::Building(0), alone),
-            Some(Mode::SimpleActor(Actor::Building(0, _)))
+            wanted(&sim, &[], &Selection::Building(0), alone),
+            Some(Mode::SimpleActor(Actor::Building(0)))
         ));
         // Packed back into its truck, it's the organization's no more.
         sim.organizations[0].unpacked_into = None;
@@ -3142,6 +3210,59 @@ mod tests {
         let building = Some(sim.position(Target::Building(0)));
         assert_eq!(centred(&sim, Says::Organization(0)), building);
         assert_eq!(centred(&sim, Says::Building(0)), building);
+    }
+
+    #[test]
+    fn a_battleships_queue_shows_to_its_side_and_is_called_off_from_its_panel() {
+        // `recruiting#battleship-queue`, `object-display#description-gives-way-to-queue`
+        let mut rules = tgsim::Rules::default();
+        (rules.recruit_lists).insert("ship".into(), vec!["marines".into()]);
+        let mut sim = crate::orders::testing::fresh_by(rules);
+        // Organization 0, player 1's, a lone ship.
+        sim.organizations[0].template = "ship".into();
+        let u = sim.organizations[0].units[0];
+        sim.units[u].template = "ship".into();
+        let selected = Selection::Organizations(vec![0]);
+        let mode = wanted(&sim, &[], &selected, None).unwrap();
+        assert!(matches!(mode, Mode::SimpleActor(Actor::Organization(0))));
+        let of = Recruiter::Unit(u);
+        assert_eq!(queue_shown(&sim, Some(1), &mode), (Some(of), Vec::new()));
+        let research = tgdata::Research {
+            technology: "marines".into(),
+            grant: tgdata::Grant::Side,
+            seconds: 4.0,
+            cost: Default::default(),
+            structures: Vec::new(),
+            structures_any: false,
+            properties: Vec::new(),
+            properties_any: false,
+        };
+        let commission = tgsim::Commission {
+            work: tgsim::Work::Research(research),
+            seconds: 4.0,
+            paid: 0.0,
+            to: None,
+            held: false,
+            id: 7,
+        };
+        sim.yards.push(tgsim::Yard {
+            unit: u,
+            queue: [commission].into(),
+            progress: 1.0,
+            paused: None,
+        });
+        let marines = vec!["marines".to_string()];
+        assert_eq!(queue_shown(&sim, Some(1), &mode), (Some(of), marines));
+        assert_eq!(measure(&sim, Fill::Progress(of)), (25.0, 100.0));
+        // Its enemy sees no queue, so its description stays.
+        assert_eq!(queue_shown(&sim, Some(2), &mode), (Some(of), Vec::new()));
+        assert!(matches!(
+            of.cancel(&sim, 7),
+            tgsim::Command::CancelFrom {
+                organization: 0,
+                commission: 7
+            }
+        ));
     }
 
     /// A match whose player 1 has a relay, building 0, unpacked from its
