@@ -1,7 +1,8 @@
 #!/bin/sh
 # Rebuilds the README's screenshots in docs/screenshots/: those from the game
 # each set up by a script of console commands, and the editor's with a window
-# open on an object. Name some to rebuild only those.
+# open on an object. Name some to rebuild only those. K2's, named k2-*, are
+# shot from the folder K2_INSTALL names, and skipped without it.
 #
 #   tools/screenshots.sh "/path/to/Axis and Allies 2004" [name...]
 #
@@ -33,6 +34,7 @@ fi
 [ $# -ge 1 ] || usage
 game=$1
 shift
+k2=${K2_INSTALL:-}
 only=" $* "
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
@@ -68,6 +70,21 @@ wanted() {
     [ "$only" = "  " ] || case $only in *" $1 "*) true ;; *) false ;; esac
 }
 
+# play <name>: the program and game folder a scene is shot from, as "$prog"
+# and "$dir", or false for a K2 scene with no K2 to shoot it from.
+play() {
+    case $1 in
+    k2-*)
+        prog=$bin/k2 dir=$k2
+        if [ -z "$k2" ]; then
+            echo "skipping $1: K2_INSTALL isn't set" >&2
+            return 1
+        fi
+        ;;
+    *) prog=$bin/aa dir=$game ;;
+    esac
+}
+
 # taken <name>: the scene's frame is in $work/<name>.png. For the README it's
 # cropped into docs/screenshots/; when comparing it's kept as this take.
 taken() {
@@ -97,7 +114,7 @@ options() {
 # `advance`.
 game() {
     cat >"$work/$1.txt"
-    wanted "$1" || return 0
+    wanted "$1" && play "$1" || return 0
     hud=${4:-modern}
     # The game reads an options file it can't make sense of as the defaults.
     case $hud in
@@ -107,15 +124,15 @@ game() {
         exit 2
         ;;
     esac
-    shoot "$1" "$bin/aa" "$game" "$2" --dev --exec "$work/$1.txt" --shot-after "${3:-0}" \
+    shoot "$1" "$prog" "$dir" "$2" --dev --exec "$work/$1.txt" --shot-after "${3:-0}" \
         --options "$(options "$hud")" --screenshot "$work/$1.png"
 }
 
 # menus <name> [hud], with the script on stdin, which starts from the first menu.
 menus() {
     cat >"$work/$1.txt"
-    wanted "$1" || return 0
-    shoot "$1" "$bin/aa" "$game" --dev --exec "$work/$1.txt" --options "$(options "${2:-modern}")" \
+    wanted "$1" && play "$1" || return 0
+    shoot "$1" "$prog" "$dir" --dev --exec "$work/$1.txt" --options "$(options "${2:-modern}")" \
         --screenshot "$work/$1.png"
 }
 
@@ -204,13 +221,30 @@ click lobby.side3.general
 EOF
 
     editor berlin-editor '(2v2)Berlin' 0.235,0.26,70,0.785,0.75 12193
+
+    menus k2-main-menu </dev/null
+
+    game k2-battleground '(1v1)Battleground' </dev/null
+
+    # Three of the Drauga's companies meet two of the Gauri's.
+    game k2-skirmish '(1v1)Battleground' 2.5 <<'EOF'
+create company_swordsman 66 318
+create company_lancer 72 316
+create company_bowman 62 322
+placementkingdom kingdom_1
+create company_juggernaut 72 306
+create company_pikeman 78 308
+advance 4
+lookat 68 316
+zoom 0.6
+EOF
 }
 
 # build <checkout> [cargo options...]
 build() {
     checkout=$1
     shift
-    cargo build --release -p aa -p tgeditor --manifest-path "$checkout/Cargo.toml" "$@"
+    cargo build --release -p aa -p k2 -p tgeditor --manifest-path "$checkout/Cargo.toml" "$@"
 }
 
 # Stops if any scene couldn't be shot, saying which and from what.
