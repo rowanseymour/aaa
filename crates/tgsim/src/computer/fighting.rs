@@ -429,6 +429,24 @@ fn recover(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
 /// recover at lie within: [computer-players#recover-place].
 const RECOVER_REACH: f32 = 0.9;
 
+/// How far apart the rings of spots a point to recover at is moved to,
+/// and how many there are: [computer-players#recover-spot].
+const RECOVER_SPOT_STEP: f32 = 2.0;
+const RECOVER_SPOT_RINGS: u32 = 2;
+
+/// The first spot, of `at` and rings round it, where the organization at
+/// `r`'s leader alone could stand, on the same stretch of ground as it
+/// and clear of buildings and scenery: units don't count.
+fn recover_spot(world: &World, r: usize, at: [f32; 2]) -> Option<[f32; 2]> {
+    let leader = &world.units[world.leading(r)];
+    let (from, facing, domain) = (leader.position, leader.facing, leader.domain);
+    crate::summons::rings(at, facing, RECOVER_SPOT_STEP, RECOVER_SPOT_RINGS).find(|&spot| {
+        let shape = crate::delivery::spot(spot, facing, leader.shape);
+        world.pathing.joined(domain, from, spot)
+            && world.pathing.room_for(&shape, domain, world.obstacles())
+    })
+}
+
 /// Where the organization at `r` goes to recover: nowhere if it's in
 /// supply and nothing's fighting it, the place it chose before while that
 /// holds, else the best of points round supply providers that are in its
@@ -467,6 +485,9 @@ fn recover_order(planner: &mut Planner, picture: &Picture, r: usize) -> Option<C
                 let a = planner.chance() * std::f32::consts::TAU;
                 let d = planner.chance() * RECOVER_REACH * range;
                 let at = crate::at_angle(around, a, d);
+                let Some(at) = recover_spot(world, r, at) else {
+                    continue;
+                };
                 if !world.supplied(picture.player, at) {
                     continue;
                 }
@@ -1015,7 +1036,7 @@ fn share_out(
 mod tests {
     use tgdata::sai::{DefendPriority, DistanceFactor};
 
-    use super::{defend_priority, distance_factor};
+    use super::{defend_priority, distance_factor, recover_spot};
     use crate::computer::picture::Picture;
 
     #[test]
@@ -1066,5 +1087,28 @@ mod tests {
         assert_eq!(defend_priority(&picture, &d, region, 100.0), 40.0);
         picture.friendly[region] = 1.0;
         assert_eq!(defend_priority(&picture, &d, region, 100.0), 20.0);
+    }
+
+    #[test]
+    fn a_point_to_recover_at_moves_to_where_the_leader_fits() {
+        let mut w = crate::testing::division();
+        let leader = w.leading(1);
+        w.units[leader].facing = [0.0, 1.0];
+        let at = [40.0, 40.0];
+        assert_eq!(recover_spot(&w, 1, at), Some(at));
+        // A house over it and the first ring: the first spot of the
+        // second ring, the way the leader faces.
+        w.add_buildings(&[crate::testing::building(90, 1, at)]);
+        assert_eq!(recover_spot(&w, 1, at), Some([40.0, 44.0]));
+        // One too big to get out of within the rings: nowhere.
+        let mut big = crate::testing::building(91, 1, at);
+        let o = big.obstacle.as_mut().unwrap();
+        let wide = tgdata::Shape::Rect {
+            width: 12.0,
+            height: 12.0,
+        };
+        (o.shape, o.soft) = (wide, wide);
+        w.add_buildings(&[big]);
+        assert_eq!(recover_spot(&w, 1, at), None);
     }
 }
