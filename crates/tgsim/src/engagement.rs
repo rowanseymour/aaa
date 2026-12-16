@@ -1860,8 +1860,9 @@ mod tests {
     fn a_unit_going_to_a_building_aims_at_the_nearest_point_of_its_outline() {
         // A house from 17 to 23 across and 27 to 33 up, and a shed, far
         // off or up against the house's south side.
-        let sent = |shed: [f32; 2]| {
+        let sent = |shed: [f32; 2], from: [f32; 2]| {
             let mut w = siege(&[building(1, 2, [20.0, 30.0]), building(2, 2, shed)]);
+            (w.units[0].position, w.units[0].previous) = (from, from);
             w.units[0].target = Some(Target::Building(0));
             w.units[0].closing = Some(1.0);
             w.close_in();
@@ -1873,11 +1874,12 @@ mod tests {
             w.close_in();
             w.units[0].course.path[0]
         };
-        // From 10,10 that's its near corner.
-        let mut w = sent([40.0, 40.0]);
-        assert_eq!(w.units[0].course.path[0], [17.0, 27.0]);
-        // Further along, he keeps that aim till he next looks.
-        assert_eq!(further(&mut w, 0.5), [17.0, 27.0]);
+        // From 10,10 that's its near corner, so its position is his aim.
+        let mut w = sent([40.0, 40.0], [10.0, 10.0]);
+        assert_eq!(w.units[0].course.path[0], [20.0, 30.0]);
+        // Further along, he keeps that aim till he next looks, and then
+        // has a point along its side.
+        assert_eq!(further(&mut w, 0.5), [20.0, 30.0]);
         assert_eq!(further(&mut w, 0.0), [19.0, 27.0]);
         // The same aim at a look is no new plan.
         w.units[0].course.path.push([19.0, 21.0]);
@@ -1885,8 +1887,8 @@ mod tests {
         assert_eq!(w.units[0].course.path.len(), 2);
         // No room on a point counts only once he's on his way: then the
         // house's own position is his aim.
-        let mut w = sent([19.0, 25.0]);
-        assert_eq!(w.units[0].course.goal, Some([17.0, 27.0]));
+        let mut w = sent([19.0, 25.0], [18.0, 10.0]);
+        assert_eq!(w.units[0].course.goal, Some([18.0, 27.0]));
         further(&mut w, 0.0);
         assert_eq!(w.units[0].course.goal, Some([20.0, 30.0]));
     }
@@ -1910,16 +1912,23 @@ mod tests {
         assert_eq!(moved(&mut w, 7.0, 0.5), [10.0, 30.0]);
         assert_eq!(moved(&mut w, 7.0, 0.0), [17.0, 30.0]);
         // A thing with a rectangle for a soft shape is aimed at by the
-        // point of it nearest him.
+        // point of it nearest him along a side, and by its position from
+        // off a corner.
         w.units[1].fighter_mut().soft = tgdata::Shape::Rect {
             width: 4.0,
             height: 4.0,
         };
-        w.units[0].halt();
-        (w.units[0].closing, w.units[0].approaching) = (Some(4.0), None);
-        w.close_in();
-        let aim = w.units[0].course.goal.unwrap();
-        assert!(aim[0] == 15.0 && aim[1] == 28.0, "{aim:?}");
+        let from = w.units[0].position;
+        let mut aimed = |from: [f32; 2]| {
+            w.units[0].halt();
+            (w.units[0].position, w.units[0].previous) = (from, from);
+            (w.units[0].closing, w.units[0].approaching) = (Some(4.0), None);
+            w.close_in();
+            w.units[0].course.goal.unwrap()
+        };
+        assert!(from[0] < 15.0 && from[1] < 28.0, "{from:?}");
+        assert_eq!(aimed(from), [17.0, 30.0]);
+        assert_eq!(aimed([16.0, from[1]]), [16.0, 28.0]);
     }
 
     #[test]

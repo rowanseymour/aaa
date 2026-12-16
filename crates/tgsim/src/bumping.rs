@@ -34,6 +34,12 @@ const IGNORED_FOR: f32 = 2.0;
 /// it's swept along a line.
 const SWEEP_SPACING: f32 = 0.25;
 
+/// How far off a map axis a rectangle's facing can be for it still to
+/// be square to the map ([movement#going-round]).
+///
+/// [movement#going-round]: ../../../docs/spec/movement.toml
+const SQUARE_TO_MAP: f32 = 0.0001;
+
 /// What's in a unit's way.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Blocker {
@@ -307,6 +313,13 @@ impl World {
     /// Has the unit at `u`, whose step `b` was in the way of, do what it
     /// does about it.
     pub(crate) fn blocked(&mut self, around: &Surroundings, u: usize, b: Blocker) {
+        // Close enough to what it was moved onto, it stays where it was
+        // stopped ([movement#lone-unit-onto-thing]).
+        //
+        // [movement#lone-unit-onto-thing]: ../../../docs/spec/movement.toml
+        if self.stays_close_enough(u) {
+            return;
+        }
         match b {
             Blocker::Unit(v) if self.units[v].moving() => self.unit_in_the_way(around, u, v),
             _ => self.bumped(around, u, b),
@@ -612,16 +625,24 @@ fn sidesteps(
             let [fx, fy] = obstacle.facing;
             let along = [fx, fy];
             let across = [fy, -fx];
+            // Turned off the map's axes, it's cleared by its bounding
+            // circle.
+            let square = fx.abs().min(fy.abs()) <= SQUARE_TO_MAP;
+            let half = |size: f32| match square {
+                true => size / 2.0,
+                false => bounding_radius(obstacle.shape),
+            };
             // Its soft circle wholly short of a side, it has only as far
             // to go towards it as brings the circle to touch its line.
             let clear = |axis: [f32; 2], half: f32| {
                 let p = dot(off, axis);
                 let reach = half + soft;
-                let forward = if p < -reach { -reach - p } else { reach - p };
-                let backward = if p > reach { p - reach } else { reach + p };
+                let past = reach + CORNER_CLEAR;
+                let forward = if p < -reach { -reach - p } else { past - p };
+                let backward = if p > reach { p - reach } else { past + p };
                 (axis, forward, backward)
             };
-            vec![clear(across, width / 2.0), clear(along, height / 2.0)]
+            vec![clear(across, half(width)), clear(along, half(height))]
         }
     };
     let behind =

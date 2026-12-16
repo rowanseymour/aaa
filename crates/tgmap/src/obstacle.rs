@@ -63,6 +63,25 @@ impl Obstacle {
         crate::from_local(self.position, self.facing, local)
     }
 
+    /// Where something at `from` going to it is aimed
+    /// ([movement#move-to-thing-aim]): the point of a rectangle nearest
+    /// `from` when that lies along a side, and its position when that's
+    /// a corner, `from` being beyond two sides' lines or within a hair of
+    /// it, as for any other shape.
+    ///
+    /// [movement#move-to-thing-aim]: ../../../docs/spec/movement.toml
+    pub fn aim_from(&self, from: [f32; 2]) -> [f32; 2] {
+        let Shape::Rect { width, height } = self.shape else {
+            return self.position;
+        };
+        let [across, along] = crate::to_local(self.position, self.facing, from);
+        let beyond = |at: f32, size: f32| at.abs() >= size / 2.0 - HAIR;
+        match beyond(across, width) && beyond(along, height) {
+            true => self.position,
+            false => self.nearest(from),
+        }
+    }
+
     /// Whether it and `other` are in each other's way, by the pair of
     /// shapes they are: "Shapes overlapping" in `docs/spec/objects.toml`.
     pub fn overlaps(&self, other: &Obstacle) -> bool {
@@ -189,6 +208,25 @@ impl Obstacle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn something_going_to_a_rectangle_is_aimed_at_a_side_or_from_off_a_corner_its_position() {
+        let shape = Shape::Rect {
+            width: 10.0,
+            height: 6.0,
+        };
+        let block = Obstacle::new([40.0, 50.0], [0.0, 1.0], shape);
+        // Level with a side, the point of it nearest.
+        assert_eq!(block.aim_from([20.0, 51.0]), [35.0, 51.0]);
+        assert_eq!(block.aim_from([41.0, 70.0]), [41.0, 53.0]);
+        // Beyond two sides' lines, or within a hair of it, its position.
+        assert_eq!(block.aim_from([20.0, 60.0]), [40.0, 50.0]);
+        assert_eq!(block.aim_from([20.0, 52.99995]), [40.0, 50.0]);
+        assert_eq!(block.aim_from([20.0, 52.99]), [35.0, 52.99]);
+        // Any other shape, its position.
+        let round = Obstacle::new([40.0, 50.0], [0.0, 1.0], Shape::Circle { radius: 3.0 });
+        assert_eq!(round.aim_from([20.0, 51.0]), [40.0, 50.0]);
+    }
 
     #[test]
     fn overlaps() {
