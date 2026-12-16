@@ -1662,9 +1662,11 @@ impl World {
     }
 
     /// Whether the unit at `u` has got to `goal`: within `reach`, or for
-    /// one going to a thing that blocks tiles, with its outline within
-    /// [`EXACT_REACH`] of that thing's.
-    fn got_to(&self, u: usize, goal: [f32; 2], reach: f32) -> bool {
+    /// one going to a thing that blocks tiles, with its soft shape within
+    /// [`EXACT_REACH`] of that thing's ([movement#arrival-by-outline]).
+    ///
+    /// [movement#arrival-by-outline]: ../../../docs/spec/movement.toml
+    pub(crate) fn got_to(&self, u: usize, goal: [f32; 2], reach: f32) -> bool {
         let unit = &self.units[u];
         // Units don't block tiles, however much ground they cover.
         let blocking = |t: crate::Target| match t {
@@ -1673,7 +1675,7 @@ impl World {
         };
         within(unit.position, goal, reach)
             || (self.going_onto(u).filter(|&t| blocking(t)))
-                .and_then(|t| self.gap(crate::Target::Unit(u), t))
+                .and_then(|t| self.soft_gap(crate::Target::Unit(u), t))
                 .is_some_and(|gap| gap <= EXACT_REACH)
     }
 
@@ -1752,14 +1754,14 @@ impl World {
         self.plan_without(u, to, true, fresh, t)
     }
 
-    /// As [`plan`](Self::plan), for the unit at `u` leading its regiment:
-    /// one moved onto a building plans with the building left out
-    /// ([movement#regiment-onto-thing]).
+    /// As [`plan`](Self::plan), for the unit at `u` leading its regiment
+    /// or on its own: moved onto a building, it plans with the building
+    /// left out ([movement#destination-made-standable]).
     ///
-    /// [movement#regiment-onto-thing]: ../../../docs/spec/movement.toml
+    /// [movement#destination-made-standable]: ../../../docs/spec/movement.toml
     fn plan_led(&mut self, u: usize, to: [f32; 2], exact: bool, fresh: bool) -> Option<Route> {
         let r = self.units[u].organization;
-        match self.moved_onto(r).filter(|_| !self.lone(r)) {
+        match self.moved_onto(r) {
             Some(t) => self.plan_without(u, to, exact, fresh, t),
             None => self.plan(u, to, exact, fresh),
         }
@@ -2269,6 +2271,11 @@ impl World {
         let again = (!there && ways < WAYS_TRIED)
             .then(|| match onto {
                 Some(t) => self.plan_onto(u, goal, t, false),
+                // Only a unit on its own plans its own way onto what it
+                // was moved onto.
+                None if self.lone(self.units[u].organization) => {
+                    self.plan_led(u, goal, exact, false)
+                }
                 None => self.plan(u, goal, exact, false),
             })
             .flatten();

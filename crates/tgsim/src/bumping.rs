@@ -263,8 +263,21 @@ impl World {
         &self,
         around: &Surroundings,
         u: usize,
+        line: ([f32; 2], [f32; 2]),
+        others: Others,
+    ) -> bool {
+        self.drives_clear_but(around, u, line, others, None)
+    }
+
+    /// As [`drives_clear`](Self::drives_clear), with the building or
+    /// scenery `except` no obstacle.
+    fn drives_clear_but(
+        &self,
+        around: &Surroundings,
+        u: usize,
         (from, to): ([f32; 2], [f32; 2]),
         others: Others,
+        except: Option<Blocker>,
     ) -> bool {
         let unit = &self.units[u];
         let Some(shape) = unit.shape.filter(|_| !unit.ethereal) else {
@@ -278,13 +291,14 @@ impl World {
         let steps = (apart / spacing).ceil().max(1.0) as u32;
         (1..=steps).all(|s| {
             let at = crate::lerp(from, to, s as f32 / steps as f32);
-            (around.blocker(
+            (around.blocker_but(
                 &self.pathing,
                 units,
                 unit,
                 (at, facing),
                 Some(&here),
                 others,
+                except,
             ))
             .is_none()
         })
@@ -362,6 +376,10 @@ impl World {
         let own = unit.course.detours > 0;
         let onto = self.onto_left_out(u);
         if matches!(b, Blocker::Unit(_)) || own || self.room_at(around, u, next, onto) {
+            // Blocked on its way round, it works a way round out afresh.
+            if own {
+                self.drop_detours(u);
+            }
             self.go_round(around, u, b);
             return;
         }
@@ -408,7 +426,7 @@ impl World {
     ///
     /// [movement#destination-made-standable]: ../../../docs/spec/movement.toml
     fn onto_left_out(&self, u: usize) -> Option<usize> {
-        match self.units[u].course.onto {
+        match self.going_onto(u) {
             Some(Target::Building(b)) if self.buildings[b].obstacle.is_some() => Some(b),
             _ => None,
         }
@@ -496,34 +514,23 @@ impl World {
         };
         let soft = self.soft_shape(u).map_or(0.0, bounding_radius);
         let step = unit.speed * unit.course.pace * self.step();
-        for side in sidesteps(&obstacle, at, way, next, soft, step) {
-            let end = [at[0] + side[0], at[1] + side[1]];
-            let out = normalised([end[0] - obstacle.position[0], end[1] - obstacle.position[1]]);
-            let point = out.map_or(end, |[ox, oy]| [end[0] + ox * soft, end[1] + oy * soft]);
-            if !self.drives_clear(around, u, (at, point), Others::All) {
-                continue;
-            }
-            let mut points = vec![point];
-            let square = normalised(side).is_some_and(|s| dot(s, way).abs() < FRAC_1_SQRT_2);
-            if square {
-                let level = dot(
-                    [
-                        obstacle.position[0] - point[0],
-                        obstacle.position[1] - point[1],
-                    ],
-                    way,
-                );
-                let past = crate::geometry::ahead(point, way, level.max(step));
-                if self.drives_clear(around, u, (point, past), Others::All) {
-                    points.push(past);
-                }
-            }
+        // The thing it's going to is no bar to the lines it tests
+        // ([movement#blocked-by-own-destination]).
+        //
+        // [movement#blocked-by-own-destination]: ../../../docs/spec/movement.toml
+        let onto = self.onto_left_out(u).map(Blocker::Building);
+        let clear =
+            |line: ([f32; 2], [f32; 2])| self.drives_clear_but(around, u, line, Others::All, onto);
+        let found = sidesteps(&obstacle, at, way, next, soft, step)
+            .into_iter()
+            .find_map(|side| sidestep_points(&obstacle, at, side, way, soft, step, clear));
+        if let Some(points) = found {
             self.detour_by(u, &points);
             return;
         }
         let ahead = normalised([next[0] - at[0], next[1] - at[1]])
             .map(|d| crate::geometry::ahead(at, d, 2.0 * step));
-        if ahead.is_some_and(|p| self.drives_clear(around, u, (at, p), Others::All)) {
+        if ahead.is_some_and(|p| clear((at, p))) {
             return;
         }
         if let Blocker::Unit(v) = b
@@ -606,9 +613,14 @@ fn sidesteps(
             let [fx, fy] = obstacle.facing;
             let along = [fx, fy];
             let across = [fy, -fx];
+            // Its soft circle wholly short of a side, it has only as far
+            // to go towards it as brings the circle to touch its line.
             let clear = |axis: [f32; 2], half: f32| {
                 let p = dot(off, axis);
-                (axis, half + soft - p, half + soft + p)
+                let reach = half + soft;
+                let forward = if p < -reach { -reach - p } else { reach - p };
+                let backward = if p > reach { p - reach } else { reach + p };
+                (axis, forward, backward)
             };
             vec![clear(across, width / 2.0), clear(along, height / 2.0)]
         }
@@ -643,6 +655,101 @@ fn sidesteps(
         .collect();
     options.sort_by(|a, b| libm::hypotf(a[0], a[1]).total_cmp(&libm::hypotf(b[0], b[1])));
     options
+}
+
+/// How much further out than its soft radius a unit's sidestep point is
+/// from a rectangle's corner.
+const CORNER_CLEAR: f32 = 0.0001;
+
+/// The points a unit at `at`, going `way`, drives to on the sidestep
+/// `side` round `obstacle`, if that works: its lines `clear`
+/// ([movement#going-round]). The first is the sidestep's end pushed out
+/// from a round obstacle's centre by `soft`, the unit's soft radius. For a
+/// rectangle it's off a corner: where the end is nearest a side, the
+/// corner that side ends in the way the unit was going; where it's
+/// nearest a corner, that corner, or the end itself if the point off the
+/// corner is under a `step` away, behind the unit or out of reach. A
+/// first point square to the unit's way, or behind it, is followed by a
+/// second, on past the obstacle.
+///
+/// [movement#going-round]: ../../../docs/spec/movement.toml
+fn sidestep_points(
+    obstacle: &Obstacle,
+    at: [f32; 2],
+    side: [f32; 2],
+    way: [f32; 2],
+    soft: f32,
+    step: f32,
+    clear: impl Fn(([f32; 2], [f32; 2])) -> bool,
+) -> Option<Vec<[f32; 2]>> {
+    let dir = normalised(side)?;
+    let end = [at[0] + side[0], at[1] + side[1]];
+    let turned = |[x, y]: [f32; 2]| [-y, x];
+    let (point, level_with) = match obstacle.shape {
+        Shape::Rect { width, height } => {
+            let half = [width / 2.0, height / 2.0];
+            let frame = |v: [f32; 2]| tgmap::to_local([0.0, 0.0], obstacle.facing, v);
+            let placed = |v: [f32; 2]| tgmap::from_local(obstacle.position, obstacle.facing, v);
+            let local = tgmap::to_local(obstacle.position, obstacle.facing, end);
+            let beyond = [local[0].abs() - half[0], local[1].abs() - half[1]];
+            let off = |corner: [f32; 2]| {
+                let reach = soft + CORNER_CLEAR;
+                let out = normalised(corner).map_or([0.0, 0.0], |[x, y]| [x * reach, y * reach]);
+                placed([corner[0] + out[0], corner[1] + out[1]])
+            };
+            if beyond[0] > 0.0 && beyond[1] > 0.0 {
+                let corner = [half[0].copysign(local[0]), half[1].copysign(local[1])];
+                let point = off(corner);
+                let to = [point[0] - at[0], point[1] - at[1]];
+                let taken = distance(at, point) >= step && dot(to, way) >= 0.0;
+                match taken && clear((at, point)) {
+                    true => (point, placed(corner)),
+                    false => (end, placed(corner)),
+                }
+            } else {
+                // The side it's nearest, and the end of it the unit was
+                // going towards; going dead along the sidestep, the end
+                // a quarter turn from that.
+                let i = usize::from(beyond[1] >= beyond[0]);
+                let j = 1 - i;
+                let going = frame(way)[j];
+                let lean = match going.abs() > 1e-6 {
+                    true => going,
+                    false => frame(turned(dir))[j],
+                };
+                let mut corner = [0.0; 2];
+                corner[i] = half[i].copysign(local[i]);
+                corner[j] = half[j].copysign(lean);
+                (off(corner), placed(corner))
+            }
+        }
+        _ => {
+            let out = normalised([end[0] - obstacle.position[0], end[1] - obstacle.position[1]]);
+            let point = out.map_or(end, |[ox, oy]| [end[0] + ox * soft, end[1] + oy * soft]);
+            (point, obstacle.position)
+        }
+    };
+    if !clear((at, point)) {
+        return None;
+    }
+    let mut points = vec![point];
+    let to = normalised([point[0] - at[0], point[1] - at[1]]);
+    if to.is_none_or(|to| dot(to, way) < FRAC_1_SQRT_2) {
+        // Square to the sidestep, on the side the unit was going, far
+        // enough to come level with the obstacle's centre or corner.
+        let across = turned(dir);
+        let across = match dot(across, way) >= 0.0 {
+            true => across,
+            false => [-across[0], -across[1]],
+        };
+        let level = dot([level_with[0] - point[0], level_with[1] - point[1]], across);
+        let past = crate::geometry::ahead(point, across, level.max(step));
+        if !clear((point, past)) {
+            return None;
+        }
+        points.push(past);
+    }
+    Some(points)
 }
 
 #[cfg(test)]
@@ -765,6 +872,45 @@ mod tests {
         // Another building on the point still leaves it no room.
         let path = sent(&mut w, Some(Target::Building(1)));
         assert_ne!(path[0], [10.0, 30.0], "{path:?}");
+    }
+
+    #[test]
+    fn a_sidestep_round_a_square_is_to_a_point_off_one_of_its_corners() {
+        // A house from 7 to 13 across and 17 to 23 up, a man of soft
+        // radius 0.5 below its south side, going north.
+        let house = Obstacle::new(
+            [10.0, 20.0],
+            [0.0, -1.0],
+            Shape::Rect {
+                width: 6.0,
+                height: 6.0,
+            },
+        );
+        let (at, north) = ([9.0, 16.0], [0.0, 1.0]);
+        let out = (0.5 + CORNER_CLEAR) * FRAC_1_SQRT_2;
+        let near = |a: [f32; 2], b: [f32; 2]| within(a, b, 1e-4);
+        // Along the side to past its west end: off the south-west corner,
+        // then north to come level with it.
+        let points = sidestep_points(&house, at, [-2.5, 0.0], north, 0.5, 0.1, |_| true).unwrap();
+        assert_eq!(points.len(), 2, "{points:?}");
+        assert!(near(points[0], [7.0 - out, 17.0 - out]), "{points:?}");
+        assert!(near(points[1], [7.0 - out, 17.0]), "{points:?}");
+        // The line there blocked, the sidestep's own end serves, if the
+        // way to it is clear.
+        let end_only = |(_, to): ([f32; 2], [f32; 2])| to[1] <= 16.0;
+        let points = sidestep_points(&house, at, [-2.5, 0.0], north, 0.5, 0.1, end_only);
+        assert_eq!(points, None);
+        let not_corner = |(_, to): ([f32; 2], [f32; 2])| !near(to, [7.0 - out, 17.0 - out]);
+        let points = sidestep_points(&house, at, [-2.5, 0.0], north, 0.5, 0.1, not_corner).unwrap();
+        assert!(near(points[0], [6.5, 16.0]), "{points:?}");
+        // Straight at the side, the end nearest that side: off the corner
+        // a quarter turn from the way it's going.
+        let points = sidestep_points(&house, at, [0.0, 0.5], north, 0.5, 0.1, |_| true).unwrap();
+        assert!(near(points[0], [7.0 - out, 17.0 - out]), "{points:?}");
+        // Leaning east, it's the east corner.
+        let east = normalised([1.0, 1.0]).unwrap();
+        let points = sidestep_points(&house, at, [0.0, 0.5], east, 0.5, 0.1, |_| true).unwrap();
+        assert!(near(points[0], [13.0 + out, 17.0 - out]), "{points:?}");
     }
 
     #[test]
