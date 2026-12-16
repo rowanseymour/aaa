@@ -355,7 +355,7 @@ mod tests {
             // Against that side, by its blocking circle of 0.8, having
             // slid a short way along it.
             assert!(at[1] <= side - 0.8 && at[1] > side - 1.0, "{size}: {at:?}");
-            assert!((at[0] - 38.0).abs() < 3.0, "{size}: {at:?}");
+            assert!((at[0] - 38.0).abs() < 1.5, "{size}: {at:?}");
         }
     }
 
