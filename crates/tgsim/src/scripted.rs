@@ -831,7 +831,8 @@ mod tests {
         run(&mut w, 2.0 + 2.0 * TICK);
         assert_eq!(w.units[1].course.goal, Some([11.0, 10.0]));
         run(&mut w, 10.0);
-        assert!(near(w.units[1].position, [11.0, 10.0]));
+        let at = w.units[1].position;
+        assert!(distance(at, [11.0, 10.0]) < 0.01, "{at:?}");
     }
 
     #[test]

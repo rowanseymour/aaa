@@ -9,8 +9,8 @@ use crate::astray::Errand;
 use crate::bumping::Surroundings;
 use crate::follow::NEW_AIM;
 use crate::{
-    CONTACT, Footing, Mind, Order, Piece, Relation, Step, Target, Unreached, World,
-    bounding_radius, distance, drifted, heading, within, within_strictly,
+    CONTACT, Footing, Mind, Order, PURSUIT_DRIFT, Piece, Relation, Step, Target, Unreached, World,
+    bounding_radius, distance, drifted, heading, squared_distance, within, within_strictly,
 };
 
 /// How far inside its reach a man closing in on a thing has to come
@@ -441,9 +441,8 @@ impl World {
     /// within the range it's going for. One whose target is gone stops
     /// where it is to take on the next, and goes back to its place only
     /// once there's nothing left to pick. Its way is planned afresh only
-    /// once the target has drifted [`PURSUIT_DRIFT`](crate::PURSUIT_DRIFT) off where it was
-    /// headed, and one that found no way there tries again only then,
-    /// once it's moved or after [`UNREACHED_RETRY`].
+    /// once its aim has changed, and one that found no way there tries
+    /// again only then, once it's moved or after [`UNREACHED_RETRY`].
     pub(crate) fn close_in(&mut self) {
         // What's around, found once for all that look this tick.
         let mut around = None;
@@ -494,39 +493,52 @@ impl World {
                     continue;
                 }
             };
-            // A building's aim, the point of its soft shape nearest him,
-            // is worked out at his looks, and any change in it is a new
-            // one ([movement#move-to-thing-aim]).
+            // His aim, the point of the thing's soft shape nearest him,
+            // is worked out at his looks ([movement#move-to-thing-aim]).
             //
             // [movement#move-to-thing-aim]: ../../../docs/spec/movement.toml
             let moving = !unit.course.path.is_empty();
-            let fixed = matches!(t, Target::Building(_));
-            if fixed && moving && unit.look != 0.0 {
+            if moving && unit.look != 0.0 {
                 continue;
             }
-            let goal = match t {
-                Target::Building(b) => {
-                    let aim = self.outline_aim(b, unit.position);
-                    let left_out = self.buildings[b].obstacle.is_some().then_some(b);
-                    // On his way, with no room on that point for
-                    // something else, the building's own position.
-                    let no_room = moving && {
-                        let around = around.get_or_insert_with(|| Surroundings::new(self));
-                        !self.room_at(around, u, aim, left_out)
-                    };
-                    match no_room {
-                        true => self.position(t),
-                        false => aim,
-                    }
-                }
-                Target::Unit(_) => self.position(t),
+            let there = self.position(t);
+            let (aim, left_out) = match t {
+                Target::Building(b) => (
+                    self.outline_aim(b, unit.position),
+                    self.buildings[b].obstacle.is_some().then_some(b),
+                ),
+                Target::Unit(v) => (self.unit_outline_aim(v, unit.position), None),
             };
+            // On his way, with no room on that point for something else,
+            // the thing's own position.
+            let no_room = moving && aim != there && {
+                let around = around.get_or_insert_with(|| Surroundings::new(self));
+                !self.room_at(around, u, aim, left_out)
+            };
+            let goal = if no_room { there } else { aim };
+            // Any change is a new aim on a thing that never moves. On one
+            // that can it's by how far he has to go, less his own soft
+            // bounding radius, the thing's when aimed at its position,
+            // and the range on the approach of an attack.
+            let fixed = matches!(t, Target::Building(_));
+            let soft = |t: Target| self.any_fighter(t).map_or(0.0, |f| bounding_radius(f.soft));
+            let mut to_go = distance(unit.position, goal) - soft(s);
+            if goal == there {
+                to_go -= soft(t);
+            }
+            if let Target::Unit(v) = t
+                && self.hostile(r, Piece::Organization(self.units[v].organization))
+            {
+                to_go -= range;
+            }
+            let to_go = to_go.max(0.0);
             let near = |at: [f32; 2]| match fixed {
                 true => (at[0] - goal[0]).abs().max((at[1] - goal[1]).abs()) < NEW_AIM,
-                false => !drifted(at, goal, unit.position),
+                false => squared_distance(at, goal) <= PURSUIT_DRIFT * to_go * to_go,
             };
             // A building's by where his route was planned to, which may
-            // end short of it.
+            // end short of it. A route that ends short of a thing that
+            // can move is planned again, till there's no way.
             let headed = match fixed {
                 true => unit.course.goal.filter(|_| moving),
                 false => unit.course.path.first().copied(),
@@ -1789,6 +1801,37 @@ mod tests {
         assert_eq!(w.units[0].course.goal, Some([17.0, 27.0]));
         further(&mut w, 0.0);
         assert_eq!(w.units[0].course.goal, Some([20.0, 30.0]));
+    }
+
+    #[test]
+    fn a_unit_closing_in_takes_a_new_aim_at_its_looks_by_how_far_it_has_to_go() {
+        let mut w = skirmish();
+        w.units[0].target = Some(Target::Unit(1));
+        w.units[0].closing = Some(4.0);
+        w.close_in();
+        assert_eq!(w.units[0].course.path[0], [10.0, 30.0]);
+        let moved = |w: &mut crate::World, by: f32, look: f32| {
+            w.units[1].position = [10.0 + by, 30.0];
+            w.units[0].look = look;
+            w.close_in();
+            w.units[0].course.path[0]
+        };
+        // Some 20 off, with his range of 4 and their shapes taken from
+        // that: 4 aside is no new aim, 7 is one, at his next look.
+        assert_eq!(moved(&mut w, 4.0, 0.0), [10.0, 30.0]);
+        assert_eq!(moved(&mut w, 7.0, 0.5), [10.0, 30.0]);
+        assert_eq!(moved(&mut w, 7.0, 0.0), [17.0, 30.0]);
+        // A thing with a rectangle for a soft shape is aimed at by the
+        // point of it nearest him.
+        w.units[1].fighter_mut().soft = tgdata::Shape::Rect {
+            width: 4.0,
+            height: 4.0,
+        };
+        w.units[0].halt();
+        (w.units[0].closing, w.units[0].approaching) = (Some(4.0), None);
+        w.close_in();
+        let aim = w.units[0].course.goal.unwrap();
+        assert!(aim[0] == 15.0 && aim[1] == 28.0, "{aim:?}");
     }
 
     #[test]
