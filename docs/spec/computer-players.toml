@@ -1039,8 +1039,62 @@ text = '''Strength it has, C: the combat value of the units on the goal and on s
 
 [[topic.rule]]
 id = "strength-worth-curve"
-tags = ["code", "guess"]
-text = '''The goal's worth with those units: its priority × (C ÷ T)^`cv_exponent_under_target` below T; × 1 at T; rising in a straight line to × `cv_max_mult_over_target` at M and no more above. Attacks are then × `congruency_min_multiplier` + (1 − it) × (how much the units come from the same direction)^`congruency_power`, and + `no_primary_supply_bonus` (500) when the side has no supply source left. Then the travel factor and unit preferences ([Weighing goals](#weighing-goals)).'''
+tags = ["code"]
+text = '''The goal's worth with a set of units (the V of [goal-weighing](#goal-weighing)) starts as its priority × (C ÷ T)^`cv_exponent_under_target` below T; × 1 at T; rising in a straight line to × `cv_max_mult_over_target` at M and no more above. C counts as at least 0.01, so a goal with no units is worth next to nothing rather than nothing. A region's or thing's attack goal then takes the congruency multiplier and the no-supply bonus, in that order (below); defend goals take neither.'''
+
+[[topic.rule]]
+id = "attack-congruency"
+tags = ["code"]
+text = '''
+An attack goal's worth is multiplied by `congruency_min_multiplier` + (1 − `congruency_min_multiplier`) × congruency^`congruency_power` (0.6 and 3 in AA), which is less the more its units would come at the target from different sides:
+
+- Each unit of the set gives one direction: the unit-length vector, on the map's plane, from where the unit (a regiment as a whole) stands to the target point. Every unit counts once, whatever its strength or size. A unit 0.0001 or less from the target point gives a zero vector, but still counts as a unit.
+- The target point is the goal's target thing where it stands now; for a region's goal with no thing to aim at (a remembered target), the region's centre.
+- Congruency is the length of the sum of those vectors ÷ the number of units. That is the template's average of each direction's dot product with the average direction, the average direction being made unit length first. It runs from 0 to 1 and is never negative.
+- With no units, or when the vectors sum to exactly zero (a lone unit standing on the target, two units exactly opposite), the multiplier is `congruency_min_multiplier` outright.
+'''
+
+[[topic.rule.example]]
+given = { units = "one, anywhere but on the target" }
+then = { congruency = 1.0, multiplier = 1.0 }
+
+[[topic.rule.example]]
+given = { units = "two, one due east of the target and one due north" }
+then = { congruency = 0.7071, multiplier = 0.7414 }
+
+[[topic.rule.example]]
+given = { units = "two due east of the target and one due west" }
+then = { congruency = 0.3333, multiplier = 0.6148 }
+
+[[topic.rule.example]]
+given = { units = "two, one due east of the target and one standing on it" }
+then = { congruency = 0.5, multiplier = 0.65 }
+
+[[topic.rule.example]]
+given = { units = "two, one due east of the target and one due west" }
+then = { multiplier = 0.6 }
+note = "The vectors cancel exactly."
+
+[[topic.rule.example]]
+given = { units = "none" }
+then = { multiplier = 0.6 }
+
+[[topic.rule]]
+id = "congruency-scope"
+tags = ["code"]
+text = '''
+Which units and goals congruency covers:
+
+- Only the goal's own units count, not those on linked goals, though linked goals share strength ([strength-assigned](#strength-assigned)).
+- It's worked out afresh for every set of units weighed: the units the goal holds, plus the one being tried, or less the one being taken. A gain or loss counted across linked goals ([goal-worth](#goal-worth)) weighs the unit in each linked goal in turn, with that goal's own units and towards that goal's target.
+- A thing's attack goal whose thing no longer exists has no target point and takes no multiplier.
+- Air attack and bombard goals have their own worth ([From the air](#from-the-air), [Bombardment](#bombardment)) and no congruency. A flare only raises an attack goal's priority, so goals raised by flares take the multiplier like any other.
+'''
+
+[[topic.rule]]
+id = "no-primary-supply-bonus"
+tags = ["code"]
+text = '''`[OffensiveCV]`'s `no_primary_supply_bonus` (500 in AA) is added to an attack goal's worth, after the congruency multiplier, while the side has no supply anywhere ([supply-somewhere](#supply-somewhere): neither it nor an ally has a standing source). So V = priority × curve × congruency + bonus, and the unit preferences and travel factor of [goal-weighing](#goal-weighing) then apply to that. It's added for any set of units, an empty one included, and however little the curve gives; only an idle goal (priority 0) gets none. The test is made each time a worth is worked out, on the things standing at that moment. Only region and thing attack goals get it: defend, air attack and bombard goals never do, and the key means nothing under `[DefensiveCV]`.'''
 
 [[topic.rule]]
 id = "aa-strength-numbers"
