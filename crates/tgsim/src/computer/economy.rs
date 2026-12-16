@@ -571,9 +571,6 @@ fn unpack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let Some(unpacks) = &o.unpacks else {
             continue;
         };
-        if o.task.unpack_at.is_some() || !o.engaged.is_empty() {
-            continue;
-        }
         let from = world.centre(r);
         let Some(here) = picture.region(from) else {
             continue;
@@ -602,28 +599,20 @@ fn unpack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let needs_supply = world.economy_of(template).supply_required;
         let step = placement_step(&unpacks.room);
         let facing = crate::packing::unpack_facing(tgmap::UNPACKED_FACING);
+        let fits = |at| {
+            (!needs_supply || world.supplied(picture.player, at))
+                && unguarded(&guarded, &Obstacle::new(at, facing, unpacks.room))
+                && world.room_to_unpack(unpacks, at, tgmap::UNPACKED_FACING)
+        };
         let mut best: Option<(f32, usize, [f32; 2])> = None;
         for region in candidates {
-            let Some(at) = find_spot(planner, world, region, step, |at| {
-                (!needs_supply || world.supplied(picture.player, at))
-                    && unguarded(&guarded, &Obstacle::new(at, facing, unpacks.room))
-                    && world.room_to_unpack(unpacks, at, tgmap::UNPACKED_FACING)
-            }) else {
+            let Some(at) = find_spot(planner, world, region, step, fits) else {
                 continue;
             };
             let mut score = u.base_priority
                 - picture.enemy[region] * u.enemy_dynamic_influence_mult
                 - picture.enemy_static[region] * u.enemy_static_influence_mult;
-            // Its buildings nearby, the further the more.
-            let mut nearby = 0.0;
-            for &b in &picture.buildings {
-                let d = crate::distance(world.buildings[b].position, at);
-                if d < u.max_distance && u.max_distance > 0.0 {
-                    nearby += u.max_friendly_building_bonus_per_building
-                        * libm::powf(d / u.max_distance, u.distance_exponent);
-                }
-            }
-            score += nearby.min(u.max_friendly_building_bonus);
+            score += friendly_bonus(&u, picture, at);
             let travel = crate::distance(from, at) * u.travel_distance_mult;
             score -= libm::powf(travel, u.travel_distance_exponent);
             score += planner.fuzz(u.fuzzy_factor);
@@ -638,11 +627,15 @@ fn unpack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             continue;
         };
         planner.economy.unpacking.insert(r, region);
-        let order = Command::Unpack {
+        // A truck already on its way to a spot that still fits in this
+        // region keeps its one order.
+        let headed = (o.task.unpack_at)
+            .is_some_and(|(spot, _)| world.regions.at(spot) == Some(region) && fits(spot));
+        let order = (!headed).then_some(Command::Unpack {
             organization: r,
             at,
             facing: tgmap::UNPACKED_FACING,
-        };
+        });
         out.push(Goal {
             key: Key::Unpack(r),
             kind: "UNPACK",
@@ -650,11 +643,33 @@ fn unpack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             cost: 0.0,
             work: Work::Unit {
                 organization: r,
-                order: Some(order),
+                order,
             },
         });
     }
     out
+}
+
+/// What a truck's own buildings near `at` add to unpacking there: those
+/// whose region's centre is in reach too, the further the more
+/// (`computer-players#unpack-goal`).
+fn friendly_bonus(u: &tgdata::sai::Unpacking, picture: &Picture, at: [f32; 2]) -> f32 {
+    let world = picture.world;
+    let near = |p| crate::distance(p, at) < u.max_distance;
+    let nearby: f32 = (picture.buildings.iter())
+        .map(|&b| world.buildings[b].position)
+        .filter(|&p| {
+            near(p)
+                && (world.regions.at(p))
+                    .and_then(|i| world.regions.regions.get(i))
+                    .is_some_and(|region| near(region.centre))
+        })
+        .map(|p| {
+            u.max_friendly_building_bonus_per_building
+                * libm::powf(crate::distance(p, at) / u.max_distance, u.distance_exponent)
+        })
+        .sum();
+    nearby.min(u.max_friendly_building_bonus)
 }
 
 /// Whether `placed` keeps clear of every guard zone in `zones`, as where
@@ -1037,5 +1052,32 @@ mod tests {
         testing::rate(&mut w, "tower", 50.0);
         w.add_buildings(&[testing::building_of("tower", 22, 1, [24.0, 20.0])]);
         assert_eq!(bonus(&w, "bunker"), 500.0);
+    }
+
+    #[test]
+    fn a_truck_counts_its_buildings_whose_region_centre_is_in_reach() {
+        let mut w = testing::economy();
+        let side = w.pathing.size();
+        let centre = |x: f32| tgmap::Region {
+            centre: [x, side / 2.0],
+            neighbours: Vec::new(),
+            island: None,
+        };
+        let regions = vec![centre(side / 4.0), centre(side * 3.0 / 4.0)];
+        w.regions = std::sync::Arc::new(tgmap::Regions::laid_out(&w.pathing, regions));
+        let u = tgdata::sai::Unpacking::default();
+        let bonus = |w: &crate::World, at| {
+            let picture = super::Picture::new(w, 1, &mut Vec::new());
+            super::friendly_bonus(&u, &picture, at)
+        };
+        // Just inside the left half, 20 from a spot in the right half.
+        let near = [side / 2.0 - 1.0, side / 2.0];
+        w.buildings[0].position = near;
+        let at = [near[0] + 20.0, near[1]];
+        // Its region's centre is too far from the spot.
+        assert_eq!(bonus(&w, at), 0.0);
+        // In reach of a spot in its own half, the further the more.
+        let at = [near[0] - 15.0, near[1]];
+        assert_eq!(bonus(&w, at), 100.0);
     }
 }
