@@ -188,7 +188,9 @@ fn list(
     };
     let rows_at = row.bounds(list_at);
     let bar = laid::scroll_bar(listbox).map(|b| (b, b.bounds(list_at)));
-    let column = laid::scroller(commands, stage, rows_at, bar, kit.pictures);
+    let shown =
+        (listbox.fields.number("num_visible_items")).unwrap_or((rows_at.height() / ROW) as usize);
+    let column = laid::scroller(commands, stage, rows_at, bar, Some(shown), kit.pictures);
     // Each row is laid as the first, at the top of the list.
     let row_at = Rect {
         bottom: rows_at.top + ROW,

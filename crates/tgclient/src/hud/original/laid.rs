@@ -75,6 +75,22 @@ pub(crate) struct Scrolled {
     travel: [f32; 2],
 }
 
+/// A list box: a scrolling box that shows `shown` whole rows of those in
+/// `content`, and scrolls by them.
+#[derive(Component)]
+pub(crate) struct Rows {
+    shown: usize,
+    content: Entity,
+    /// The first row it shows.
+    first: f32,
+    /// How far it's been asked to scroll since, short of a row, in the
+    /// interface's pixels.
+    carry: f32,
+    /// How tall a row was when it last settled, in the interface's
+    /// pixels.
+    row: f32,
+}
+
 /// A scroll bar's arrow, stepping its box on through the items of
 /// `content`, or back.
 #[derive(Component)]
@@ -479,7 +495,7 @@ pub(crate) fn scrolling(
     let (viewport_widget, viewport_at) = viewport(panel, at);
     let bar = viewport_widget.and_then(scroll_bar);
     let bar = bar.map(|b| (b, b.bounds(viewport_at)));
-    scroller(commands, stage, items(panel, at), bar, pictures)
+    scroller(commands, stage, items(panel, at), bar, None, pictures)
 }
 
 /// The scroll bar among a widget's own.
@@ -488,13 +504,15 @@ pub(crate) fn scroll_bar(widget: &Widget) -> Option<&Widget> {
 }
 
 /// A scrolling box over `items_at`, and the scroll bar `bar` at its
-/// place, hidden until what's in the box is taller than it. Gives the
-/// column its items go in.
+/// place, hidden until what's in the box is taller than it: a list box
+/// showing `rows` of its [`ROW`]s, if given. Gives the column its items
+/// go in.
 pub(crate) fn scroller(
     commands: &mut Commands,
     stage: Entity,
     items_at: Rect,
     bar: Option<(&Widget, Rect)>,
+    rows: Option<usize>,
     pictures: &mut Pictures,
 ) -> Entity {
     let (bar, bar_at) = (bar.map(|b| b.0), bar.map(|b| b.1));
@@ -531,6 +549,15 @@ pub(crate) fn scroller(
             ChildOf(area),
         ))
         .id();
+    if let Some(shown) = rows {
+        commands.entity(area).insert(Rows {
+            shown,
+            content,
+            first: 0.0,
+            carry: 0.0,
+            row: 0.0,
+        });
+    }
     let mut grip = Entity::PLACEHOLDER;
     let mut travel = [0.0, 0.0];
     if let (Some(bar), Some(bar_at)) = (bar, bar_at) {
@@ -776,7 +803,7 @@ fn drag(
     grips: Query<&Grip>,
     scale: Res<LayoutScale>,
     ui: Res<UiScale>,
-    mut areas: Query<(&Scrolled, &mut ScrollPosition, &ComputedNode)>,
+    mut areas: Query<(&Scrolled, &mut ScrollPosition, &ComputedNode, Has<Rows>)>,
 ) {
     drag.propagate(false);
     if drag.button != PointerButton::Primary || ui.0 <= 0.0 {
@@ -785,11 +812,17 @@ fn drag(
     let Ok((grip, Some(from))) = grips.get(drag.entity).map(|g| (g, g.from)) else {
         return;
     };
-    if let Ok((scrolled, mut at, node)) = areas.get_mut(grip.area) {
+    if let Ok((scrolled, mut at, node, rows)) = areas.get_mut(grip.area) {
         let end = (node.content_size().y - node.size().y).max(0.0) * node.inverse_scale_factor();
         let [top, bottom] = scrolled.travel;
         let travel = (bottom - top) * scale.0;
-        at.y = dragged(from, drag.distance.y / ui.0, travel, end);
+        let to = dragged(from, drag.distance.y / ui.0, travel, end);
+        // A list box's grip goes from row to row.
+        let row = ROW * scale.0;
+        at.y = match rows && row > 0.0 {
+            true => (to / row).round() * row,
+            false => to,
+        };
     }
 }
 
@@ -799,7 +832,8 @@ fn drag(
 fn page(
     mut press: On<PointerPress>,
     tracks: Query<(&Track, &RelativeCursorPosition)>,
-    mut areas: Query<(&Scrolled, &mut ScrollPosition, &ComputedNode)>,
+    scale: Res<LayoutScale>,
+    mut areas: Query<(&Scrolled, &mut ScrollPosition, &ComputedNode, Option<&Rows>)>,
 ) {
     press.propagate(false);
     if press.button != PointerButton::Primary {
@@ -811,9 +845,12 @@ fn page(
     let Some(along) = pointer.normalized.map(|at| at.y + 0.5) else {
         return;
     };
-    if let Ok((scrolled, mut at, node)) = areas.get_mut(track.area) {
+    if let Ok((scrolled, mut at, node, rows)) = areas.get_mut(track.area) {
         let inverse = node.inverse_scale_factor();
-        let page = node.size().y * inverse;
+        // A list box's page is the rows it shows.
+        let page = rows.map_or(node.size().y * inverse, |rows| {
+            rows.shown as f32 * ROW * scale.0
+        });
         let end = (node.content_size().y - node.size().y).max(0.0) * inverse;
         let [top, bottom] = scrolled.travel;
         let grip = (1.0 - (bottom - top) / track.length).clamp(0.0, 1.0);
@@ -1056,6 +1093,53 @@ pub(crate) fn show_buttons(
     }
 }
 
+/// Keeps each list box scrolled to a whole row, and no further than its
+/// last rows fill it:
+/// [interface](../../../../docs/spec/interface.toml#scroll-position).
+pub(crate) fn whole_rows(
+    scale: Res<LayoutScale>,
+    mut lists: Query<(&mut Rows, &mut ScrollPosition, &ComputedNode)>,
+    holders: Query<&Children>,
+) {
+    let row = ROW * scale.0;
+    if row <= 0.0 {
+        return;
+    }
+    for (mut rows, mut at, node) in &mut lists {
+        let count = holders.get(rows.content).map_or(0, |c| c.len());
+        // No further than layout draws it either, where the box is taller
+        // than the rows it says it shows.
+        let end = (node.content_size().y - node.size().y).max(0.0) * node.inverse_scale_factor();
+        let most = (count.saturating_sub(rows.shown) as f32).min((end / row).ceil());
+        // A new scale moves the rows, not the list.
+        let moved = match rows.row == row {
+            true => at.y - rows.first * row,
+            false => 0.0,
+        };
+        let (first, carry) = rowed(rows.first, rows.carry + moved, row, most);
+        if (rows.first, rows.carry, rows.row) != (first, carry, row) {
+            (rows.first, rows.carry, rows.row) = (first, carry, row);
+        }
+        if at.y != first * row {
+            at.y = first * row;
+        }
+    }
+}
+
+/// The first row a list box shows, and what's left over, once it's been
+/// asked to scroll `asked` on from showing `first`, its rows `row` tall:
+/// to the nearest row, and no further than `most`. Something's left over
+/// only while it hasn't moved, so that what layout rounds off each row
+/// doesn't add up.
+fn rowed(first: f32, asked: f32, row: f32, most: f32) -> (f32, f32) {
+    let steps = (asked / row).round();
+    let to = (first + steps).clamp(0.0, most);
+    match steps == 0.0 {
+        true => (to, asked),
+        false => (to, 0.0),
+    }
+}
+
 /// Shows each box's scroll bar while what's in it is taller than the box,
 /// its grip as far down the bar as the box is scrolled.
 pub(crate) fn show_bars(
@@ -1198,6 +1282,66 @@ mod tests {
     }
 
     #[test]
+    fn a_list_box_scrolls_to_whole_rows() {
+        assert_eq!(rowed(0.0, 0.0, 20.0, 13.0), (0.0, 0.0));
+        // To the nearest row.
+        assert_eq!(rowed(2.0, 60.0, 20.0, 13.0), (5.0, 0.0));
+        assert_eq!(rowed(2.0, -31.0, 20.0, 13.0), (0.0, 0.0));
+        // No further than its last rows fill it, or its first.
+        assert_eq!(rowed(10.0, 340.0, 20.0, 13.0), (13.0, 0.0));
+        assert_eq!(rowed(1.0, -45.0, 20.0, 13.0), (0.0, 0.0));
+        assert_eq!(rowed(0.0, 40.0, 20.0, 0.0), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_list_box_keeps_what_falls_short_of_a_row() {
+        // A wheel turning a little at a time.
+        let (first, carry) = rowed(3.0, 6.0, 20.0, 13.0);
+        assert_eq!((first, carry), (3.0, 6.0));
+        let (first, carry) = rowed(first, carry + 6.0, 20.0, 13.0);
+        assert_eq!((first, carry), (4.0, 0.0));
+        assert_eq!(rowed(first, carry + 6.0, 20.0, 13.0), (4.0, 6.0));
+    }
+
+    #[test]
+    fn a_list_box_settles_on_rows_as_it_is_scrolled() {
+        let mut world = World::new();
+        world.insert_resource(LayoutScale(1.0, 1.0));
+        let settle = world.register_system(whole_rows);
+        // Thirty rows in a box that says it shows fifteen but fits 17.
+        let node = ComputedNode {
+            size: Vec2::new(100.0, 340.0),
+            content_size: Vec2::new(100.0, 600.0),
+            inverse_scale_factor: 1.0,
+            ..default()
+        };
+        let content = world.spawn_empty().id();
+        for _ in 0..30 {
+            world.spawn(ChildOf(content));
+        }
+        let rows = Rows {
+            shown: 15,
+            content,
+            first: 0.0,
+            carry: 0.0,
+            row: 0.0,
+        };
+        let list = world.spawn((rows, ScrollPosition::default(), node)).id();
+        let mut scroll = |by: f32| {
+            world.get_mut::<ScrollPosition>(list).unwrap().y += by;
+            world.run_system(settle).unwrap();
+            world.get::<ScrollPosition>(list).unwrap().y
+        };
+        // The first run meets the rows' height, and only settles.
+        assert_eq!(scroll(0.0), 0.0);
+        assert_eq!(scroll(8.0), 0.0);
+        assert_eq!(scroll(8.0), 20.0);
+        assert_eq!(scroll(47.0), 60.0);
+        // As far as layout draws, short of the fifteen rows it'd leave.
+        assert_eq!(scroll(1000.0), 260.0);
+    }
+
+    #[test]
     fn a_press_on_the_track_scrolls_a_page_towards_the_pointer() {
         // interface#scroll-track-press's examples, the grip a tenth of
         // the track.
@@ -1216,6 +1360,7 @@ mod tests {
         use bevy::picking::pointer::{Location, PointerId};
 
         let mut world = World::new();
+        world.insert_resource(LayoutScale(1.0, 1.0));
         // A box 100 tall holding 400, its grip 10 of the track's 60.
         let node = ComputedNode {
             size: Vec2::new(100.0, 100.0),

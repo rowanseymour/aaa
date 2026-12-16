@@ -155,7 +155,11 @@ impl Plugin for OriginalHudPlugin {
                     file_dialog::show_rows,
                     file_dialog::fill_preview
                         .run_if(resource_exists_and_changed::<crate::saves::Dialog>),
-                    (laid::show_buttons, laid::show_bars, laid::let_go),
+                    (
+                        laid::show_buttons,
+                        (laid::whole_rows, laid::show_bars).chain(),
+                        laid::let_go,
+                    ),
                 )
                     .in_set(super::Draw),
             )
