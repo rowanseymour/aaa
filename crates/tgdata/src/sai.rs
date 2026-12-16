@@ -1125,6 +1125,10 @@ pub struct Reacting {
     pub reaction_time: f32,
     #[default(0.3)]
     pub unit_retreat_max_health: f32,
+    /// How many steps of who fights whom out from a hurt regiment the
+    /// fight it weighs retreating from reaches.
+    #[default(1)]
+    pub unit_retreat_depth: u32,
     #[default(0.9)]
     pub unit_retreat_cv_ratio: f32,
     #[default(1.0)]
