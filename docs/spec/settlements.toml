@@ -1,5 +1,5 @@
 subject = "Settlements"
-summary = '''Kohan II's settlements: the centre building, the invisible settlement that goes with it, and the denizens that live in a building and come out as companies. Only what a match needs to start and to know who is still in it; walls, layouts, structure building and upgrades are left out for now. AA's data has no settlements, but the rules are the same engine's.'''
+summary = '''Kohan II's settlements: the centre building, the invisible settlement that goes with it, and the denizens that live in a building and come out as companies. Only what a match needs to start and to know who is still in it; lairs, and the walls round a settlement; layouts, structure building and upgrades are left out for now. AA's data has no settlements, but the rules are the same engine's.'''
 games = '''traced in Kohan II. AA's data has no settlements or denizens.'''
 
 [[topic]]
@@ -202,6 +202,11 @@ id = "militia-come-out-again"
 tags = ["code"]
 text = '''Militia that have gone back come out again the next time they're needed, with no wait beyond the once-a-second check, as long as they can be made up: after a fight that usually means waiting for the wounded to heal (below).'''
 
+[[topic.rule]]
+id = "pass-down-denizen"
+tags = ["code", "data"]
+text = '''A denizen company coming out takes a copy of each property of its building, and then of the building's settlement, that sets `pass_down_denizen`, if it meets the property's `required_properties`. No stock property sets it.'''
+
 [[topic]]
 title = "Healing and replacing"
 under = "Denizens"
@@ -217,12 +222,102 @@ tags = ["code", "guess"]
 text = '''Dying outside: a denizen killed while out in a company is gone from the company, but its place in the inventory stays, inside and at no health. It grows back as above, so a building's denizens are replaced one at a time, each taking about 10 seconds.'''
 
 [[topic]]
+title = "Lairs"
+intro = '''Kohan II's lairs (a thing with a `[LairComponent]`, `Templates/Components/template_lair.tgi`): monster and bandit lairs, and the settlement camps. Their denizens come out and go back as any building's do ([Denizens](#denizens)). AA's data has none.'''
+
+[[topic.rule]]
+id = "lair-events"
+tags = ["code"]
+text = '''
+A lair has an event at most every `event_time` seconds, timed only while every one of its denizens is inside and at full health: the time starts when they all are, and is lost as soon as one is out or wounded, to start afresh when all are home and whole again. When the time runs out:
+- with chance `event_chance` it does something, else nothing;
+- if it does, with chance `marauder_chance` it sends out marauders ([lair-marauders](#lair-marauders)). Otherwise it upgrades itself to one of its upgrades picked at random, if it's a building that has any (no stock lair has); failing that it founds a child lair ([lair-children](#lair-children)) if it has `spawn_ids`, and sends out marauders if the child can't be founded; with no `spawn_ids` nothing happens.
+- A lair whose `unguarded` is set ([saved state](saved-state.toml#lair-unguarded)) skips the `marauder_chance` roll: every event it has is a raid.
+'''
+
+[[topic.rule]]
+id = "lair-children"
+tags = ["code"]
+text = '''A child lair is the `spawn_ids` thing, owned by the lair's owner and facing as the lair does, at a distance picked evenly between `spawn_distance`'s two values, once per event. Up to `LairSpawnChildRetries` (10) times it picks a random direction from the lair and looks for room for the child round the point that far off, taking the first spot found; with none, the child can't be founded. A lair founds at most `spawn_max` children in its life: children destroyed since still count. A child is a lair in its own right, with its own events and count.'''
+
+[[topic.rule]]
+id = "lair-marauders"
+tags = ["code", "data", "guess"]
+text = '''Marauders are the lair's `MILITIA_OFFENSIVE` militia, coming out as a company as militia do ([Militia](#militia)), but let go: their places in the lair are emptied, to fill again as a lost denizen's do ([Healing and replacing](#healing-and-replacing)), and the company never goes back. Every stock marauder company `rampages`, so it wanders off ([rampaging](rampaging.toml)) (that it rampages rather than doing anything else is a guess). A lair with no offensive militia sends nobody.'''
+
+[[topic.rule]]
+id = "lair-reward"
+tags = ["code"]
+text = '''When a lair is killed and someone is credited with the kill, the killer's side gets an amount picked evenly between `reward`'s two values, once, of every resource that's bought rather than upkept (in Kohan II, gold), and is told `lair_reward` ([game events](game-events.toml)). Not if the killer's side can't see the lair at that moment. Settlement camps carry a `[LairComponent]` with only a reward, so killing one pays too.'''
+
+[[topic.rule]]
+id = "lair-data"
+tags = ["data"]
+text = '''
+`[LairComponent]`: `spawn_max`, `event_time`, `event_chance`, `marauder_chance`, `spawn_ids`, `spawn_distance` and `reward` (two values each, the second not below the first, else the definition is refused), all 0 or none by default. Kohan II's stock lairs:
+
+| Lair | `event_time` | `event_chance` | `marauder_chance` | child (`spawn_max` 1) at `spawn_distance` | `reward` |
+|---|---|---|---|---|---|
+| `bandit_hideout` | 300 | 0.3 | 1 | none | 30–50 |
+| `bandit_lair` | 240 | 0.4 | 1 | none | 30–50 |
+| `bandit_redoubt` | 180 | 0.5 | 1 | none | 30–50 |
+| `rhaksha_hive` | 120 | 0.25 | 1 | none | 50–80 |
+| `rhaksha_nest` | 120 | 0.33 | 0.5 | itself, 16–30 | 25–40 |
+| `barbarian_camp` | 180 | 0.4 | 0.5 | itself, 32–64 | 45–65 |
+| `barbarian_encampment` | 240 | 0.3 | 0.5 | `lair_barbarian_camp`, 32–64 | 48–68 |
+| `barbarian_garrison` | 300 | 0.2 | 0.5 | `lair_barbarian_encampment`, 32–64 | 55–75 |
+
+The other lairs (spider and scorpion lairs, the snow wolf den, haunted ruins, the dark rift, the dragon's lair, the storm drake crag, `tutorial_bandits`) and the settlement camps (20–35) set only a reward, so they never have events. So barbarian camps and rhaksha nests found one copy of themselves each, which can found its own, and then only raid.
+'''
+
+[[topic]]
+title = "Walls"
+intro = '''Kohan II's settlement walls: the `[SettlementComponent]`'s `[Shape]` and `[Placeholders]`, and each wall piece's `[WallComponent]`. AA's data has none.'''
+
+[[topic.rule]]
+id = "wall-shape"
+tags = ["code", "data"]
+text = '''
+A settlement's wall is a regular polygon of `num_wall_sides` sides round the settlement's position, worked out as the data loads:
+- a corner piece stands at each vertex; vertex k (from 0) is at 360° × k ÷ N + 360° × (0.75 − 0.5 ÷ N) from the map's x axis, so side 0 faces straight towards the map's −y. The wall doesn't turn with the settlement's facing.
+- Each side holds the fewest whole segments that fill it between its two corners' radii (and at least a gate's length), and the radius (`wall_diameter` ÷ 2) is then enlarged so they fit exactly.
+- `num_wall_gates` gates are spread evenly: going round the sides from side 0, a running total adds gates ÷ sides for each side, and a side gets a gate whenever it reaches 1 (the total then dropping by 1). A gate takes the place of as many segments as its length covers, in the middle of its side.
+- Corners face outward; segments and gates face along their side.
+- The definition is refused with fewer than 3 sides, more gates than sides, a radius below 1, a level-1 wallset whose segments or gates aren't rectangles or whose corners aren't round, a gate not a whole number of segments long, or wallsets whose pieces differ in size between levels.
+'''
+
+[[topic.rule]]
+id = "wall-shape-data"
+tags = ["data"]
+text = '''Kohan II's settlements, sides / gates / `wall_diameter` before fitting: human 4 / 4 / 40 (a gate on every side), Drauga 10 / 5 / 32 (sides 1, 3, 5, 7, 9), Gauri 6 / 4 / 38 (sides 1, 2, 4, 5), Shadow 9 / 4 / 40 (sides 2, 4, 6, 8), Undead 5 / 5 / 42, Haroun 9 / 0 / 40.'''
+
+[[topic.rule]]
+id = "wall-placeholders"
+tags = ["code", "guess"]
+text = '''From the moment a settlement exists, a placeholder thing stands at each wall piece's place, the `[Placeholders]` segment, corner or gate one by the piece's kind, with the level-1 wallset piece's footprint, whether the wall is built or not. They keep the wall's ring clear of buildings (that's the template's word; the blocking itself isn't traced). A missing placeholder refuses the settlement.'''
+
+[[topic.rule]]
+id = "gates-let-friends-through"
+tags = ["code", "data", "guess"]
+text = '''A wall piece with `gate = true` doesn't stop units allied to its owner, or ones its settlement lets in, from walking through it (one further condition, about the settlement's own denizens, isn't settled); to anyone else it's wall. `K2Gate` sets it; so does `K2HarounWall`, so every Haroun wall segment is a gate to their own side, which is why their settlements have no gates of their own.'''
+
+[[topic.rule]]
+id = "gate-open-shown"
+tags = ["code", "data"]
+text = '''A gate with `can_gate_close` (the default; Haroun walls set it false) is shown opening and closing: once a second it's open while a friendly unit within `GateZoneRadius` (5) of it has a route crossing the wall line (from inside the settlement's wall to outside or back), else closed. That changes only its animation, never who can pass. One that can't close is always shown open.'''
+
+[[topic.rule]]
+id = "auto-placed-structures"
+tags = ["code", "data"]
+text = '''A structure ordered built in a settlement without a spot goes at the first of the settlement's layout spots that has room. Failing those, it's sought in random directions from the centre out to the wall, at least `MinAutoConstructDistanceFromSettlementCenter` (1.2) × (the structure's size + the centre's) from the centre; that floor holds for two tries and is dropped on the third.'''
+
+[[topic]]
 title = "Data"
 
 [[topic.rule]]
 id = "data-left-out"
 tags = ["data"]
-text = '''What the rules above read. Everything else in these definitions is left out here: `[AvailableStructures]`, each level's `max_structures` and `wallset_ids`, `[Placeholders]` (wall placeholders, unrelated to the map placeholders in [match start](match-start.toml)), `[Shape]`, `[StructureLayouts]`, `connected_wall`, `wall_neighbor_damage_factor`, `intruder_raze_property`, `default_layout_ids` (the company editor's blank layout), and the denizen's air parts (`[DenizenGroup]`, `[Runway]`, `[AirAttackCost]`, `[AirReconCost]`) and `[DeploymentInfo]`, which is under where recruits appear in [recruiting](recruiting.toml).'''
+text = '''What the rules above read. Everything else in these definitions is left out here: `[AvailableStructures]`, each level's `max_structures` and `wallset_ids`, `[StructureLayouts]`, `connected_wall`, `wall_neighbor_damage_factor`, `intruder_raze_property`, `default_layout_ids` (the company editor's blank layout), and the denizen's air parts (`[DenizenGroup]`, `[Runway]`, `[AirAttackCost]`, `[AirReconCost]`) and `[DeploymentInfo]`, which is under where recruits appear in [recruiting](recruiting.toml).'''
 
 [[topic.rule]]
 id = "settlement-component"

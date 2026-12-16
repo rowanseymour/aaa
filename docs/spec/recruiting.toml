@@ -339,6 +339,11 @@ A Kohan II company recruited at a settlement arrives exactly as a regiment recru
 '''
 
 [[topic.rule]]
+id = "pass-down-recruit"
+tags = ["code", "data"]
+text = '''A newly recruited regiment or company takes a copy of each property its recruiter holds that sets `pass_down_recruit`, if it meets the property's `required_properties`. The copy is its own: it stays if the recruiter loses the property. In stock data only Kohan II's `blessed_armor` sets it, and nothing grants that property, so it never happens in play.'''
+
+[[topic.rule]]
 id = "recruit-hq"
 tags = ["code", "data"]
 text = '''A recruit belongs to an HQ only when the thing that recruited it is an HQ (has an `HQComponent`), and then to that HQ ([supply](supply.toml#recruiting-attaches)). Recruited anywhere else, it arrives with no HQ. No Kohan II definition has an `HQComponent`, so nothing in Kohan II is an HQ: a company recruited at a settlement, like every other Kohan II company, belongs to none.'''

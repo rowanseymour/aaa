@@ -49,7 +49,7 @@ tags = ["code", "data"]
 text = '''
 Every use of an ability is one of four kinds, and each hit it makes, landing at once or when its projectile arrives, keeps that kind:
 - an attack: a thing's ordinary use of its weapons, a defending building's included;
-- a reaction: an ability a thing fires because of what happened to it, which is its on-death ability ([death](#death)) and any ability a `REVERSE_ABILITY` modifier it holds names, fired back at whatever hit it (no AA data has such a modifier);
+- a reaction: an ability a thing fires because of what happened to it, which is its on-death ability ([death](#death)) and any ability a `REVERSE_ABILITY` modifier it holds names, fired back at whatever hit it (no AA data has such a modifier; Kohan II's storm shield enchantments and its umbral and thorny barrier technologies do);
 - a bombardment: a shot started as one ([supply](supply.toml#bombardment-by-how-started)), and a side's special operation;
 - a trigger's: a special operation used by `ability_used_by_kingdom_from_location_at_location` ([triggers](triggers.toml#ability-used-by-kingdom)).
 '''
@@ -379,7 +379,7 @@ Range is edge to edge, for both `range` and `min_range`: the gap between the fir
 id = "recharge-time"
 tags = ["code", "data"]
 text = '''
-An ability can fire again once its recharge has passed since it last fired. The recharge is the longer of the definition's `recharge_time` and its attack animation's length (`animation1`) plus its `reload_time` (as `Templates/template_abilitydefinition.tgi` says), divided by the firing thing's `RECHARGE_TIME` multiplier ([special operations](special-ops.toml#what-the-modifiers-do)). It's ready from the start: no initial delay, and no jitter.
+An ability can fire again once its recharge has passed since it last fired. The recharge is the longer of the definition's `recharge_time` and its attack animation's length ([ability-animations](#ability-animations)) plus its `reload_time` (as `Templates/template_abilitydefinition.tgi` says), divided by the firing thing's `RECHARGE_TIME` multiplier ([special operations](special-ops.toml#what-the-modifiers-do)). It's ready from the start: no initial delay, and no jitter.
 - The multiplier is read when the time is checked, so a change to it shortens or lengthens a recharge already under way.
 - It applies to buildings as to units, and to each of a defending building's weapons: the building's own properties set it.
 '''
@@ -387,7 +387,17 @@ An ability can fire again once its recharge has passed since it last fired. The 
 [[topic.rule]]
 id = "use-lasts-animation"
 tags = ["code", "data"]
-text = '''A unit also can't start another use while one is still playing: a use lasts as long as its animation (`animation1` of the ability), and the unit decides again only when it's over. Its recharge is never shorter than that animation plus `reload_time` before the `RECHARGE_TIME` multiplier is applied (above). So a multiplier that speeds an ability up can't make it fire more than once per animation, while one that slows it stretches even an ability whose `recharge_time` is shorter than its animation. Engineers' building and repairing are the stock case: no recharge, a 1-second `build1`, one use a second ([construction](construction.toml#building-and-repairing-work)).'''
+text = '''A unit also can't start another use while one is still playing: a use lasts as long as its animation ([ability-animations](#ability-animations)), and the unit decides again only when it's over. Its recharge is never shorter than that animation plus `reload_time` before the `RECHARGE_TIME` multiplier is applied (above). So a multiplier that speeds an ability up can't make it fire more than once per animation, while one that slows it stretches even an ability whose `recharge_time` is shorter than its animation. Engineers' building and repairing are the stock case: no recharge, a 1-second `build1`, one use a second ([construction](construction.toml#building-and-repairing-work)).'''
+
+[[topic.rule]]
+id = "ability-animations"
+tags = ["code", "data"]
+text = '''
+An ability names its animations `animation1`, `animation2` and so on, up to the first left empty (so with `animation1` empty it has none). Each use plays one picked at random, all equally likely (their `weight` plays no part), from those the unit's current stance has.
+- The animations an ability names within one stance's set must all have the same `length` (a load error otherwise), so the pick never changes how long a use lasts. Nothing checks that the stance sets agree with each other; the stock ones do.
+- An ability whose effects all heal (`RepairEffect`, `HealEffect`) keeps the animation it played last time, while the current stance has it, so a medic or repairer doesn't switch between them mid-job.
+- AA's data never names more than `animation1`; Kohan II's often names a second (`melee2`).
+'''
 
 [[topic]]
 title = "Picking targets"
@@ -418,6 +428,11 @@ A unit standing alone, outside any regiment, has no engagement and nothing hands
 id = "usable-candidates"
 tags = ["code"]
 text = '''A unit only considers things it has an ability for: one whose `targets` match the thing (Target filters), with the thing outside its `min_range` and, for a weapon on a turret, within the turret's arc. Range doesn't come into it here.'''
+
+[[topic.rule]]
+id = "unreachable-targets"
+tags = ["code", "data"]
+text = '''A unit that can't find a way to a thing it was going for (to attack, repair and so on) remembers it as out of reach, with the thing it ran into if that's what stopped it, and leaves it out whenever it picks a target, the one its regiment hands it included. It forgets it at its first look once `UAIBadTargetExpirationSeconds` (5) have passed, or once the thing it ran into is gone or has moved more than 1 from where it stood.'''
 
 [[topic.rule]]
 id = "regiment-handed-target"
@@ -580,6 +595,11 @@ Scoring. Each `[Ability]` block carries `priority` and a weight and bonus for ea
 '''
 
 [[topic.rule]]
+id = "heal-scoring"
+tags = ["code", "data"]
+text = '''An ability flagged `heal` scores by how much its heal would do: its use and move-into-range scores are multiplied by the share of its heal effect's `amount` that would land (the target's missing health, up to `amount`, ÷ `amount`), and then every score of it, waiting's included, gains `AbilityScoreHealBonus` (0.9) × the target's missing health as a share of its maximum, before the resistance multiplier and the attacker bonus. So a healer prefers the most wounded. No AA ability sets `heal`; Kohan II's `K2HealSpell` does.'''
+
+[[topic.rule]]
 id = "ability-ties"
 tags = ["code", "guess"]
 text = '''
@@ -625,6 +645,11 @@ An `[ElementComponent]`'s `primary_minimum_health` and `primary_time_to_death` c
 - Holding back starts the moment the test is met and lasts `ROEPrimaryEngageReturnTimeout` (5) seconds, during which every one of its abilities rates "can't" against any target, without testing again. So it drops its target and, having none, goes back to its place ([Back to its place](#back-to-its-place)). When the 5 seconds are up it's tested afresh at its next rating; if the test is still met, another 5 seconds start then. Reaching its place ends the testing, not the 5 seconds under way.
 '''
 
+[[topic.rule]]
+id = "primary-engage-delay"
+tags = ["code", "data"]
+text = '''The same switch, `primary_minimum_health` above 0, also holds the primary unit back at the start of a fight: when its engaged regiment first hands it a target ([regiment-handed-target](#regiment-handed-target)) while it isn't fighting, it stops where it stands and decides what to do about the target `ROEPrimaryEngageDelay` (1) seconds later, rather than within [engage-reaction-time](#engage-reaction-time)'s 0.3. Never in AA, whose data sets it to 0 everywhere; Kohan II's companies often set it.'''
+
 [[topic]]
 title = "Firing and moving"
 
@@ -639,6 +664,20 @@ No unit fires on the move:
 '''
 
 [[topic.rule]]
+id = "shot-at-key-point"
+tags = ["code", "data"]
+text = '''
+A use's shot goes off part-way through its animation, at its **key point**: `key_ratio` × `length` seconds after the animation starts (both from the animation's `[Animation]` entry; `key_ratio` must lie from 0 to 1, default 0.5). The damage, projectiles and the ability's `WhenDo` effects all come then, the ability's `WhenStart` effects at the animation's start and its `WhenEnd` effects at its end, `length` seconds after the start, before any `reload_time` wait ([effects](effects.toml#effect-events)).
+- With no animation (the ability names none for the stance the unit is drawn in, or the thing has no character animations: vehicles, aircraft, ships, buildings) the shot goes off at once and the use is over.
+- AA's stock key points: rifles 0.1 s in, machine guns and submachine guns at once, bazookas 0.46 s, rocket launchers 0.45 s of 3, mortars 1.5 s of 3, grenades 0.5 s standing and 0.6 s kneeling or prone (0.3 s for paratroopers), melee 0.4 s, and saboteurs and secret agents at the very end of their animations.
+'''
+
+[[topic.rule.example]]
+given = { length = 3, key_ratio = 0.5 }
+then = { shot_at_seconds = 1.5, use_ends_at_seconds = 3 }
+note = "mortar"
+
+[[topic.rule]]
 id = "attack-finishes-first"
 tags = ["code"]
 text = '''A unit waits for its current attack to finish before choosing again (Choosing an ability, above).'''
@@ -649,7 +688,7 @@ tags = ["code"]
 text = '''
 Any use, chosen or told, goes ahead once started whatever becomes of its target; only the unit setting off or another use cuts it short ([use-cut-short](#use-cut-short)):
 - If the target dies or leaves the map while the turret is still turning, the turret stops turning and the attack goes on at once. A target that only moves out of reach is followed by the turret as usual.
-- When the shot goes off (after the turn and the attack animation's lead-in), it's tested again ([Range and recharge](#range-and-recharge)), with the target where it is then. A target that has died is taken as the ground under its body by an ability with an `area`, a `volley_area` or `target_location`, which fires there; any other fires nothing. A target gone from the map is taken as the ground where it stood when the use started, under the same terms. A regiment aimed at as a whole ([lone-unit-targets](#lone-unit-targets)) whose last unit has died is such a target: having no body, it leaves the map at once, so only an ability with an `area`, a `volley_area` or `target_location` fires, at where the regiment stood when the use started. A target out of reach, out of the arc or no longer matching gets nothing. A shot that doesn't go off leaves the ability charged; the use still plays out, and the unit then decides again.
+- When the shot goes off (after the turn, at the animation's key point: [shot-at-key-point](#shot-at-key-point)), it's tested again ([Range and recharge](#range-and-recharge)), with the target where it is then. A target that has died is taken as the ground under its body by an ability with an `area`, a `volley_area` or `target_location`, which fires there; any other fires nothing. A target gone from the map is taken as the ground where it stood when the use started, under the same terms. A regiment aimed at as a whole ([lone-unit-targets](#lone-unit-targets)) whose last unit has died is such a target: having no body, it leaves the map at once, so only an ability with an `area`, a `volley_area` or `target_location` fires, at where the regiment stood when the use started. A target out of reach, out of the arc or no longer matching gets nothing. A shot that doesn't go off leaves the ability charged; the use still plays out, and the unit then decides again.
 '''
 
 [[topic.rule]]
@@ -846,6 +885,11 @@ id = "turret-drawn"
 tags = ["code"]
 text = '''The turret's part of the model (the node its `[Turret]` block names) is drawn turned to the turret's direction from the thing's facing, start included, its modelled pose taken as pointing along the facing. So it's drawn at `yaw_start_degrees` from the moment the thing appears, and on screen it turns exactly as the turret does: a turn to an aim is the aim less where it pointed before. Between ticks the drawn direction is blended from the last two, as other drawn movement is.'''
 
+[[topic.rule]]
+id = "turret-pitch"
+tags = ["code", "data"]
+text = '''A turret's `pitch_*` fields only tilt its drawn model: toward the target at `pitch_rotation_per_sec_degrees`, held within `pitch_rotation_range_start_degrees`–`_end_degrees`, and back toward `pitch_start_degrees` with no target (a turret whose range is a single angle, as the template's 0 to 0, is drawn at `pitch_start_degrees`). Pitch never delays a shot or limits what a turret can aim at; only its yaw does. An ability's `firing_arc_degrees` (360, on `AABunkerAttack` only) is never read: those weapons' arc is their turret's yaw range.'''
+
 [[topic]]
 title = "Told to use an ability"
 
@@ -1032,6 +1076,15 @@ title = "Death"
 id = "destructible"
 tags = ["code"]
 text = '''A destructible unit or building dies at health 0 or below; one that isn't destructible is disabled instead. Only buildings are ever disabled: the one shipped template that sets `destructible = false` is AA's village buildings' (`template_buildingvillage_aa.tgi`), and every unit, in AA and Kohan II, is destructible by its `[BodyComponent]`'s default. What a disabled unit would do is left unspecified.'''
+
+[[topic.rule]]
+id = "disabled-recovery"
+tags = ["code", "data"]
+text = '''A disabled building comes back into use as soon as healing (its own periodic heal or an engineer's repair) lifts its health to `BodyRestoreDisabledHealthRatio` of its maximum or more: 0.51 in AA's SVars, 0.1 in the base ones Kohan II uses. Below that it stays disabled however it's healed. An AA village or city block (500 health) knocked out comes back at 255, about 51 seconds of its own 5-a-second healing (`city_building_repair`), which pauses while it's under siege ([buildings](buildings.toml#siege-effects)).'''
+
+[[topic.rule.example]]
+given = { max_health = 500, BodyRestoreDisabledHealthRatio = 0.51 }
+then = { back_in_use_at_health = 255 }
 
 [[topic.rule]]
 id = "death-ability-and-remains"
@@ -1789,7 +1842,7 @@ text = '''
 Each of a thing's abilities has a value, using the thing's current damage, range, attack timing, defense, health and speed (so modifiers count):
 - offense = max(damage − mean defense, `CombatDamageMinimum`) ÷ cycle × range ^ `CombatValueRangePower` (0.15) × (1 + `area` ÷ 2) ^ `CombatValueAreaPower` (1); 0 for an ability with no base damage. The cycle is the longer of the attack's animation length plus `reload_time`, and its recharge as the thing's `RECHARGE_TIME` multiplier leaves it ([recharge-time](#recharge-time)). So however much the multiplier speeds it up, the value never counts more than one attack per animation plus `reload_time`, as it can actually fire.
 - range is the ability's `range` plus the `PROJECTILE_ABILITY_RANGE` modifiers on the thing when the ability fires a projectile, and the `BOMBARD_ABILITY_RANGE` ones when it's a `BOMBARD` ability; nothing else lengthens it here. An ability with range 0 has offense 0, as one with no base damage does.
-- The animation length is the `length` of the `[Animation]` that the ability's `animation1` names among the unit's character animations (its `CharacterComponent`; the stance sets of `template_aspect_animation_set_aa.tgi` must give it the same length): the length the data asks for, not the `.kf` file's own. Unset, it's 1 for an `AttackAnimation` and 1.5 for a `ProjectileAttackAnimation`; the stock overrides are 1.5 for machine-gunners and 3 for mortars and rocket launchers. A thing with no character animations (vehicles, aircraft, ships, buildings) has a length of 0.
+- The animation length is the `length` of the `[Animation]` that the ability's `animation1` names among the unit's character animations (its `CharacterComponent`'s base set, whatever stance the unit is in: [ability-animations](#ability-animations)): the length the data asks for, not the `.kf` file's own. Unset, it's 1 for an `AttackAnimation` and 1.5 for a `ProjectileAttackAnimation`; the stock overrides are 1.5 for machine-gunners and 3 for mortars and rocket launchers. A thing with no character animations (vehicles, aircraft, ships, buildings) has a length of 0.
 - In AA's data `recharge_time` is the longer for every attack: every attack's `reload_time` is 0, and each unit's recharge outlasts its attack animation (rifles 3, submachine guns and machine guns 2, mortars 9, rocket launchers 6).
 - offense factor = mean offense + (offense − mean offense) × `CombatValueOffenseWeight` (0.5).
 - lifetime ratio = (maximum health ÷ (mean attack − the thing's defense)) ÷ mean lifetime; 0 with no health. Defense factor = 1 + (lifetime ratio − 1) × weight. The weight is `CombatValueDefenseWeightRanged` (0.25) when the ability's range is at least `CombatValueRangedMinimum` (12) and the ratio is below 1, and `CombatValueDefenseWeight` (0.5) otherwise. Nothing floors the attack here (`CombatDamageMinimum` is the offense's floor only). With the mean attack equal to the thing's defense the ratio is infinite, and so are the defense factor, the ability's value and the thing's. Below it the ratio is negative and the defense factor falls below 1 − weight: still positive, so a small value, while the ratio is above 1 − 1 ÷ weight (−1 at weight 0.5, −3 at 0.25), and negative beyond that, which leaves the ability worth less than 0, so it doesn't count towards the thing's value ([thing-value](#thing-value)). The ratio is most negative when the defense is only just above the mean attack. AA's data never gets there: its highest defense in play is 15, under its mean attack.
@@ -1915,16 +1968,6 @@ asked = 2026-11-11
 q = '''What Kohan II's targeted state changes for a company while it lasts.'''
 by = "analysis"
 asked = 2026-11-15
-
-[[open]]
-q = '''How abilities flagged `heal` are scored against wounded targets (`AbilityScoreHealBonus`); AA's data has none.'''
-by = "analysis"
-asked = 2026-11-18
-
-[[open]]
-q = '''Exactly when in its attack animation a unit's ability goes off.'''
-by = "analysis"
-asked = 2026-11-18
 
 [[open]]
 q = '''What a plane that crashes into water looks like: does any splash show, and is the wreck visible under the surface for its last second?'''

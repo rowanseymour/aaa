@@ -408,7 +408,7 @@ title = "Being in supply"
 [[topic.rule]]
 id = "what-is-judged"
 tags = ["code"]
-text = '''Supply is judged for regiments, for buildings that give supply or have `supply_required`, and for nothing else. Each is re-judged once a second (each thing on its own second, not all on the same tick).'''
+text = '''Supply is judged for regiments, for buildings that give supply or have `supply_required`, for things outside regiments whose body has a `unit_shortfall_damage_rate` above 0 ([ship-attrition](#ship-attrition)), and for nothing else. Each is re-judged once a second (each thing on its own second, not all on the same tick).'''
 
 [[topic.rule]]
 id = "supply-used"
@@ -446,7 +446,7 @@ text = '''The `SUPPLIED` modifier flag stands in for the HQ attachment and, whil
 [[topic.rule]]
 id = "things-outside-regiments"
 tags = ["code", "data"]
-text = '''Things outside regiments (ships, aircraft, lone vehicles, trucks) have no supply state that does anything: they neither heal from supply nor suffer without it. The game has a rule for them (`UnitSupplyEnabled`, true in AA, with the body's `unit_shortfall_damage_rate`), but the rate is 0 for every stock thing.'''
+text = '''Things outside regiments (ships, aircraft, lone vehicles, trucks) neither heal from supply nor, with one exception, suffer without it. The exception is a body with `unit_shortfall_damage_rate` above 0, which takes attrition of its own while `UnitSupplyEnabled` is true (it is in AA): [ship-attrition](#ship-attrition).'''
 
 [[topic.rule]]
 id = "building-in-supply"
@@ -771,7 +771,27 @@ text = '''Because a fighting regiment counts as out of supply, a side in shortag
 [[topic.rule]]
 id = "no-attrition"
 tags = ["code", "data"]
-text = '''Regiments with `supply_used = false`, and things outside regiments, take no attrition.'''
+text = '''Regiments with `supply_used = false`, and things outside regiments other than those of [ship-attrition](#ship-attrition), take no attrition.'''
+
+[[topic.rule]]
+id = "ship-attrition"
+tags = ["code", "data"]
+text = '''
+A thing outside any regiment whose `[BodyComponent]` sets `unit_shortfall_damage_rate` above 0 takes attrition by the same formula as a regiment's member ([attrition](#attrition)), with that rate in place of `shortfall_damage_rate`, while `UnitSupplyEnabled` is true, it is out of supply and its side is in an upkeep shortage.
+- In AA that's every battleship and carrier: `AAUnitSeaMajor` sets 0.05, and every other body is 0 (Kohan II's are all 0). Such a ship loses on average some 6.25% of its full health a second, about 16 seconds from full health to sunk, battleship and carrier alike.
+- It is judged by its own tile alone, as things that aren't regiments are ([Being in supply](#being-in-supply)). Supply zones never reach water, so in practice a ship is always out of supply, and the upkeep shortage is the only condition that matters.
+- It's checked once a second, each ship on its own second.
+'''
+
+[[topic.rule.example]]
+given = { unit_shortfall_damage_rate = 0.05, max_health = 5000, random_factor = 0.75 }
+then = { damage_per_second = 187.5 }
+note = "battleship, least"
+
+[[topic.rule.example]]
+given = { unit_shortfall_damage_rate = 0.05, max_health = 5000, random_factor = 1.75 }
+then = { damage_per_second = 437.5 }
+note = "battleship, most"
 
 [[topic]]
 title = "Ties to the economy"

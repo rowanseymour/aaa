@@ -308,12 +308,12 @@ title = "Lairs"
 [[topic.rule]]
 id = "lair-unguarded"
 tags = ["code"]
-text = '''`lair` `unguarded` is 0 for a lair that guards itself and the lairs it spawned, sending its denizens after whatever damages them; non-zero turns that off. Nothing in the game sets it.'''
+text = '''`lair` `unguarded` is 0 for a lair that guards itself and the lairs it spawned, sending its denizens after whatever damages them; non-zero turns that off and makes every event it has a raid ([settlements](settlements.toml#lair-events)). Nothing in the game sets it.'''
 
 [[topic.rule]]
 id = "lair-unused"
 tags = ["code"]
-text = '''`unused` is set to -1 when the lair is made and never used, in Kohan II too.'''
+text = '''`unused` is the lair's event timer: the game time its next event is due, or -1 while it isn't running ([settlements](settlements.toml#lair-events)).'''
 
 [[topic]]
 title = "HQs"

@@ -380,7 +380,7 @@ Each planning think, for every goal:
 
    travel factor × (V + S) × M
 
-   - V is the priority from steps 1 to 3 as it applies to those units: for fighting goals, how well they match the strength wanted ([How much strength it sends](#how-much-strength-it-sends)); for other goals the priority itself.
+   - V is the priority from steps 1 to 3 as it applies to those units: for fighting goals, and construct and unpack goals in contested regions ([construct-escorts](#construct-escorts)), how well they match the strength wanted ([How much strength it sends](#how-much-strength-it-sends)); for other goals the priority itself.
    - S and M come from the `[ActorPreference]` entries of the kind's `[GoalPriority]`. For each entry, a company matches if it or any of its members has the entry's `property_IDS` or is its `actor_IDS`. Its `value` is added to S once for a matching company with `count_value_once_per_company` (the default), else once for the company if it matches plus once for each matching member. Its `multiplier` multiplies M once for the whole goal with `count_multiplier_once_per_goal` (the default), else once per matching company with `count_multiplier_once_per_company`, else once per matching company and member. S is added even when V is 0.
    - The travel factor is (max(0.2, 1 − 0.8 × t ÷ `max_travel_time`))^`travel_time_exponent`, t being the average travel time to the goal (distance ÷ speed) of its units that can move (300 seconds and 2 in stock data).
 5. A goal it can't afford ([Money](#money)) is worth 0.
@@ -507,6 +507,16 @@ Requests are taken in order of priority. For each, the computer player picks the
 - engineers, trucks that unpack and regiments with either among their members lose `mismatching_builder_penalty` (500) as fighting strength. For a builder request every candidate gains `matching_builder_bonus` (500), so it sets none apart from another. Specific requests get neither;
 - then, if still above 0, a random amount up to `candidate_fuzziness` (50); all of it × what it has learnt of the kind ([learning-recruit-applied](#learning-recruit-applied)). The best above 0 wins; with none above 0 the request gives nothing. So a thing whose `repeat_penalty` outweighs its value (AA's corps headquarters: 1000, less 10000 per one owned) is never recruited twice.
 '''
+
+[[topic.rule]]
+id = "recruit-settlers"
+tags = ["code", "data"]
+text = '''Kohan II only (no AA builder can build a settlement centre): a settler is a candidate that can build a settlement centre, itself or through a member. With `[Recruiting]` `recruit_settlers_when_all_camped` false, no settler is a candidate once no settlement site is free; with `recruit_settlers_when_all_settled` false, none once every site is settled, that is, none is free or held only by a camp. Both games' data set them true and false, so it recruits settlers until every site is settled.'''
+
+[[topic.rule]]
+id = "recruit-empty-slots"
+tags = ["code", "data"]
+text = '''Kohan II only (only recruiting at a settlement does it, [companies](companies.toml)): a company recruited by the computer player has each slot its layout leaves open filled with the unit, among those it could recruit there that fit the slot, that makes the company worth most, as long as that beats `[Recruiting]` `empty_slot_value` (0 in stock data), plus the `[CompanyTemplate]`'s priority for that slot when the template leaves the slot open. With none good enough the slot stays empty, unless the slot is `required` or `empty_slot_value` is below 0: then the whole recruit is dropped.'''
 
 [[topic.rule]]
 id = "recruit-income-test"
@@ -778,6 +788,11 @@ With nothing left that one of its things can build, the goal's priority is 0, th
 id = "building-kept"
 tags = ["code"]
 text = '''Once a building is chosen, the goal keeps it and its spot, weighing nothing else, only while a site of it still going up stands at that spot; its priority then is that building's weight there before flares. Otherwise it chooses afresh each think. A building under way gets `construct_in_progress_bonus` (2000).'''
+
+[[topic.rule]]
+id = "construct-escorts"
+tags = ["code", "data"]
+text = '''A construct goal, and an unpack goal ([unpack-region](#unpack-region)), in a region where the enemy has influence wants fighting strength as well as its builder or truck: its worth with a set of units goes through the attack goal's curve ([strength-worth-curve](#strength-worth-curve)) from its priority, with strength wanted T = the enemy's influence there × `[OffensiveCV]` `cv_advantage_target` and enough M = T × `cv_advantage_max`, `min_cv_to_assign` playing no part, and C the combat value of the units on it. So a lone engineer or truck sent into contested ground is worth less, and fighting units raise the goal's worth and are drawn onto it as its escort. Where the enemy has no influence it's worth its plain priority. `[DefendConstructGoalCV]` `disable_construct_goal_defense` set true turns this off, both goals then being worth their priority whatever units they hold; it's false in both games' data.'''
 
 [[topic.rule]]
 id = "defence-buildings"

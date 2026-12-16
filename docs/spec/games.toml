@@ -100,7 +100,7 @@ id = "game-variables"
 tags = ["code", "data"]
 text = '''
 Game-wide switches and constants come from data: `SVars` and `AVars`, each a file shared by both games plus a per-game file that overrides it (`SVars_AA.tgi`, `SVars_k2.tgi`, `AVars_AA.tgi`, `AVars_K2.tgi`).
-- Both games' code reads every one of them, except the few under Rule differences. The same rules then run with each game's numbers and switches: AA's data turns on unit supply (`UnitSupplyEnabled`); Kohan II's turns off air attacks (`UseAirAttacks = false`) and sets its own morale, retreat and routing values (`MoraleEngagementLoss`, `RoutingTime` and the rest).
+- Both games' code reads every one of them, except the few under Rule differences, and a few neither game reads at all, so they do nothing: `PathingCloseEnoughAngle`, `PrimarySampleTime`, `StalemateTime` (no stalemate timer exists) and the `Rampaging*` ones ([rampaging](rampaging.toml)). The same rules then run with each game's numbers and switches: AA's data turns on unit supply (`UnitSupplyEnabled`); Kohan II's turns off air attacks (`UseAirAttacks = false`) and sets its own morale, retreat and routing values (`MoraleEngagementLoss`, `RoutingTime` and the rest).
 - Interface choices are switches too: AA sets `UIUseSidePanel = false` and `UIShowFactionExperience = true`; Kohan II sets `UIUseDualColumnWorldRules`, `UIShouldDisplayRMCHerosInMapPreview` and the like.
 '''
 
