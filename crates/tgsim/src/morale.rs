@@ -3,7 +3,7 @@
 
 use std::f32::consts::TAU;
 
-use tgdata::{Id, MoraleEffect};
+use tgdata::{Id, MoraleEffect, PlaceScoring};
 
 use crate::path;
 use crate::{
@@ -485,19 +485,13 @@ impl World {
     fn rout_point(&mut self, r: usize) -> Option<[f32; 2]> {
         let rules = self.rules.morale_rules.rout;
         let here = self.centre(r);
-        let owner = self.organizations[r].owner;
         let reach = self.organizations[r].control(&self.rules.guard_rules);
-        let providers: Vec<usize> = (0..self.buildings.len())
-            .filter(|&b| {
-                let building = &self.buildings[b];
-                building.supply.zone.is_some() && self.shares_supply(owner, building.owner)
-            })
-            .collect();
+        let from = self.fleeing(r, here);
         let mut ways: Vec<f32> = (0..rules.random_candidates)
             .map(|_| self.chance() * TAU)
             .collect();
         let swing = rules.supply_zone_max_angle_delta.to_radians();
-        for &b in &providers {
+        for &b in &from.providers {
             let toward = bearing(displacement(here, self.buildings[b].position));
             ways.extend(
                 (0..rules.supply_zone_candidates)
@@ -514,12 +508,23 @@ impl World {
                 let point = self
                     .pathing
                     .inside([here[0] + cos * length, here[1] + sin * length]);
-                let fuzz = self.chance() * rules.fuzziness;
+                let fuzz = self.chance() * rules.scoring.fuzziness;
                 (point, fuzz)
             })
             .collect();
         let domain = self.leader_domain(r);
-        let from = Rout {
+        points
+            .into_iter()
+            .filter(|&(point, _)| path::reaches(&self.pathing, domain, here, point))
+            .map(|(point, fuzz)| (point, self.place_score(&rules.scoring, &from, point) + fuzz))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(point, _)| point)
+    }
+
+    /// What the organization at `r` runs from, as it stands at `here`.
+    pub(crate) fn fleeing(&self, r: usize, here: [f32; 2]) -> Fleeing {
+        let owner = self.organizations[r].owner;
+        Fleeing {
             here,
             owner,
             engagers: self.engagers(r).collect(),
@@ -527,20 +532,19 @@ impl World {
                 .filter(|&e| self.hostile(r, Piece::Organization(e)))
                 .collect(),
             guarded: self.guard_zones(owner),
-            providers,
-        };
-        points
-            .into_iter()
-            .filter(|&(point, _)| path::reaches(&self.pathing, domain, here, point))
-            .map(|(point, fuzz)| (point, self.rout_score(&from, point) + fuzz))
-            .max_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(point, _)| point)
+            providers: (0..self.buildings.len())
+                .filter(|&b| {
+                    let building = &self.buildings[b];
+                    building.supply.zone.is_some() && self.shares_supply(owner, building.owner)
+                })
+                .collect(),
+        }
     }
 
-    /// How good `point` is for an organization routing as `from` has it to
-    /// run to, before its fuzz.
-    fn rout_score(&self, from: &Rout, point: [f32; 2]) -> f32 {
-        let rules = self.rules.morale_rules.rout;
+    /// How good `point` is, by `rules`, for an organization leaving as
+    /// `from` has it to go to, before its fuzz: [morale#rout-destination],
+    /// and [computer-players#recover-place] with the `Recover` settings.
+    pub(crate) fn place_score(&self, rules: &PlaceScoring, from: &Fleeing, point: [f32; 2]) -> f32 {
         let here = from.here;
         let mut score = rules.base_value;
         if !from.engagers.is_empty() {
@@ -795,10 +799,10 @@ impl World {
     }
 }
 
-/// What an organization weighs its rout points by, gathered once for all
-/// of them.
-struct Rout {
-    /// Its centre, where it runs from.
+/// What an organization weighs places to rout or recover to by, gathered
+/// once for all of them.
+pub(crate) struct Fleeing {
+    /// Where it leaves from.
     here: [f32; 2],
     owner: u32,
     /// The organizations engaging it.

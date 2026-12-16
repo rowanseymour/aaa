@@ -54,15 +54,11 @@ pub struct MoraleRules {
 }
 
 /// How a computer player's regiment picks where to recover, by their
-/// `SVars` names less the `Recover` they start with: the ones, of those
-/// [`RoutRules`] has, that its choice uses.
+/// `SVars` names less the `Recover` they start with.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RecoverRules {
     pub supply_zone_candidates: u32,
-    pub base_value: f32,
-    pub factor_moved_dist: f32,
-    pub factor_moved_dist_cap: f32,
-    pub fuzziness: f32,
+    pub scoring: PlaceScoring,
 }
 
 /// How a routing regiment picks where to run, by their `SVars` names
@@ -74,6 +70,13 @@ pub struct RoutRules {
     pub supply_zone_candidates: u32,
     /// In degrees.
     pub supply_zone_max_angle_delta: f32,
+    pub scoring: PlaceScoring,
+}
+
+/// How a regiment scores a place to run or recover to, by the `SVars`
+/// names that follow the `Rout` or `Recover` they start with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlaceScoring {
     pub base_value: f32,
     pub factor_enemy_dist: f32,
     pub factor_enemy_dist_cap: f32,
@@ -109,26 +112,39 @@ impl Default for MoraleRules {
                 max_distance_delta: 24.0,
                 supply_zone_candidates: 2,
                 supply_zone_max_angle_delta: 50.0,
-                base_value: 0.0,
-                factor_enemy_dist: 10.0,
-                factor_enemy_dist_cap: 2000.0,
-                factor_enemy_angle: 0.25,
-                factor_moved_dist: 8.0,
-                factor_moved_dist_cap: 2000.0,
-                factor_supply_dist: 1.0,
-                factor_supply_dist_cap: 2000.0,
-                penalty_enemy_zoc: 50.0,
-                penalty_enemy_zog: 75.0,
-                bonus_friendly_zos: 50.0,
-                bonus_supply_in_range: 50.0,
-                fuzziness: 20.0,
+                scoring: PlaceScoring {
+                    base_value: 0.0,
+                    factor_enemy_dist: 10.0,
+                    factor_enemy_dist_cap: 2000.0,
+                    factor_enemy_angle: 0.25,
+                    factor_moved_dist: 8.0,
+                    factor_moved_dist_cap: 2000.0,
+                    factor_supply_dist: 1.0,
+                    factor_supply_dist_cap: 2000.0,
+                    penalty_enemy_zoc: 50.0,
+                    penalty_enemy_zog: 75.0,
+                    bonus_friendly_zos: 50.0,
+                    bonus_supply_in_range: 50.0,
+                    fuzziness: 20.0,
+                },
             },
             recover: RecoverRules {
                 supply_zone_candidates: 5,
-                base_value: 201.0,
-                factor_moved_dist: 1.0,
-                factor_moved_dist_cap: 200.0,
-                fuzziness: 40.0,
+                scoring: PlaceScoring {
+                    base_value: 201.0,
+                    factor_enemy_dist: 0.0,
+                    factor_enemy_dist_cap: 0.0,
+                    factor_enemy_angle: 1.0,
+                    factor_moved_dist: 1.0,
+                    factor_moved_dist_cap: 200.0,
+                    factor_supply_dist: 0.0,
+                    factor_supply_dist_cap: 0.0,
+                    penalty_enemy_zoc: 500.0,
+                    penalty_enemy_zog: 500.0,
+                    bonus_friendly_zos: 0.0,
+                    bonus_supply_in_range: 0.0,
+                    fuzziness: 40.0,
+                },
             },
         }
     }
@@ -211,39 +227,86 @@ impl GameData {
                     |v| v.rout_supply_zone_max_angle_delta,
                     r.supply_zone_max_angle_delta,
                 ),
-                base_value: self.svar_or(|v| v.rout_base_value, r.base_value),
-                factor_enemy_dist: self.svar_or(|v| v.rout_factor_enemy_dist, r.factor_enemy_dist),
-                factor_enemy_dist_cap: self
-                    .svar_or(|v| v.rout_factor_enemy_dist_cap, r.factor_enemy_dist_cap),
-                factor_enemy_angle: self
-                    .svar_or(|v| v.rout_factor_enemy_angle, r.factor_enemy_angle),
-                factor_moved_dist: self.svar_or(|v| v.rout_factor_moved_dist, r.factor_moved_dist),
-                factor_moved_dist_cap: self
-                    .svar_or(|v| v.rout_factor_moved_dist_cap, r.factor_moved_dist_cap),
-                factor_supply_dist: self
-                    .svar_or(|v| v.rout_factor_supply_dist, r.factor_supply_dist),
-                factor_supply_dist_cap: self
-                    .svar_or(|v| v.rout_factor_supply_dist_cap, r.factor_supply_dist_cap),
-                penalty_enemy_zoc: self.svar_or(|v| v.rout_penalty_enemy_zoc, r.penalty_enemy_zoc),
-                penalty_enemy_zog: self.svar_or(|v| v.rout_penalty_enemy_zog, r.penalty_enemy_zog),
-                bonus_friendly_zos: self
-                    .svar_or(|v| v.rout_bonus_friendly_zos, r.bonus_friendly_zos),
-                bonus_supply_in_range: self
-                    .svar_or(|v| v.rout_bonus_supply_in_range, r.bonus_supply_in_range),
-                fuzziness: self.svar_or(|v| v.rout_fuzziness, r.fuzziness),
+                scoring: self.place_scoring(r.scoring, |v| {
+                    [
+                        v.rout_base_value,
+                        v.rout_factor_enemy_dist,
+                        v.rout_factor_enemy_dist_cap,
+                        v.rout_factor_enemy_angle,
+                        v.rout_factor_moved_dist,
+                        v.rout_factor_moved_dist_cap,
+                        v.rout_factor_supply_dist,
+                        v.rout_factor_supply_dist_cap,
+                        v.rout_penalty_enemy_zoc,
+                        v.rout_penalty_enemy_zog,
+                        v.rout_bonus_friendly_zos,
+                        v.rout_bonus_supply_in_range,
+                        v.rout_fuzziness,
+                    ]
+                }),
             },
             recover: RecoverRules {
                 supply_zone_candidates: self.svar_or(
                     |v| v.recover_supply_zone_candidates,
                     c.supply_zone_candidates,
                 ),
-                base_value: self.svar_or(|v| v.recover_base_value, c.base_value),
-                factor_moved_dist: self
-                    .svar_or(|v| v.recover_factor_moved_dist, c.factor_moved_dist),
-                factor_moved_dist_cap: self
-                    .svar_or(|v| v.recover_factor_moved_dist_cap, c.factor_moved_dist_cap),
-                fuzziness: self.svar_or(|v| v.recover_fuzziness, c.fuzziness),
+                scoring: self.place_scoring(c.scoring, |v| {
+                    [
+                        v.recover_base_value,
+                        v.recover_factor_enemy_dist,
+                        v.recover_factor_enemy_dist_cap,
+                        v.recover_factor_enemy_angle,
+                        v.recover_factor_moved_dist,
+                        v.recover_factor_moved_dist_cap,
+                        v.recover_factor_supply_dist,
+                        v.recover_factor_supply_dist_cap,
+                        v.recover_penalty_enemy_zoc,
+                        v.recover_penalty_enemy_zog,
+                        v.recover_bonus_friendly_zos,
+                        v.recover_bonus_supply_in_range,
+                        v.recover_fuzziness,
+                    ]
+                }),
             },
+        }
+    }
+
+    /// The place scoring `of` gives, field by field in [`PlaceScoring`]'s
+    /// order, or `d`'s where it doesn't.
+    fn place_scoring(
+        &self,
+        d: PlaceScoring,
+        of: impl Fn(&defs::SVars) -> [Option<f32>; 13],
+    ) -> PlaceScoring {
+        let [
+            base_value,
+            factor_enemy_dist,
+            factor_enemy_dist_cap,
+            factor_enemy_angle,
+            factor_moved_dist,
+            factor_moved_dist_cap,
+            factor_supply_dist,
+            factor_supply_dist_cap,
+            penalty_enemy_zoc,
+            penalty_enemy_zog,
+            bonus_friendly_zos,
+            bonus_supply_in_range,
+            fuzziness,
+        ] = std::array::from_fn(|i| self.svar(|v| of(v)[i]));
+        PlaceScoring {
+            base_value: base_value.unwrap_or(d.base_value),
+            factor_enemy_dist: factor_enemy_dist.unwrap_or(d.factor_enemy_dist),
+            factor_enemy_dist_cap: factor_enemy_dist_cap.unwrap_or(d.factor_enemy_dist_cap),
+            factor_enemy_angle: factor_enemy_angle.unwrap_or(d.factor_enemy_angle),
+            factor_moved_dist: factor_moved_dist.unwrap_or(d.factor_moved_dist),
+            factor_moved_dist_cap: factor_moved_dist_cap.unwrap_or(d.factor_moved_dist_cap),
+            factor_supply_dist: factor_supply_dist.unwrap_or(d.factor_supply_dist),
+            factor_supply_dist_cap: factor_supply_dist_cap.unwrap_or(d.factor_supply_dist_cap),
+            penalty_enemy_zoc: penalty_enemy_zoc.unwrap_or(d.penalty_enemy_zoc),
+            penalty_enemy_zog: penalty_enemy_zog.unwrap_or(d.penalty_enemy_zog),
+            bonus_friendly_zos: bonus_friendly_zos.unwrap_or(d.bonus_friendly_zos),
+            bonus_supply_in_range: bonus_supply_in_range.unwrap_or(d.bonus_supply_in_range),
+            fuzziness: fuzziness.unwrap_or(d.fuzziness),
         }
     }
 
