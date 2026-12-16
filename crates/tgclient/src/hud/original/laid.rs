@@ -574,7 +574,7 @@ pub(crate) fn scroller(
                     let length = child_at.height();
                     // Its grip and its track sound as they're pressed:
                     // [sounds](../../../../docs/spec/sounds.toml#slider-click).
-                    let click = crate::ui::Click::slider(child.fields.value("sound_clicked"));
+                    let click = crate::ui::Click::SLIDER.named(child.fields.value("sound_clicked"));
                     let mut track = commands.spawn((
                         Laid::over(rel(child_at), Vec2::ZERO),
                         Node::default(),
@@ -645,22 +645,23 @@ pub(crate) fn scroller(
                     let faces: Vec<_> = (child.view.iter().flat_map(|v| &v.children))
                         .filter_map(|f| Some((f.clone(), pictures.sized(f.texture.as_deref()?)?.0)))
                         .collect();
-                    let arrow = commands
-                        .spawn((
-                            Laid::over(rel(child_at), Vec2::ZERO),
-                            Node::default(),
-                            Arrow {
-                                area,
-                                content,
-                                more,
-                            },
-                            Button,
-                            crate::ui::Click::PUSH,
-                            Hovered::default(),
-                            ChildOf(bar_node),
-                        ))
-                        .observe(scroll_by)
-                        .id();
+                    let mut arrow = commands.spawn((
+                        Laid::over(rel(child_at), Vec2::ZERO),
+                        Node::default(),
+                        Arrow {
+                            area,
+                            content,
+                            more,
+                        },
+                        Button,
+                        Hovered::default(),
+                        ChildOf(bar_node),
+                    ));
+                    arrow.observe(scroll_by);
+                    if let Some(click) = pressed(child, crate::ui::Click::PUSH) {
+                        arrow.insert(click);
+                    }
+                    let arrow = arrow.id();
                     for (element, image) in faces {
                         commands.spawn((
                             fill(),
@@ -681,6 +682,17 @@ pub(crate) fn scroller(
         travel,
     });
     content
+}
+
+/// The click a widget pressed as `click` is plays, if its layout doesn't
+/// silence it: a button's own `set_sound`, and `click` as it is for what
+/// the layout makes something else, such as a panel.
+pub(crate) fn pressed(widget: &Widget, click: crate::ui::Click) -> Option<crate::ui::Click> {
+    let button = (widget.kind.as_deref()).is_some_and(|kind| kind.ends_with("BUTTON"));
+    match button {
+        true => click.named(widget.fields.value("set_sound")),
+        false => Some(click),
+    }
 }
 
 /// A node filling its parent.
@@ -954,7 +966,6 @@ pub(crate) fn saying<'a>(
             Laid::over(at, Vec2::ZERO),
             Node::default(),
             Button,
-            crate::ui::Click::PUSH,
             Hovered::default(),
             crate::ui::called(id),
             crate::ui::Blocks,
@@ -962,6 +973,9 @@ pub(crate) fn saying<'a>(
             ChildOf(stage),
         ))
         .id();
+    if let Some(click) = pressed(widget, crate::ui::Click::PUSH) {
+        commands.entity(id).insert(click);
+    }
     if disabled {
         commands.entity(id).insert(InteractionDisabled);
     }
@@ -1285,6 +1299,29 @@ mod tests {
         // Held to the end.
         assert_eq!(click(&mut world, more, PointerButton::Primary), 60.0);
         assert_eq!(click(&mut world, less, PointerButton::Primary), 40.0);
+    }
+
+    #[test]
+    fn a_button_plays_its_layouts_sound_and_a_panel_its_kinds() {
+        use crate::ui::Click;
+        use tgdata::widgets::Fields;
+
+        let widget = |kind: &str, sound: &str| Widget {
+            name: "Button".into(),
+            kind: Some(kind.into()),
+            visible: true,
+            view: None,
+            parts: Vec::new(),
+            children: Vec::new(),
+            videos: Vec::new(),
+            fields: Fields(vec![("set_sound".into(), sound.into())]),
+        };
+        let sounds = |w: &Widget, click| pressed(w, click).is_some();
+        assert!(sounds(&widget("PUSH_BUTTON", "push_button"), Click::PUSH));
+        assert!(!sounds(&widget("PUSH_BUTTON", "NULL"), Click::PUSH));
+        assert!(!sounds(&widget("TOGGLE_BUTTON", "null"), Click::COMMAND));
+        // A panel's template sets silence, but it's pressed as a button.
+        assert!(sounds(&widget("PANEL", "NULL"), Click::PUSH));
     }
 
     #[test]

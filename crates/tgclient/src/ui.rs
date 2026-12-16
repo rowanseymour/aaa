@@ -1309,17 +1309,24 @@ impl Click {
         right: true,
     };
 
-    /// A slider's click as its grip or its track is pressed, given its
-    /// `sound_clicked` if it sets one: none where that's silence, and
-    /// otherwise the game's own.
-    pub fn slider(named: Option<&str>) -> Option<Click> {
-        let click = Click {
-            audio: SLIDER,
-            right: false,
-        };
-        match named {
+    /// The game's press of a slider's grip or its track.
+    pub const SLIDER: Click = Click {
+        audio: SLIDER,
+        right: false,
+    };
+
+    /// This click for a widget whose layout names its sound `named`, if it
+    /// names one: that sound in place of its kind's own, and none where
+    /// it's silence
+    /// ([sounds](../../../docs/spec/sounds.toml#interface-sounds)).
+    pub fn named(self, named: Option<&str>) -> Option<Click> {
+        match named.map(str::trim) {
+            None | Some("") => Some(self),
             Some(named) if named.eq_ignore_ascii_case("null") => None,
-            _ => Some(click),
+            Some(named) => Some(Click {
+                audio: kept(named),
+                ..self
+            }),
         }
     }
 
@@ -1332,6 +1339,19 @@ const PUSH: &str = "push_button";
 const OPEN: &str = "tiled_button";
 const TOGGLE: &str = "toggle_button";
 const SLIDER: &str = "slider_bar";
+
+/// `name` for as long as the game runs, each name kept once: layouts name
+/// few sounds, and a [`Click`] is copied about freely.
+fn kept(name: &str) -> &'static str {
+    static NAMES: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(kept) = names.iter().find(|kept| **kept == name) {
+        return kept;
+    }
+    let kept: &'static str = Box::leak(name.to_owned().into_boxed_str());
+    names.push(kept);
+    kept
+}
 
 /// Every [`Click`], for [`Sounds`] to have ready.
 pub const CLICKS: [&str; 4] = [PUSH, OPEN, TOGGLE, SLIDER];
@@ -1932,13 +1952,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_slider_clicks_unless_its_sound_is_silence() {
-        let audio = |named| Click::slider(named).map(|c| (c.audio, c.right));
-        assert_eq!(audio(None), Some(("slider_bar", false)));
-        assert_eq!(audio(Some("slider_bar")), Some(("slider_bar", false)));
-        assert_eq!(audio(Some("null")), None);
-        assert_eq!(audio(Some("NULL")), None);
+    fn a_widget_plays_the_sound_its_layout_names() {
+        let audio = |click: Click, named| click.named(named).map(|c| (c.audio, c.right));
+        // Its kind's own where the layout names none.
+        assert_eq!(audio(Click::SLIDER, None), Some(("slider_bar", false)));
+        assert_eq!(audio(Click::PUSH, Some("")), Some(("push_button", true)));
+        // The layout's in its place, pressed as its kind is.
+        assert_eq!(audio(Click::SLIDER, Some("popup")), Some(("popup", false)));
+        assert_eq!(audio(Click::PUSH, Some("popup")), Some(("popup", true)));
+        // None where that's silence.
+        assert_eq!(audio(Click::SLIDER, Some("null")), None);
+        assert_eq!(audio(Click::PUSH, Some("NULL")), None);
         assert!(CLICKS.contains(&"slider_bar"));
+    }
+
+    #[test]
+    fn a_sound_named_twice_is_kept_once() {
+        assert!(std::ptr::eq(kept("radio_button"), kept("radio_button")));
     }
 
     #[test]

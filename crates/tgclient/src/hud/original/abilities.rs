@@ -109,6 +109,8 @@ pub(super) struct Built {
     frames: Vec<Face>,
     icon: Option<(Rect, Handle<Image>, Option<Handle<Image>>)>,
     bar: Option<(Rect, Color, Shaded)>,
+    /// What it plays as it's pressed, if its layout doesn't silence it.
+    click: Option<crate::ui::Click>,
 }
 
 /// The floater's toggle and end cap, and the column's buttons for
@@ -241,6 +243,9 @@ fn one(
         frames,
         icon,
         bar,
+        click: button.map_or(Some(crate::ui::Click::COMMAND), |b| {
+            super::laid::pressed(b, crate::ui::Click::COMMAND)
+        }),
     }
 }
 
@@ -249,64 +254,66 @@ impl Built {
         let index = self.index;
         let at = self.at;
         let within = |inner: Rect| super::placed_in(inner, at);
-        screen
-            .spawn((
-                Ability {
-                    index,
-                    usable: true,
-                },
-                Asks::new(action(index)),
-                self.name,
-                Hint(String::new()),
-                on_screen(at),
-                Button,
-                crate::ui::Click::COMMAND,
-                // As ours are, so a script works with either.
-                crate::ui::called(format!("special_op.{}", index + 1)),
-                Hovered::default(),
-                Blocks,
-                RelativeCursorPosition::default(),
-                WhileOpen,
-            ))
-            .with_children(|button| {
-                for face in self.frames {
-                    button.spawn((
-                        within(face.at),
-                        ImageNode::new(face.image).with_mode(NodeImageMode::Stretch),
-                        AbilityFrame(face.when),
-                        Visibility::Hidden,
-                        Pickable::IGNORE,
-                    ));
-                }
-                if let Some((inner, image, greyed)) = self.icon {
-                    button.spawn((
+        let click = self.click;
+        let mut spawned = screen.spawn((
+            Ability {
+                index,
+                usable: true,
+            },
+            Asks::new(action(index)),
+            self.name,
+            Hint(String::new()),
+            on_screen(at),
+            Button,
+            // As ours are, so a script works with either.
+            crate::ui::called(format!("special_op.{}", index + 1)),
+            Hovered::default(),
+            Blocks,
+            RelativeCursorPosition::default(),
+            WhileOpen,
+        ));
+        if let Some(click) = click {
+            spawned.insert(click);
+        }
+        spawned.with_children(|button| {
+            for face in self.frames {
+                button.spawn((
+                    within(face.at),
+                    ImageNode::new(face.image).with_mode(NodeImageMode::Stretch),
+                    AbilityFrame(face.when),
+                    Visibility::Hidden,
+                    Pickable::IGNORE,
+                ));
+            }
+            if let Some((inner, image, greyed)) = self.icon {
+                button.spawn((
+                    within(inner),
+                    ImageNode::new(image.clone()).with_mode(NodeImageMode::Stretch),
+                    AbilityIcon { image, greyed },
+                    Pickable::IGNORE,
+                ));
+            }
+            if let Some((inner, back, shaded)) = self.bar {
+                button
+                    .spawn((
                         within(inner),
-                        ImageNode::new(image.clone()).with_mode(NodeImageMode::Stretch),
-                        AbilityIcon { image, greyed },
+                        BackgroundColor(back),
+                        Recharge { index, shaded },
                         Pickable::IGNORE,
-                    ));
-                }
-                if let Some((inner, back, shaded)) = self.bar {
-                    button
-                        .spawn((
-                            within(inner),
-                            BackgroundColor(back),
-                            Recharge { index, shaded },
+                    ))
+                    .with_children(|bar| {
+                        bar.spawn((
+                            Node {
+                                height: Val::Percent(100.0),
+                                ..default()
+                            },
+                            BackgroundColor(shaded.colour(1.0)),
+                            Charged,
                             Pickable::IGNORE,
-                        ))
-                        .with_children(|bar| {
-                            bar.spawn((
-                                Node {
-                                    height: Val::Percent(100.0),
-                                    ..default()
-                                },
-                                BackgroundColor(shaded.colour(1.0)),
-                                Charged,
-                                Pickable::IGNORE,
-                            ));
-                        });
-                }
-            });
+                        ));
+                    });
+            }
+        });
     }
 }
 

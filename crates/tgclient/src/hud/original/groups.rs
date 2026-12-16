@@ -49,6 +49,9 @@ pub(super) struct Built {
     empty: Option<Handle<Image>>,
     /// The end cap's pictures.
     cap: Vec<(Vec<Step>, Handle<Image>)>,
+    /// What a button plays as it's pressed, if its layout doesn't silence
+    /// it.
+    click: Option<crate::ui::Click>,
 }
 
 /// Draws the floater's parts but its buttons, which [`Built`] spawns: its
@@ -59,6 +62,7 @@ pub(super) fn build(floater: &Widget, within: &[Step], drawer: &mut Drawer) -> B
         buttons: Vec::new(),
         empty: None,
         cap: Vec::new(),
+        click: Some(crate::ui::Click::COMMAND),
     };
     for child in &floater.children {
         if child.name == TOGGLE {
@@ -75,7 +79,11 @@ pub(super) fn build(floater: &Widget, within: &[Step], drawer: &mut Drawer) -> B
                 continue;
             };
             built.empty = (child.fields.image(EMPTY)).and_then(|path| drawer.pictures.get(&path));
-            built.buttons = places(reach(&chain), child.find(BUTTON));
+            let button = child.find(BUTTON);
+            built.buttons = places(reach(&chain), button);
+            built.click = button.map_or(built.click, |b| {
+                super::laid::pressed(b, crate::ui::Click::COMMAND)
+            });
         } else {
             drawer.widget(child, within);
         }
@@ -114,31 +122,32 @@ impl Built {
             screen.spawn((picture(&chain, image), WhileOpen));
         }
         for (n, at) in self.buttons.into_iter().enumerate() {
-            screen
-                .spawn((
-                    GroupButton(n),
-                    GroupButton::called(n),
-                    on_screen(at),
-                    Button,
-                    crate::ui::Click::COMMAND,
-                    Hovered::default(),
-                    Blocks,
-                    RelativeCursorPosition::default(),
-                    WhileOpen,
-                ))
-                .with_child((
-                    Node {
-                        width: Val::Percent(100.0),
-                        height: Val::Percent(100.0),
-                        ..default()
-                    },
-                    ImageNode::default().with_mode(NodeImageMode::Stretch),
-                    GroupPicture {
-                        empty: self.empty.clone(),
-                    },
-                    Visibility::Hidden,
-                    Pickable::IGNORE,
-                ));
+            let mut spawned = screen.spawn((
+                GroupButton(n),
+                GroupButton::called(n),
+                on_screen(at),
+                Button,
+                Hovered::default(),
+                Blocks,
+                RelativeCursorPosition::default(),
+                WhileOpen,
+            ));
+            if let Some(click) = self.click {
+                spawned.insert(click);
+            }
+            spawned.with_child((
+                Node {
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    ..default()
+                },
+                ImageNode::default().with_mode(NodeImageMode::Stretch),
+                GroupPicture {
+                    empty: self.empty.clone(),
+                },
+                Visibility::Hidden,
+                Pickable::IGNORE,
+            ));
         }
     }
 }
