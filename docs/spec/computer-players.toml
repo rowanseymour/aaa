@@ -1151,9 +1151,14 @@ text = '''
 Where it goes:
 - a unit that nothing is fighting and that stands in its side's supply stays where it is;
 - a place it has chosen is kept while nothing is fighting the unit and the place is still in supply; otherwise it chooses again, so a unit under attack chooses afresh each time its orders are given;
-- to choose, it takes `RecoverSupplyZoneCandidates` (5) points round each supply provider of its own or a friendly side that is giving supply, each in a random direction at a random distance from 0 to 0.9 of the provider's supply range, moved to the nearest spot within 4 where the unit fits; it keeps those whose ground is in its side's supply ([supply](supply.toml)) and scores them as a routing regiment scores where to run ([morale](morale.toml#routing)), with the `Recover…` SVars in place of the `Rout…` ones: base 201, the angle away from its attackers × 1, less the distance, up to 200, × 1, 500 off in an enemy's control zone and 500 in its guard zone, nothing for supply, and a random 0 to 40. When it's leaving a fighting goal, the distance is measured from that goal's region centre rather than from the unit;
+- to choose, it takes `RecoverSupplyZoneCandidates` (5) points round each supply provider of its own or a friendly side that is giving supply, each in a random direction at a random distance from 0 to 0.9 of the provider's supply range, moved to a spot nearby where the unit fits, or dropped if there's none ([recover-spot](#recover-spot)); it keeps those whose ground is in its side's supply ([supply](supply.toml)) and scores them as a routing regiment scores where to run ([morale](morale.toml#routing)), with the `Recover…` SVars in place of the `Rout…` ones: base 201, the angle away from its attackers × 1, less the distance, up to 200, × 1, 500 off in an enemy's control zone and 500 in its guard zone (every enemy counts, seen or not, [as for routing](morale.toml#rout-enemies-unseen)), nothing for supply, and a random 0 to 40. When it's leaving a fighting goal, the distance is measured from that goal's region centre rather than from the unit;
 - the best point wins if it scores above 0, which rules out any point in an enemy's zone.
 '''
+
+[[topic.rule]]
+id = "recover-spot"
+tags = ["code"]
+text = '''A candidate point is moved to where the unit fits by trying 17 spots in turn and taking the first that passes: the point itself, then 8 spots 2 from it, then 8 spots 4 from it. On each ring the first spot lies the way the unit's leader faces (for a lone unit, the way the unit faces), and the rest follow in 45° steps clockwise seen from above, as for [a falling thing's landing spot](deliveries.toml#landing-point-room). A spot passes where the leader alone could stand, much as a move's destination is tested ([movement](movement.toml#destination-made-standable)) but with only these tests: on the map, on the same stretch of land as the leader, and with the leader's blocking shape there overlapping no tile closed to it and no building or scenery. Units don't count, its own regiment's or anyone else's, and there's no test of room for the members round the leader. A candidate none of whose 17 spots passes is dropped.'''
 
 [[topic.rule]]
 id = "recover-orders"
@@ -1715,3 +1720,8 @@ asked = 2026-12-12
 q = '''Whose site keeps a construct goal's choice ([building-kept](#building-kept)): a site of the chosen building at its spot does, but whether one of another side's would too hasn't been traced.'''
 by = "analysis"
 asked = 2026-12-14
+
+[[open]]
+q = '''In Kohan II, whether a recovering unit's spot ([recover-spot](#recover-spot)) is also refused across a settlement's boundary the unit may not cross: AA has no such boundaries, and Kohan II's test hasn't been traced.'''
+by = "analysis"
+asked = 2026-12-15

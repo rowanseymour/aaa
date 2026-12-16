@@ -166,6 +166,11 @@ So it runs away from its attackers and towards supply. With no point it can reac
 '''
 
 [[topic.rule]]
+id = "rout-enemies-unseen"
+tags = ["code"]
+text = '''Every enemy counts in that score, whether the routing side sees it or not: the zones are every enemy's wherever it stands, and the averages take every regiment engaging the router, in fog or not ([fog](fog.toml)).'''
+
+[[topic.rule]]
 id = "rout-movement"
 tags = ["code"]
 text = '''It runs as one body led by its leader, the way any regiment moves ([movement](movement.toml)). With no formation, each unit keeps the place it held relative to the leader when the regiment broke formation (an offset on the map, which doesn't turn with the leader's heading) and chases that place as the leader drives the route.'''
