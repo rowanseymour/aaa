@@ -1881,6 +1881,10 @@ pub struct SVars {
     /// The seconds a regiment's member sent off on a move of its own stays
     /// out of its regiment's zone before it gives up and goes back.
     pub mover_detached_seconds_until_reattach: Option<f32>,
+    /// The seconds a unit leaves a thing it found no way to out of what
+    /// it picks to go for.
+    #[serde(rename = "UAIBadTargetExpirationSeconds")]
+    pub bad_target_expiration_seconds: Option<f32>,
     /// The seconds a regiment's member stays away from it, resting or
     /// going back, before it's set down by its place.
     pub mover_detached_seconds_until_teleport: Option<f32>,

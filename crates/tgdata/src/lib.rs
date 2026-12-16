@@ -1241,6 +1241,12 @@ impl GameData {
         self.svar(|v| v.mover_detached_seconds_until_reattach)
     }
 
+    /// The seconds a unit leaves a thing it found no way to out of what
+    /// it picks to go for, if the data says.
+    pub fn unreachable_seconds(&self) -> Option<f32> {
+        self.svar(|v| v.bad_target_expiration_seconds)
+    }
+
     /// The seconds a regiment's member stays away from it, resting or
     /// going back, before it's set down by its place, if the data says.
     pub fn teleport_seconds(&self) -> Option<f32> {

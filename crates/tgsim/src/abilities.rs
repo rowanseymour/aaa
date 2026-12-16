@@ -535,9 +535,14 @@ impl World {
         }
         let ranges = self.ranges(u);
         let near = |t: Target| self.within_operational(r, t);
+        // What it's found no way to is left out, its own target and the
+        // one it was handed included ([combat#unreachable-left-out]).
+        //
+        // [combat#unreachable-left-out]: ../../../docs/spec/combat.toml
+        let reachable = |t: Target| !self.out_of_reach(u, t);
         let kept = unit
             .target
-            .filter(|&t| self.engaged_with(r, t))
+            .filter(|&t| self.engaged_with(r, t) && reachable(t))
             .and_then(|t| Some((t, self.choose(u, &ranges, t, rng)?)));
         let keeps = kept
             .filter(|&(t, _)| unit.closing.is_none() || self.tier(u, t) >= 5)
@@ -549,7 +554,7 @@ impl World {
             let worth = |(a, p): (Target, Pick)| (p.rating, p.score + self.attacker_bonus(u, a));
             let mut best = (t, pick);
             for a in [by, met].into_iter().flatten() {
-                if a == t || !near(a) {
+                if a == t || !near(a) || !reachable(a) {
                     continue;
                 }
                 if let Some(p) = self.choose(u, &ranges, a, rng)
@@ -577,7 +582,7 @@ impl World {
             unit.target == Some(t) || unit.handed == Some(self.piece(t)) && self.engaged_with(r, t)
         };
         let mut best: Option<(Target, Pick, (u8, f32, f32))> = None;
-        for t in candidates {
+        for t in candidates.filter(|&t| reachable(t)) {
             let tier = self.tier(u, t);
             if tier < 2 && !current(t) {
                 continue;
@@ -1329,6 +1334,25 @@ mod tests {
         // The further one, shooting at its comrade, gets the 0.5 more.
         w.units[3].target = Some(Target::Unit(1));
         assert_eq!(picked(&w), Some(Target::Unit(3)));
+    }
+
+    #[test]
+    fn units_leave_what_they_found_no_way_to_out_of_their_pick() {
+        // `combat#unreachable-left-out`
+        let mut w = pair_against_two();
+        engage(
+            &mut w,
+            0,
+            vec![Piece::Organization(1), Piece::Organization(2)],
+        );
+        let picked = |w: &crate::World| w.decide_attack(0, &mut 0).map(|(t, _)| t);
+        assert_eq!(picked(&w), Some(Target::Unit(2)));
+        w.remember_out_of_reach(0, Target::Unit(2));
+        assert_eq!(picked(&w), Some(Target::Unit(3)));
+        // Its own target too, and with nothing else it picks none.
+        w.units[0].target = Some(Target::Unit(3));
+        w.remember_out_of_reach(0, Target::Unit(3));
+        assert_eq!(picked(&w), None);
     }
 
     #[test]

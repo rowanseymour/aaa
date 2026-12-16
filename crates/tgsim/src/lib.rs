@@ -925,14 +925,17 @@ enum UseOn {
     Regiment(usize),
 }
 
-/// When a unit closing in last found no way to its target.
+/// A thing a unit's move at it failed to reach
+/// ([combat#unreachable-targets]).
+///
+/// [combat#unreachable-targets]: ../../../docs/spec/combat.toml
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Unreached {
-    target: Target,
-    /// Where the target stood, and where the unit stood itself.
-    at: [f32; 2],
-    from: [f32; 2],
-    time: f32,
+struct OutOfReach {
+    thing: Target,
+    /// The game time it was remembered.
+    since: f32,
+    /// The thing that last blocked the move, and where it stood then.
+    blocker: Option<(Target, [f32; 2])>,
 }
 
 #[derive(Clone)]
@@ -1003,8 +1006,9 @@ pub struct Unit {
     closing: Option<f32>,
     /// What it set off for while closing in, until that walk ends.
     approaching: Option<Target>,
-    /// When it last found no way to its target while closing in.
-    unreached: Option<Unreached>,
+    /// The things it's found no way to, which it leaves out when it picks
+    /// a target; a save keeps none.
+    out_of_reach: Vec<OutOfReach>,
     /// For one ordered alone after a thing, how many plans in a row have
     /// left it short of reach, and how far short the best of them did.
     short: Option<(u8, f32)>,
@@ -2065,6 +2069,7 @@ impl World {
         let began = std::time::Instant::now();
         timed!(self.forget_deaths());
         timed!(self.forget_dealt());
+        timed!(self.forget_out_of_reach());
         timed!(self.keep_pacers());
         timed!(self.keep_targeted());
         timed!(self.travel());
@@ -2264,11 +2269,10 @@ digest!(Build {
     facing
 });
 
-digest!(Unreached {
-    target,
-    at,
-    from,
-    time
+digest!(OutOfReach {
+    thing,
+    since,
+    blocker
 });
 
 digest!(Use { weapon, target, at });
@@ -2281,7 +2285,7 @@ digest!(Leg {
 
 digest!(Unit {
     id, template, organization, position, previous, facing, end_facing, course, from,
-    exact, ways, look, speed, with, judged_with, came_back, astray, errand, kept_up, jump_due, stage_done, acceleration, turn_radius, trailer, closing, approaching, unreached, short, busy, decided, met, afresh, using, used_till, told,
+    exact, ways, look, speed, with, judged_with, came_back, astray, errand, kept_up, jump_due, stage_done, acceleration, turn_radius, trailer, closing, approaching, out_of_reach, short, busy, decided, met, afresh, using, used_till, told,
     turrets, health,
     health_factor,
     fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mended, died, death, dying, stance, stance_due,

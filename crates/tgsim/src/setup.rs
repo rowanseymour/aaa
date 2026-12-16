@@ -587,7 +587,7 @@ impl World {
             trailer: m.trailer.as_ref().map(|t| Trailer::new(t, [x, y], facing)),
             closing: None,
             approaching: None,
-            unreached: None,
+            out_of_reach: Vec::new(),
             short: None,
             shelling: None,
             busy: 0.0,
