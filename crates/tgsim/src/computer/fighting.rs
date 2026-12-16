@@ -8,7 +8,7 @@ use tgdata::sai::Ego;
 use super::flares::{Asks, Heeded, mend_on, strongest};
 use super::liking::Parts;
 use super::picture::{Picture, combat_value, counted, health_share, morale_share, ours};
-use super::planner::{Approach, Goal, Key, Planner, STILL_HEADED, Wanted, Work};
+use super::planner::{Approach, Goal, Key, Member, Planner, STILL_HEADED, Wanted, Work};
 use super::{learning, liking};
 use crate::{Command, Order, Piece, Relation, Seen, World};
 
@@ -19,20 +19,21 @@ pub(super) struct Memory {
     recovering_at: HashMap<usize, [f32; 2]>,
     /// The region each explore goal last chose.
     exploring: HashMap<u32, usize>,
-    /// The organizations it's pulled back from a losing fight.
-    retreating: HashSet<usize>,
+    /// The organizations it's pulled back from a losing fight, each with
+    /// the goal it left.
+    retreating: HashMap<usize, Option<Key>>,
 }
 
 impl Memory {
     /// Whether it's pulled the organization at `r` back from a losing
     /// fight.
     pub fn retreating(&self, r: usize) -> bool {
-        self.retreating.contains(&r)
+        self.retreating.contains_key(&r)
     }
 
     /// Forgets the retreats of organizations not among `organizations`.
     pub fn keep_retreating(&mut self, organizations: &[usize]) {
-        self.retreating.retain(|r| organizations.contains(r));
+        self.retreating.retain(|r, _| organizations.contains(r));
     }
 
     /// The region explore goal `n` last chose.
@@ -410,7 +411,7 @@ fn recover(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             continue;
         }
         priority += mend_on(planner.flares.heeded(), Piece::Organization(r));
-        let order = recover_order(planner, picture, r);
+        let order = recover_order(planner, picture.world, picture.player, r);
         out.push(Goal {
             key: Key::Recover(r),
             kind: "RECOVER",
@@ -451,31 +452,22 @@ fn recover_spot(world: &World, r: usize, at: [f32; 2]) -> Option<[f32; 2]> {
 /// supply and nothing's fighting it, the place it chose before while that
 /// holds, else the best of points round supply providers that are in its
 /// side's supply. With none, it routs if it's fighting, else stops.
-fn recover_order(planner: &mut Planner, picture: &Picture, r: usize) -> Option<Command> {
-    let world = picture.world;
+fn recover_order(planner: &mut Planner, world: &World, player: u32, r: usize) -> Option<Command> {
     let o = &world.organizations[r];
     let fought = !o.engaged.is_empty();
-    if !fought && world.supplied(picture.player, world.centre(r)) {
+    if !fought && world.supplied(player, world.centre(r)) {
         planner.fighting.recovering_at.remove(&r);
         return None;
     }
     let kept = (planner.fighting.recovering_at.get(&r).copied())
-        .filter(|&at| !fought && world.supplied(picture.player, at));
+        .filter(|&at| !fought && world.supplied(player, at));
     // Leaving a fight, it's measured from where the fight was.
     let from = match planner.serving_of(r).and_then(|k| fight_region(world, k)) {
-        Some(g) => picture.centre(g),
+        Some(g) => world.regions.regions[g].centre,
         None => world.centre(r),
     };
     let chosen = kept.or_else(|| {
-        let providers: Vec<(usize, f32)> = (0..world.buildings.len())
-            .filter(|&b| {
-                let building = &world.buildings[b];
-                building.standing()
-                    && !picture.enemy_of(building.owner)
-                    && world.sides.friendly(picture.player, building.owner)
-            })
-            .filter_map(|b| Some((b, world.supply_range(b)?)))
-            .collect();
+        let providers: Vec<(usize, f32)> = providers(world, player).collect();
         let rules = world.rules.morale_rules.recover;
         let fleeing = world.fleeing(r, from);
         let mut best: Option<(f32, [f32; 2])> = None;
@@ -488,7 +480,7 @@ fn recover_order(planner: &mut Planner, picture: &Picture, r: usize) -> Option<C
                 let Some(at) = recover_spot(world, r, at) else {
                     continue;
                 };
-                if !world.supplied(picture.player, at) {
+                if !world.supplied(player, at) {
                     continue;
                 }
                 let score = world.place_score(&rules.scoring, &fleeing, at)
@@ -513,6 +505,32 @@ fn recover_order(planner: &mut Planner, picture: &Picture, r: usize) -> Option<C
         None if fought => Some(Command::Rout { organization: r }),
         None => Some(Command::Stop { organization: r }),
     }
+}
+
+/// The supply providers of `player`'s side or a friendly one that are
+/// giving supply, with how far it reaches: where its units recover.
+fn providers(world: &World, player: u32) -> impl Iterator<Item = (usize, f32)> + '_ {
+    (0..world.buildings.len())
+        .filter(move |&b| {
+            let building = &world.buildings[b];
+            building.standing()
+                && building.supply.zone.is_some()
+                && world.shares_supply(player, building.owner)
+        })
+        .filter_map(|b| Some((b, world.supply_range(b)?)))
+}
+
+/// Whether the organization at `r` can recover: its morale is critical,
+/// or there's supply for it to go to ([computer-players#retreat]).
+///
+/// [computer-players#retreat]: ../../../../docs/spec/computer-players.toml
+fn can_recover(planner: &Planner, world: &World, player: u32, r: usize) -> bool {
+    critical(planner, world, r) || providers(world, player).next().is_some()
+}
+
+/// Whether the organization at `r`'s morale is below critical.
+fn critical(planner: &Planner, world: &World, r: usize) -> bool {
+    morale_share(world, r) < planner.ego().goal_engine.recover.critical_morale
 }
 
 /// The mood's deep explore goals, each sent to the region that comes out
@@ -786,16 +804,7 @@ pub(super) fn react(planner: &mut Planner, world: &World, player: u32) -> Vec<Co
         .collect();
     fighting.sort_unstable();
     let mut orders = retreats(planner, world, player, &fighting);
-    // Back to the fight once healed.
-    let ego = planner.ego();
-    let critical = ego.goal_engine.recover.critical_morale;
-    let most_health = ego.reactive_ai.unit_retreat_max_health;
-    planner.fighting.retreating.retain(|&r| {
-        if !ours(world, player, r) {
-            return false;
-        }
-        morale_share(world, r) <= critical || health_share(world, r) < most_health
-    });
+    returns(planner, world, player);
     orders.extend(pursuits(planner, world, player, &fighting));
     orders
 }
@@ -824,47 +833,121 @@ fn enemy(world: &World, player: u32, r: usize) -> bool {
         && world.sides.relation(player, world.organizations[r].owner) == tgmap::Relation::Enemy
 }
 
-/// Orders pulling those of `fighting` back from fights they're losing,
-/// to the nearest of their side's buildings that supplies.
+/// Orders pulling those of `fighting` back from fights they're losing
+/// and able to recover from, each over to its recover goal
+/// ([computer-players#retreat]).
+///
+/// [computer-players#retreat]: ../../../../docs/spec/computer-players.toml
 fn retreats(planner: &mut Planner, world: &World, player: u32, fighting: &[usize]) -> Vec<Command> {
     let reacting = planner.ego().reactive_ai.clone();
     let mut orders = Vec::new();
     for &r in fighting {
-        let o = &world.organizations[r];
-        if o.engaged.is_empty() || planner.fighting.retreating(r) {
+        if world.organizations[r].engaged.is_empty() || planner.fighting.retreating(r) {
             continue;
         }
-        if health_share(world, r) >= reacting.unit_retreat_max_health {
+        if health_share(world, r) >= reacting.unit_retreat_max_health
+            || !can_recover(planner, world, player, r)
+        {
             continue;
         }
-        let theirs: f32 = (o.engaged.iter()).map(|&p| combat_value(world, p)).sum();
-        let ours = combat_value(world, Piece::Organization(r));
+        let (ours, theirs) = fight_around(world, player, r, reacting.unit_retreat_depth);
         if theirs > 0.0
             && ours / theirs < reacting.unit_retreat_cv_ratio
             && planner.chance() < reacting.unit_retreat_probability
         {
-            planner.fighting.retreating.insert(r);
-            let to = (0..world.buildings.len())
-                .filter(|&b| {
-                    let building = &world.buildings[b];
-                    building.owner == player
-                        && building.standing()
-                        && world.supply_range(b).is_some()
-                })
-                .map(|b| world.buildings[b].position)
-                .min_by(|a, b| {
-                    let from = world.centre(r);
-                    crate::distance(*a, from).total_cmp(&crate::distance(*b, from))
-                });
-            let run = to.map(|to| Command::Run {
-                organization: r,
-                to,
-                facing: None,
-            });
-            orders.extend(run.filter(|c| world.check(player, c).is_ok()));
+            let left = planner.serving_of(r).cloned();
+            let order = recover_order(planner, world, player, r);
+            orders.extend(order.filter(|c| world.check(player, c).is_ok()));
+            planner.fighting.retreating.insert(r, left);
+            planner.serve(Member::Organization(r), Key::Recover(r));
         }
     }
     orders
+}
+
+/// Sends those retreating back to the goals they left once their morale
+/// isn't critical and their health is back to `unit_retreat_max_health`,
+/// or once they can't recover ([computer-players#return-to-fight]).
+///
+/// [computer-players#return-to-fight]: ../../../../docs/spec/computer-players.toml
+fn returns(planner: &mut Planner, world: &World, player: u32) {
+    let most_health = planner.ego().reactive_ai.unit_retreat_max_health;
+    let mut retreating: Vec<usize> = planner.fighting.retreating.keys().copied().collect();
+    retreating.sort_unstable();
+    for r in retreating {
+        let gone = !ours(world, player, r);
+        let healed = !critical(planner, world, r) && health_share(world, r) >= most_health;
+        if !gone && !healed && can_recover(planner, world, player, r) {
+            continue;
+        }
+        let left = planner.fighting.retreating.remove(&r).flatten();
+        // Not if a planning think has since given it something else.
+        let recovering = planner.serving_of(r) == Some(&Key::Recover(r));
+        if let Some(key) = left.filter(|_| !gone && recovering) {
+            planner.serve(Member::Organization(r), key);
+        }
+    }
+}
+
+/// The combat values of `player`'s side and its enemies in the fight
+/// round the organization at `r`: it and those fighting it, out to `depth`
+/// steps of who fights whom.
+fn fight_around(world: &World, player: u32, r: usize, depth: u32) -> (f32, f32) {
+    let mut web = vec![Piece::Organization(r)];
+    let mut next = 0;
+    for _ in 0..depth {
+        let reached = web.len();
+        for i in next..reached {
+            for p in fighting_with(world, web[i]) {
+                if !web.contains(&p) {
+                    web.push(p);
+                }
+            }
+        }
+        next = reached;
+    }
+    let (mut ours, mut theirs) = (0.0, 0.0);
+    for p in web {
+        let owner = world.piece_owner(p);
+        if world.sides.friendly(player, owner) {
+            ours += combat_value(world, p);
+        } else if world.sides.relation(player, owner) == Relation::Enemy {
+            theirs += combat_value(world, p);
+        }
+    }
+    (ours, theirs)
+}
+
+/// What's fighting `piece`, or it's fighting: the organizations engaged
+/// with it either way, and the buildings firing on it or it fires on.
+fn fighting_with(world: &World, piece: Piece) -> Vec<Piece> {
+    let mut out = Vec::new();
+    match piece {
+        Piece::Organization(r) => out.extend(world.organizations[r].engaged.iter().copied()),
+        Piece::Building(b) => out.extend(match world.buildings[b].target {
+            Some(crate::Target::Unit(u)) => Some(Piece::Organization(world.units[u].organization)),
+            Some(crate::Target::Building(t)) => Some(Piece::Building(t)),
+            None => None,
+        }),
+    }
+    for (e, o) in world.organizations.iter().enumerate() {
+        if o.engaged.contains(&piece) && counted(world, e) {
+            out.push(Piece::Organization(e));
+        }
+    }
+    for (b, building) in world.buildings.iter().enumerate() {
+        let on = match building.target {
+            Some(crate::Target::Unit(u)) => {
+                piece == Piece::Organization(world.units[u].organization)
+            }
+            Some(crate::Target::Building(t)) => piece == Piece::Building(t),
+            None => false,
+        };
+        if on && building.standing() {
+            out.push(Piece::Building(b));
+        }
+    }
+    out
 }
 
 /// Orders setting those of `fighting` on enemy things near the fights

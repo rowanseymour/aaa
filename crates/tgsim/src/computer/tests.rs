@@ -2766,3 +2766,103 @@ fn a_target_is_worth_less_the_farther_it_is_from_its_centre() {
         "{far} {whole}"
     );
 }
+
+/// [`hurt`] at a fifth of its health and at war, its regiment on an
+/// attack goal fighting a company of player 2's, and a planner with
+/// `ego`.
+fn losing_fight(ego: Ego) -> (World, Planner, usize) {
+    let mut w = hurt(0.2);
+    w.sides = testing::at_war();
+    let ours = 1;
+    let mut enemy = testing::raised_company(&mut w, 2);
+    enemy.place([70.0, 72.0], [0.0, -1.0]);
+    let enemy = w.add_organization(&enemy);
+    w.organizations[ours].engaged = vec![crate::Piece::Organization(enemy)];
+    let mut p = planner(vec![ego]);
+    p.serve(Member::Organization(ours), Key::Attack(0));
+    (w, p, ours)
+}
+
+/// Takes away every supply its side could go to.
+fn unsupplied(w: &mut World) {
+    for b in &mut w.buildings {
+        b.supply.zone = None;
+    }
+}
+
+#[test]
+fn a_hurt_regiment_losing_its_fight_goes_over_to_its_recover_goal() {
+    let (w, mut p, ours) = losing_fight(mood());
+    let orders = super::fighting::react(&mut p, &w, 1);
+    assert!(runs(&orders, ours), "{orders:?}");
+    assert!(p.fighting.retreating(ours));
+    assert_eq!(p.serving_of(ours), Some(&Key::Recover(ours)));
+}
+
+#[test]
+fn a_regiment_that_cant_recover_doesnt_retreat_unless_its_morale_is_critical() {
+    let (mut w, mut p, ours) = losing_fight(mood());
+    unsupplied(&mut w);
+    super::fighting::react(&mut p, &w, 1);
+    assert!(!p.fighting.retreating(ours));
+    let o = &mut w.organizations[ours];
+    (o.morale, o.morale_max) = (10.0, 100.0);
+    super::fighting::react(&mut p, &w, 1);
+    assert!(p.fighting.retreating(ours));
+}
+
+#[test]
+fn retreating_weighs_the_fight_out_to_its_depth() {
+    // An ally of the same side fighting the same enemy at full health.
+    let add_ally = |w: &mut World, ours: usize| {
+        let enemy = w.organizations[ours].engaged[0];
+        let mut company = testing::raised_company(w, 1);
+        company.place([72.0, 70.0], [0.0, 1.0]);
+        let ally = w.add_organization(&company);
+        w.organizations[ally].engaged = vec![enemy];
+    };
+    let (mut w, mut p, ours) = losing_fight(mood());
+    add_ally(&mut w, ours);
+    super::fighting::react(&mut p, &w, 1);
+    assert!(
+        p.fighting.retreating(ours),
+        "one step out sees only its enemy"
+    );
+    let mut ego = mood();
+    ego.reactive_ai.unit_retreat_depth = 2;
+    let (mut w, mut p, ours) = losing_fight(ego);
+    add_ally(&mut w, ours);
+    super::fighting::react(&mut p, &w, 1);
+    assert!(!p.fighting.retreating(ours), "two steps out sees its ally");
+    let mut ego = mood();
+    ego.reactive_ai.unit_retreat_depth = 0;
+    let (w, mut p, ours) = losing_fight(ego);
+    super::fighting::react(&mut p, &w, 1);
+    assert!(!p.fighting.retreating(ours), "none out sees no enemy");
+}
+
+#[test]
+fn a_retreating_regiment_goes_back_to_its_fight_once_healed() {
+    let (mut w, mut p, ours) = losing_fight(mood());
+    super::fighting::react(&mut p, &w, 1);
+    assert!(p.fighting.retreating(ours));
+    super::fighting::react(&mut p, &w, 1);
+    assert!(p.fighting.retreating(ours), "still hurt");
+    for u in w.organizations[ours].units.clone() {
+        w.units[u].health = 0.3 * w.max_health(u);
+    }
+    super::fighting::react(&mut p, &w, 1);
+    assert!(!p.fighting.retreating(ours));
+    assert_eq!(p.serving_of(ours), Some(&Key::Attack(0)));
+}
+
+#[test]
+fn a_retreating_regiment_goes_back_to_its_fight_once_it_cant_recover() {
+    let (mut w, mut p, ours) = losing_fight(mood());
+    super::fighting::react(&mut p, &w, 1);
+    assert!(p.fighting.retreating(ours));
+    unsupplied(&mut w);
+    super::fighting::react(&mut p, &w, 1);
+    assert!(!p.fighting.retreating(ours));
+    assert_eq!(p.serving_of(ours), Some(&Key::Attack(0)));
+}

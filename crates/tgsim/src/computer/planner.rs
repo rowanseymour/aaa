@@ -262,7 +262,6 @@ impl Planner {
     }
 
     /// Has `m` serve `key`, as though it had last think.
-    #[cfg(test)]
     pub(super) fn serve(&mut self, m: Member, key: Key) {
         self.serving.insert(m, key);
     }
