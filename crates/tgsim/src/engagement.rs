@@ -6,10 +6,10 @@ use std::collections::BTreeMap;
 use tgmap::{Obstacle, Tile, Zone};
 
 use crate::astray::Errand;
-use crate::bumping::Surroundings;
+use crate::bumping::{Blocker, Surroundings};
 use crate::follow::NEW_AIM;
 use crate::{
-    CONTACT, Footing, Mind, Order, PURSUIT_DRIFT, Piece, Relation, Step, Target, Unreached, World,
+    CONTACT, Footing, Mind, Order, OutOfReach, PURSUIT_DRIFT, Piece, Relation, Step, Target, World,
     bounding_radius, distance, drifted, heading, squared_distance, within, within_strictly,
 };
 
@@ -24,13 +24,11 @@ pub(crate) fn came_in(was: Option<&Footing>, (tiles, owner): &Footing) -> bool {
     was.is_none_or(|(had, by)| by != owner || tiles.iter().any(|t| !had.contains(t)))
 }
 
-/// How far a unit that found no way to its target has to move for it to
-/// look again.
-const UNMOVED: f32 = 0.5;
-
-/// Game seconds after which a unit that found no way to its target looks again,
-/// as the way may have opened.
-const UNREACHED_RETRY: f32 = 5.0;
+/// How far the thing that blocked a unit's way has to move for the unit
+/// to forget what it couldn't reach ([combat#unreachable-forgotten]).
+///
+/// [combat#unreachable-forgotten]: ../../../docs/spec/combat.toml
+const BLOCKER_MOVED: f32 = 1.0;
 
 /// The plans in a row that leave a unit ordered alone short of its target
 /// before it gives up.
@@ -441,8 +439,10 @@ impl World {
     /// within the range it's going for. One whose target is gone stops
     /// where it is to take on the next, and goes back to its place only
     /// once there's nothing left to pick. Its way is planned afresh only
-    /// once its aim has changed, and one that found no way there tries
-    /// again only then, once it's moved or after [`UNREACHED_RETRY`].
+    /// once its aim has changed, and one that finds no way there remembers
+    /// the thing as out of reach and stops ([combat#unreachable-targets]).
+    ///
+    /// [combat#unreachable-targets]: ../../../docs/spec/combat.toml
     pub(crate) fn close_in(&mut self) {
         // What's around, found once for all that look this tick.
         let mut around = None;
@@ -544,17 +544,7 @@ impl World {
                 false => unit.course.path.first().copied(),
             };
             let on_course = headed.is_some_and(near);
-            // One that found no way waits a while for it or its target to
-            // move.
-            let now = self.time;
-            let stuck = unit.course.path.is_empty()
-                && (unit.unreached).is_some_and(|n| {
-                    n.target == t
-                        && near(n.at)
-                        && within(n.from, unit.position, UNMOVED)
-                        && now < n.time + UNREACHED_RETRY
-                });
-            if on_course || stuck {
+            if on_course {
                 continue;
             }
             // His walk over short of reach, he stands till he's next given
@@ -580,18 +570,82 @@ impl World {
                 }
                 continue;
             }
+            // With no way there, a member stops where it is to pick again
+            // without it.
+            if way.is_empty() {
+                self.remember_out_of_reach(u, t);
+                let unit = &mut self.units[u];
+                (unit.target, unit.approaching) = (None, None);
+                unit.halt();
+                continue;
+            }
             let unit = &mut self.units[u];
-            unit.unreached = way.is_empty().then_some(Unreached {
-                target: t,
-                at: goal,
-                from: unit.position,
-                time: now,
-            });
             // Going to another thing, it has to get right there.
             unit.take_route(route, goal, true);
             unit.course.onto = Some(t);
             unit.approaching = (!way.is_empty()).then_some(t);
         }
+    }
+
+    /// Has the unit at `u` remember `t`, which its move at it failed to
+    /// reach, with the thing that blocked its last step if one did. One
+    /// already remembered stays as it was ([combat#unreachable-targets]).
+    ///
+    /// [combat#unreachable-targets]: ../../../docs/spec/combat.toml
+    pub(crate) fn remember_out_of_reach(&mut self, u: usize, t: Target) {
+        let unit = &self.units[u];
+        if unit.out_of_reach.iter().any(|o| o.thing == t) {
+            return;
+        }
+        let blocker = match unit.blocked {
+            Some(Blocker::Unit(b)) => Some(Target::Unit(b)),
+            Some(Blocker::Building(b)) => Some(Target::Building(b)),
+            _ => None,
+        };
+        let blocker = blocker.map(|b| (b, self.position(b)));
+        let since = self.time;
+        (self.units[u].out_of_reach).push(OutOfReach {
+            thing: t,
+            since,
+            blocker,
+        });
+    }
+
+    /// Drops the move of the unit at `u`, which has failed, remembering
+    /// the thing it was at as out of reach.
+    pub(crate) fn fail_move(&mut self, u: usize) {
+        if let Some(t) = self.units[u].course.onto {
+            self.remember_out_of_reach(u, t);
+        }
+        self.units[u].halt();
+    }
+
+    /// Has each unit, about once a second, forget the things out of reach
+    /// it's remembered for [`Rules::unreachable_seconds`](crate::Rules),
+    /// or whose blocking thing is gone or has moved
+    /// ([combat#unreachable-forgotten]).
+    ///
+    /// [combat#unreachable-forgotten]: ../../../docs/spec/combat.toml
+    pub(crate) fn forget_out_of_reach(&mut self) {
+        let (now, kept) = (self.time, self.rules.unreachable_seconds);
+        for u in 0..self.units.len() {
+            if self.units[u].out_of_reach.is_empty() || !self.on_beat(u) {
+                continue;
+            }
+            let mut remembered = std::mem::take(&mut self.units[u].out_of_reach);
+            remembered.retain(|o| {
+                let blocked = o.blocker.is_none_or(|(b, at)| {
+                    self.fighter(b).is_some() && distance(self.position(b), at) <= BLOCKER_MOVED
+                });
+                now - o.since <= kept && blocked
+            });
+            self.units[u].out_of_reach = remembered;
+        }
+    }
+
+    /// Whether the unit at `u` remembers `t` as out of reach.
+    pub(crate) fn out_of_reach(&self, u: usize, t: Target) -> bool {
+        self.units[u].out_of_reach.iter().any(|o| o.thing == t)
     }
 
     /// Moves the unit at `u`, standing alone, towards the spot `goal` until
@@ -1717,30 +1771,64 @@ mod tests {
         assert!(w.organizations[0].position[1] < 21.0);
     }
 
-    #[test]
-    fn a_unit_with_no_way_to_its_target_tries_again_once_either_moves() {
+    /// [`skirmish`] with a wall right across the map between the two, the
+    /// first as near the other as it can get and closing in on it; and
+    /// the map as it was without the wall.
+    fn walled_off() -> (crate::World, tgmap::Pathing) {
         let mut w = skirmish();
         let open = w.pathing.clone();
-        // A wall right across the map between them.
         for x in 0..w.pathing.side as i32 {
             w.pathing.set_blocked(tgmap::Tile::new(x, 10));
         }
-        // It's already as near as it can get.
         w.units[0].position = [11.0, 19.0];
         w.units[0].target = Some(Target::Unit(1));
         w.units[0].closing = Some(4.0);
-        w.close_in();
-        assert!(w.units[0].course.path.is_empty() && w.units[0].unreached.is_some());
-        // With the wall gone it doesn't look again while neither moves, nor
-        // for being nudged...
-        w.pathing = open.clone();
-        w.units[0].position[0] += 0.1;
+        (w, open)
+    }
+
+    #[test]
+    fn a_unit_with_no_way_to_its_target_remembers_it_and_stops() {
+        // `combat#unreachable-targets`
+        let (mut w, _) = walled_off();
         w.close_in();
         assert!(w.units[0].course.path.is_empty());
-        // ...but does once it has moved.
-        w.units[0].position[0] += 1.0;
+        assert!(w.out_of_reach(0, Target::Unit(1)));
+        assert_eq!(w.units[0].target, None);
+        // Remembered again, its time isn't renewed.
+        let since = w.units[0].out_of_reach[0].since;
+        w.time += 1.0;
+        w.remember_out_of_reach(0, Target::Unit(1));
+        assert_eq!(w.units[0].out_of_reach.len(), 1);
+        assert_eq!(w.units[0].out_of_reach[0].since, since);
+    }
+
+    #[test]
+    fn a_thing_out_of_reach_is_forgotten_after_a_while_whoever_moves() {
+        // `combat#unreachable-forgotten`
+        let (mut w, _) = walled_off();
         w.close_in();
-        assert!(!w.units[0].course.path.is_empty() && w.units[0].unreached.is_none());
+        w.units[0].position[0] += 3.0;
+        w.units[1].position[0] += 3.0;
+        let kept = w.rules.unreachable_seconds;
+        run(&mut w, kept - 0.5);
+        assert!(w.out_of_reach(0, Target::Unit(1)));
+        run(&mut w, 1.5 + crate::TICK);
+        assert!(!w.out_of_reach(0, Target::Unit(1)));
+    }
+
+    #[test]
+    fn a_thing_out_of_reach_is_forgotten_once_what_blocked_the_way_moves_or_goes() {
+        // `combat#unreachable-forgotten`
+        let (mut w, _) = walled_off();
+        w.units[0].blocked = Some(crate::bumping::Blocker::Unit(1));
+        w.remember_out_of_reach(0, Target::Unit(1));
+        w.remember_out_of_reach(0, Target::Unit(2));
+        assert_eq!(w.units[0].out_of_reach.len(), 2);
+        run(&mut w, 1.0 + crate::TICK);
+        assert_eq!(w.units[0].out_of_reach.len(), 2);
+        w.units[1].position[0] += 1.5;
+        run(&mut w, 1.0 + crate::TICK);
+        assert!(w.units[0].out_of_reach.is_empty());
     }
 
     #[test]
@@ -1849,26 +1937,6 @@ mod tests {
         assert!(w.units[0].course.path.is_empty());
         // Given it again, he sets off afresh.
         w.units[0].closing = Some(4.0);
-        w.close_in();
-        assert!(!w.units[0].course.path.is_empty());
-    }
-
-    #[test]
-    fn a_unit_with_no_way_to_its_target_tries_again_after_a_while() {
-        let mut w = skirmish();
-        let open = w.pathing.clone();
-        for x in 0..w.pathing.side as i32 {
-            w.pathing.set_blocked(tgmap::Tile::new(x, 10));
-        }
-        w.units[0].position = [11.0, 19.0];
-        w.units[0].target = Some(Target::Unit(1));
-        w.units[0].closing = Some(4.0);
-        w.close_in();
-        w.pathing = open;
-        w.time += super::UNREACHED_RETRY - crate::TICK;
-        w.close_in();
-        assert!(w.units[0].course.path.is_empty());
-        w.time += crate::TICK;
         w.close_in();
         assert!(!w.units[0].course.path.is_empty());
     }

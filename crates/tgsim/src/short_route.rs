@@ -109,7 +109,7 @@ impl World {
                 if next.is_some_and(|p| within(unit.position, p, PASSED_WITHIN)) {
                     self.give_up_next(u);
                 } else {
-                    unit.halt();
+                    self.fail_move(u);
                 }
             }
         }

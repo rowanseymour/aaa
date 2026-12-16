@@ -1574,7 +1574,7 @@ impl World {
         };
         let at = unit.position;
         if unit.course.path.len() == 1 && !within(at, next, ARRIVAL_REACH) {
-            unit.halt();
+            self.fail_move(u);
             return false;
         }
         unit.pass();
@@ -2300,6 +2300,9 @@ impl World {
                 None => self.plan(u, goal, exact, false),
             })
             .flatten();
+        if again.is_none() && !there {
+            self.fail_move(u);
+        }
         let unit = &mut self.units[u];
         match again {
             // Given up, it stops where it is, as it faces.
