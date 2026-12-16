@@ -88,6 +88,8 @@ These run only with --dev, in a match no other machine shares.
 | `objects [kingdom \| template ...]` | lists the buildings, organizations and flares on the map, each with its template, id, kingdom and place, and whether it's moving; given kingdoms, by name or id, or templates, only those, a word that names a kingdom taken as one |  | ✓ |
 | `triggers [id]` | lists the map's triggers, each with its id, its name, whether it's active or repeats and when it last ran; given an id, that one with its events, conditions and effects |  | ✓ |
 | `stranded` | lists the units standing where they'd have no room if the match were saved and loaded: off the map or on ground they can't cross |  | ✓ |
+| `trace [id \| off]` | logs a line each tick on a unit, by its id, or on each member of an organization, by its id: where it is, whether it's moving or why not, its route and what it's driving through; off stops; without, says what's traced |  | ✓ |
+| `stuck [id]` | lists the units that have had a route for a while without leaving where they stand, each logged as a warning as it's found, with why; given a unit's or an organization's id, says how its move, or each member's, stands |  | ✓ |
 | `destroyselected` | destroys the selected organizations | ✓ | ✓ |
 | `advance seconds` | plays that much of the game at once, paused or not, and says the game time it's reached |  | ✓ |
 | `perf [clear]` | says how long the match's frames have taken and how many ticks each played, then how long ticks have taken and their slowest parts, in the game's copy of the match and any host's here, since the match began; clear starts again |  | ✓ |

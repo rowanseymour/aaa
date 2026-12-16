@@ -17,6 +17,7 @@ use super::play::{
     outcome, placement_kingdom, player_kingdom, record, repair, research, save, select,
     settlements, stranded, sun, tell_ability, triggers, unpack, use_faction_ability,
 };
+use super::watch::{stuck, trace};
 use super::world_war::world_war;
 use super::{Console, MAX_DEPTH, Step};
 
@@ -531,6 +532,22 @@ pub(crate) const VERBS: &[Verb] = &[
             tgsim::Command::CancelConstruction { building }
         }),
     )
+    .in_match(),
+    verb(
+        "trace",
+        "[id | off]",
+        "logs a line each tick on a unit, by its id, or on each member of an organization, by its id: where it is, whether it's moving or why not, its route and what it's driving through; off stops; without, says what's traced",
+        |world, args, _| trace(world, args),
+    )
+    .dev()
+    .in_match(),
+    verb(
+        "stuck",
+        "[id]",
+        "lists the units that have had a route for a while without leaving where they stand, each logged as a warning as it's found, with why; given a unit's or an organization's id, says how its move, or each member's, stands",
+        |world, args, _| stuck(world, args),
+    )
+    .dev()
     .in_match(),
     verb(
         "destroyselected",
