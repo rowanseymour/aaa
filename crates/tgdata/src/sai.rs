@@ -491,12 +491,6 @@ pub struct Teamwork {
     /// What defending an ally's thing is multiplied by.
     #[default(0.2)]
     pub defend_friendly_kingdom_actor_multiplier: f32,
-    /// Whether its allies' strength beyond what an attack or a defence
-    /// counts as enough raises that.
-    #[default(true)]
-    pub attack_allied_influence_cv_can_exceed_max: bool,
-    #[default(true)]
-    pub defend_allied_influence_cv_can_exceed_max: bool,
 }
 
 /// What bombarding a thing is worth.

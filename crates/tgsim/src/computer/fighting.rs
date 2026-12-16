@@ -74,36 +74,48 @@ fn defend_worth(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
 }
 
 /// How much strength a fight in `region` wants, by the mood's curve for
-/// attacking or defending, and how much it has there before any unit is
-/// put on it ([computer-players#strength-assigned]).
+/// attacking or defending, and how much is there before any unit is put
+/// on it: its own ([computer-players#strength-assigned]) and, for a
+/// region's goal rather than a `thing`'s, its allies'
+/// ([computer-players#allies-strength-counted]).
 ///
 /// [computer-players#strength-assigned]: ../../../../docs/spec/computer-players.toml
-pub(super) fn wanted(ego: &Ego, picture: &Picture, region: usize, attack: bool) -> Wanted {
+/// [computer-players#allies-strength-counted]: ../../../../docs/spec/computer-players.toml
+pub(super) fn wanted(
+    ego: &Ego,
+    picture: &Picture,
+    region: usize,
+    attack: bool,
+    thing: bool,
+) -> Wanted {
     let engine = &ego.goal_engine;
-    let teamwork = &engine.combat.teamwork;
-    let (curve, exceed) = if attack {
-        let exceed = teamwork.attack_allied_influence_cv_can_exceed_max;
-        (&engine.offensive_cv, exceed)
+    let curve = if attack {
+        &engine.offensive_cv
     } else {
-        let exceed = teamwork.defend_allied_influence_cv_can_exceed_max;
-        (&engine.defensive_cv, exceed)
+        &engine.defensive_cv
     };
     let enemy = picture.enemy[region] + picture.enemy_static[region];
     let target = curve
         .min_cv_to_assign
         .max(enemy * curve.cv_advantage_target);
-    let given = match !attack && curve.count_static_cv {
+    let given = match !attack && (thing || curve.count_static_cv) {
         true => picture.owned_static[region],
         false => 0.0,
     };
-    let wanted = Wanted {
+    // An ally's buildings count nothing towards an attack.
+    let allied = match (thing, attack) {
+        (true, _) => 0.0,
+        (false, true) => picture.allied[region],
+        (false, false) => picture.allied[region] + picture.allied_static[region],
+    };
+    Wanted {
         target,
         enough: target * curve.cv_advantage_max,
         exponent: curve.cv_exponent_under_target,
         over: curve.cv_max_mult_over_target,
         given,
-    };
-    wanted.with_allies(picture.allied[region], exceed)
+        allied,
+    }
 }
 
 /// A goal for each region holding enemy things it knows of, aimed at the
@@ -156,7 +168,7 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                     to,
                     attack: true,
                     approach,
-                    strength: wanted(ego, picture, region, true),
+                    strength: wanted(ego, picture, region, true, false),
                 },
             }
         })
@@ -249,7 +261,7 @@ fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 to,
                 attack: false,
                 approach: Approach::Move,
-                strength: wanted(ego, picture, region, false),
+                strength: wanted(ego, picture, region, false, false),
             },
         });
     }
@@ -347,7 +359,7 @@ fn attack_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 to,
                 attack: true,
                 approach: Approach::Attack,
-                strength: wanted(ego, picture, region, true),
+                strength: wanted(ego, picture, region, true, true),
             },
         });
     }
@@ -385,7 +397,7 @@ fn defend_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 to,
                 attack: false,
                 approach: Approach::Move,
-                strength: wanted(ego, picture, region, false),
+                strength: wanted(ego, picture, region, false, true),
             },
         });
     }

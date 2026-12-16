@@ -144,27 +144,23 @@ pub(super) struct Wanted {
     pub enough: f32,
     pub exponent: f32,
     pub over: f32,
-    /// Strength it has there without units of its own on the goal.
+    /// Strength of its own it has there without units on the goal.
     pub given: f32,
+    /// Its allies' strength there, which adds to the fight's worth but
+    /// never fills it.
+    pub allied: f32,
 }
 
 impl Wanted {
-    /// As it is with its allies' strength `allied` there too. When that may
-    /// `exceed` what's enough, it counts up to enough and the rest raises
-    /// what's enough, so its own units still add to the fight's worth.
-    pub fn with_allies(mut self, allied: f32, exceed: bool) -> Wanted {
-        let beyond = match exceed {
-            true => (allied - self.enough).max(0.0),
-            false => 0.0,
-        };
-        self.given += allied - beyond;
-        self.enough += beyond;
-        self
+    /// Whether a fight with strength `c` of its units on it wants more.
+    pub fn short(&self, c: f32) -> bool {
+        c + self.given < self.target
     }
 
-    /// What a goal's priority is multiplied by with strength `c` on it.
+    /// What a goal's priority is multiplied by with strength `c` of its
+    /// units on it.
     pub fn factor(&self, c: f32) -> f32 {
-        let c = c + self.given;
+        let c = c + self.given + self.allied;
         if c < self.target {
             libm::powf(c / self.target, self.exponent)
         } else if c >= self.enough || self.enough <= self.target {

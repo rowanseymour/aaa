@@ -49,8 +49,10 @@ pub(super) struct Picture<'w> {
     pub owned: Vec<f32>,
     /// Each region's strength of its own side's buildings alone.
     pub owned_static: Vec<f32>,
-    /// Each region's strength of its allies' alone, units and buildings.
+    /// Each region's strength of its allies' alone: that of units, and of
+    /// buildings.
     pub allied: Vec<f32>,
+    pub allied_static: Vec<f32>,
     /// Where the side's economy stands.
     pub balance: crate::Balance,
     /// Its side's centre, which its things' worth falls away from, if it
@@ -109,6 +111,7 @@ impl<'w> Picture<'w> {
             owned: vec![0.0; regions],
             owned_static: vec![0.0; regions],
             allied: vec![0.0; regions],
+            allied_static: vec![0.0; regions],
             balance: world.balance(player),
             side_centre: None,
             seen_units: world.sees_units(player),
@@ -209,7 +212,14 @@ impl<'w> Picture<'w> {
                 spread(into, travel, value, range, weighed, exponent);
             }
         } else if friend {
-            spread(&mut self.allied, travel, value, range, weighed, exponent);
+            spread(
+                &mut self.allied_static,
+                travel,
+                value,
+                range,
+                weighed,
+                exponent,
+            );
         }
         if self.enemy_of(owner) {
             let border = &mut self.enemy_border;
