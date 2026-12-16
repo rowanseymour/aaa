@@ -398,6 +398,17 @@ impl World {
         (self.boats.iter()).position(|b| b.unit == u && b.leg != Leg::Over)
     }
 
+    /// Whether the organization at `r` is a boat come in to land what it
+    /// brings, which nothing turns or moves till it's done
+    /// ([deliveries#boat-unload-facing]).
+    ///
+    /// [deliveries#boat-unload-facing]: ../../../docs/spec/deliveries.toml
+    pub(crate) fn landing_boat(&self, r: usize) -> bool {
+        let landing = |b: &Boat| matches!(b.leg, Leg::Out | Leg::Unloading(_) | Leg::Waiting);
+        (self.organizations[r].units.iter())
+            .any(|&u| self.boat_of(u).is_some_and(|b| landing(&self.boats[b])))
+    }
+
     /// What a save keeps of the trip of the boat at `b`
     /// ([saved-games#save-boat]): sailing out, unloading, sailing back,
     /// or stranded with what it brought still aboard.
@@ -983,6 +994,32 @@ mod tests {
         run_until(&mut w, 60.0, |w| !w.underway(r));
         let at = w.organizations[r].position;
         assert!(at[0] > 54.0 && at[0] < 61.0, "{at:?}");
+    }
+
+    #[test]
+    fn a_boat_stopped_off_its_landing_point_isnt_moved_onto_it() {
+        let mut w = coast();
+        assert!(sail(&mut w, "company", [70.0, 40.0], [30.0, 40.0], ""));
+        let boat = w.boats[0].unit;
+        // Off its line as it comes in, it stops level with its point,
+        // beside it.
+        let landing = w.boats[0].landing;
+        run_until(&mut w, 30.0, |w| {
+            crate::distance(w.units[boat].position, landing) < 1.0
+        });
+        let beside = [w.units[boat].position[0], w.units[boat].position[1] + 0.4];
+        (w.units[boat].position, w.units[boat].previous) = (beside, beside);
+        run_until(&mut w, 30.0, |w| w.boats[0].leg != Leg::Out);
+        let (stopped, came_in) = (w.units[boat].position, w.units[boat].facing);
+        assert!(
+            crate::distance(stopped, w.boats[0].landing) > 0.1,
+            "{stopped:?}"
+        );
+        // It puts its men out from there, the way it came in.
+        run_until(&mut w, 30.0, |w| w.boats[0].leg == Leg::Back);
+        assert!(w.boats[0].cargo().is_none());
+        assert_eq!(w.units[boat].position, stopped);
+        assert_eq!(w.units[boat].facing, came_in);
     }
 
     /// When each of what the boat at `b` brings was put out, by running
