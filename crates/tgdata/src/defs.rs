@@ -1959,8 +1959,17 @@ pub struct SVars {
     /// What [`crate::RecoverRules`] are read from.
     pub recover_supply_zone_candidates: Option<u32>,
     pub recover_base_value: Option<f32>,
+    pub recover_factor_enemy_dist: Option<f32>,
+    pub recover_factor_enemy_dist_cap: Option<f32>,
+    pub recover_factor_enemy_angle: Option<f32>,
     pub recover_factor_moved_dist: Option<f32>,
     pub recover_factor_moved_dist_cap: Option<f32>,
+    pub recover_factor_supply_dist: Option<f32>,
+    pub recover_factor_supply_dist_cap: Option<f32>,
+    pub recover_penalty_enemy_zoc: Option<f32>,
+    pub recover_penalty_enemy_zog: Option<f32>,
+    pub recover_bonus_friendly_zos: Option<f32>,
+    pub recover_bonus_supply_in_range: Option<f32>,
     pub recover_fuzziness: Option<f32>,
     /// What [`crate::MapAnalysisRules`] are read from.
     pub dynamic_map_analysis_speed_cap: Option<f32>,

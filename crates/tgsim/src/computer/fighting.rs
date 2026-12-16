@@ -459,6 +459,7 @@ fn recover_order(planner: &mut Planner, picture: &Picture, r: usize) -> Option<C
             .filter_map(|b| Some((b, world.supply_range(b)?)))
             .collect();
         let rules = world.rules.morale_rules.recover;
+        let fleeing = world.fleeing(r, from);
         let mut best: Option<(f32, [f32; 2])> = None;
         for (b, range) in providers {
             let around = world.buildings[b].position;
@@ -469,9 +470,8 @@ fn recover_order(planner: &mut Planner, picture: &Picture, r: usize) -> Option<C
                 if !world.supplied(picture.player, at) {
                     continue;
                 }
-                let moved = crate::distance(from, at).min(rules.factor_moved_dist_cap);
-                let score = rules.base_value - moved * rules.factor_moved_dist
-                    + planner.fuzz(rules.fuzziness);
+                let score = world.place_score(&rules.scoring, &fleeing, at)
+                    + planner.fuzz(rules.scoring.fuzziness);
                 if score > 0.0 && best.is_none_or(|(s, _)| score > s) {
                     best = Some((score, at));
                 }

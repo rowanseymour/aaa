@@ -1561,6 +1561,20 @@ fn a_build_flare_on_a_hurt_unit_sends_it_to_recover() {
 }
 
 #[test]
+fn a_unit_wont_recover_inside_an_enemys_guard_zone() {
+    let mut w = hurt_and_flared(0.3);
+    w.sides = testing::at_war();
+    w.add_buildings(&[testing::building(90, 2, [90.0, 90.0])]);
+    let orders = planner(vec![recovers_only_above_1000()]).thought(&w, 1);
+    assert!(runs(&orders, 1), "{orders:?}");
+    // Its guard zone over the whole map leaves it nowhere.
+    let template = w.buildings.last().unwrap().template.clone();
+    w.rules.guard_zones.insert(template, 1000.0);
+    let orders = planner(vec![recovers_only_above_1000()]).thought(&w, 1);
+    assert!(!runs(&orders, 1), "{orders:?}");
+}
+
+#[test]
 fn ships_never_go_to_recover() {
     let mut w = hurt_and_flared(0.3);
     for u in w.organizations[1].units.clone() {

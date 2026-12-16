@@ -100,8 +100,8 @@ pub use metagame::{
     MgDivision, Shop, StartingTerritory, Territory, TerritoryKind,
 };
 pub use morale::{
-    CHASING, ENGAGED, EXHAUSTED, MoraleEffect, MoraleRules, REFORMING, RESTING, ROUTING,
-    RecoverRules, RoutRules, TARGETED,
+    CHASING, ENGAGED, EXHAUSTED, MoraleEffect, MoraleRules, PlaceScoring, REFORMING, RESTING,
+    ROUTING, RecoverRules, RoutRules, TARGETED,
 };
 pub use nations::{BannerDecal, Banners, Faction, FactionOperation, Handicap, Nation, Sai};
 pub use objectives::{ObjectiveLook, ObjectiveLooks};
