@@ -726,7 +726,7 @@ What follows, for a unit driving at the side of a `SQUARE` or `RECT` building it
 1. It is stopped facing the side, less than a step short of it. Only overlap blocks ([objects](objects.toml#overlap-by-kind)), so it may stand exactly touching. Its aim on the outline ahead ([move-to-thing-aim](#move-to-thing-aim)) hasn't changed, so nothing is judged, however small the gap.
 2. It goes round, by the option along the side towards its nearer end (the other, through the building, is far longer). Its sidestep point is off that end's corner or, when that would be behind it (it stands touching the side or all but), straight along the side past the end ([going-round](#going-round)); the building being left out, the lines to either are clear. A unit stopped further off than its soft shape overhangs its blocking shape takes the option straight at the side instead, a step long, whose sidestep point is off a corner too.
 3. It turns at once and drives for that point. With shapes like AA's land units ([soft-wider-than-blocking](#soft-wider-than-blocking)) the side doesn't block it on the way. It looks again 0.3 to 0.6 s later ([look-interval](#look-interval)).
-4. At that look the nearest point of the outline has moved along the side with it. So its route is dropped, temporary points and all, and with no route it is judged for arrival ([arrival-by-outline](#arrival-by-outline)). Its soft shape being bigger than its blocking shape, a unit stopped by the side is normally within 0.1 already, so it has arrived and stands idle.
+4. At that look the nearest point of the outline has moved along the side with it. So its route is dropped, temporary points and all, and with no route it is judged for arrival ([arrival-by-outline](#arrival-by-outline)). Its soft shape being bigger than its blocking shape, a unit stopped by the side is normally within 0.1 already, so it has arrived and stands idle. A truck watched in the game stopped by a side was never judged, and stood there with its order standing ([own-destination-watched](#own-destination-watched)).
 5. If it isn't (a long step left it more than its soft shape's overhang plus 0.1 short), it plans, straight at the new nearest point, is blocked again and goes round again, until a look finds it within 0.1.
 
 So it slides along the side it met for about half a second and stops. It doesn't work its way round the building and doesn't give the move up: each change of aim starts its count of plans again ([plan-limit](#plan-limit)).
@@ -743,9 +743,21 @@ A unit that comes at a corner of the `SQUARE` or `RECT` building it was moved on
 2. come straight at the corner from there and be stopped again;
 3. sidestep out to the point off the corner on the building's diagonal, come at the corner from there and be stopped, and then draw back as in 1.
 
-A unit coming nearly along one side's line starts at 3. Through all of it the nearest point of the outline is the corner, so its aim never changes and its arrival is never judged. It arrives only when a look finds it alongside a side by 0.0001 or more. The move across in 1 does that when one step's travel is longer than the unit's offset from the corner's line, since that move is never shorter than a step; the unit is then stopped by that side and arrives. For AA's soldiers (blocking radius 0.35, offset about 0.25, a step under 0.2) it isn't, and the rules leave such a unit shuffling off the corner for as long as its order stands.
+A unit coming nearly along one side's line starts at 3. Through all of it the nearest point of the outline is the corner, so its aim never changes and its arrival is never judged. It arrives only when a look finds it alongside a side by 0.0001 or more. The move across in 1 does that when one step's travel is longer than the unit's offset from the corner's line, since that move is never shorter than a step; the unit is then stopped by that side and arrives. For AA's soldiers (blocking radius 0.35, offset about 0.25, a step under 0.2) it isn't, and the rules leave such a unit shuffling off the corner for as long as its order stands. A truck watched in the game did none of this: it went past the corner and stopped beside a side ([own-destination-watched](#own-destination-watched)).
 
 This is read from the rules alone, and takes it that the unit stops exactly on its temporary points; it hasn't been watched in the game (Open questions).
+'''
+
+[[topic.rule]]
+id = "own-destination-watched"
+tags = ["game"]
+text = '''
+Watched in the game: a Corps HQ truck (in no regiment; blocking `CIRCLE` 0.65, soft `RECT` 1.5 by 3.0) moved onto an infantry division HQ (`SQUARE` 10, square to the map).
+- Sent from beyond both lines of a corner (4.2 out from one side's line and 6.2 from the other's), it didn't stay off the corner. It drew level with the corner 1.68 out from one side's line, heading along that side, went on past the corner and turned in, and stopped beside that side 2.17 along it from the corner, its centre 0.695 from the side's line (its blocking circle 0.045 clear of it), facing about 40° off the side.
+- Sent at a slant at a side near a corner, it stopped the same way: 2.17 along from the corner, 0.70 out, about 40° off the side.
+- Either way it then stood dead still with its order standing. Its position and facing didn't change at all over 70 and 150 seconds of game time, its state read Moving throughout, it never went idle, and nothing ended the move. A new order moved it off as usual.
+
+So a truck moved onto a building doesn't shuffle off a corner and doesn't arrive: it stands against a side, still "moving", for as long as the order stands. That differs from what [blocked-by-own-destination](#blocked-by-own-destination) and [own-destination-corner](#own-destination-corner) read from the rules, which have a unit whose soft shape overhangs its blocking shape judged at its next look and standing idle; where the game and those rules part, the game is what's written here. A soldier alone (round soft shape) hasn't been watched (Open questions).
 '''
 
 [[topic.rule]]
@@ -1469,7 +1481,7 @@ tags = ["code", "guess"]
 text = '''When the truck faces a new way at once (a snap, above), its hitch point jumps and the trailer is left pointing across or through the truck until driving straightens it: the tangled look. It changes nothing in play.'''
 
 [[open]]
-q = '''Does a unit in no regiment, moved onto a building from off one of its corners, come to rest against it and stand idle, or keep shuffling off the corner as [own-destination-corner](#own-destination-corner) reads from the rules? That one thing only the game can show. The side-on case ([blocked-by-own-destination](#blocked-by-own-destination)) hasn't been watched either, but nothing in it is in doubt.'''
+q = '''A soldier in no regiment (round soft shape) moved onto a `SQUARE` or `RECT` building, from off a corner and at a side: does it arrive and stand idle as [blocked-by-own-destination](#blocked-by-own-destination) reads, shuffle off the corner as [own-destination-corner](#own-destination-corner) reads, or stand against a side with its order standing as a truck does ([own-destination-watched](#own-destination-watched))? It needs a map with a lone soldier on it; a skirmish gives none. And why is the truck never judged for arrival once the side stops it? The rules as read say it should be.'''
 by = "analysis"
 asked = 2026-12-15
 
