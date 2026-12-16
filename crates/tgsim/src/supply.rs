@@ -89,6 +89,19 @@ impl World {
         })
     }
 
+    /// Whether `player` or an ally has a source of supply standing,
+    /// whatever it's doing ([computer-players#supply-somewhere]).
+    ///
+    /// [computer-players#supply-somewhere]: ../../../docs/spec/computer-players.toml
+    pub fn supply_somewhere(&self, player: u32) -> bool {
+        (0..self.buildings.len()).any(|b| {
+            let building = &self.buildings[b];
+            !building.gone()
+                && self.shares_supply(player, building.owner)
+                && self.supply_of(b).is_some_and(|s| !s.relay)
+        })
+    }
+
     /// How far the supply of the building at `b` reaches, if it gives any:
     /// its own range and what its side's technologies and its properties
     /// add to it.
