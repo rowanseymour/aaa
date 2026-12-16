@@ -12,6 +12,9 @@ use crate::{Command, Order, Piece, Shelled};
 /// taken from it drop it below goals not yet settled.
 const MOST_VISITS: u8 = 2;
 
+/// How near an attack's target a unit gives it no direction to come from.
+const ON_TARGET: f32 = 0.0001;
+
 /// What the goals of one think come to.
 pub(super) struct Chosen {
     pub orders: Vec<Command>,
@@ -33,6 +36,18 @@ pub(super) fn choose(planner: &Planner, picture: &Picture, goals: Vec<Goal>) -> 
     let mut board = Board::new(planner, picture, goals);
     board.settle_all();
     board.carry_out()
+}
+
+/// What goal `g` of `goals` is worth with the units `set` on it.
+#[cfg(test)]
+pub(super) fn worth_with(
+    planner: &Planner,
+    picture: &Picture,
+    goals: Vec<Goal>,
+    g: usize,
+    set: &[Member],
+) -> f32 {
+    Board::new(planner, picture, goals).worth(g, set)
 }
 
 /// The goals of one think and the units each holds as they're settled.
@@ -76,6 +91,9 @@ struct Board<'a> {
     /// What blocks the way from region to region, as found so far.
     routes: HashMap<(usize, usize), Option<usize>>,
     blocked: Vec<usize>,
+    /// Whether the side has no supply anywhere, which makes its attacks
+    /// worth more.
+    unsupplied: bool,
 }
 
 /// What a think needs to know of one of its units, worked out once.
@@ -84,6 +102,8 @@ struct Facts {
     strength: f32,
     builder: bool,
     region: Option<usize>,
+    /// Where it stands.
+    at: [f32; 2],
 }
 
 /// How a unit fits a goal.
@@ -141,6 +161,7 @@ impl<'a> Board<'a> {
             ways: HashMap::new(),
             routes: HashMap::new(),
             blocked: Vec::new(),
+            unsupplied: !world.supply_somewhere(picture.player),
             goals,
         };
         // Each goal starts the think with the units it held at the end of
@@ -225,10 +246,27 @@ impl<'a> Board<'a> {
             Work::Explore { .. } | Work::AirAttack { .. } | Work::Repair { .. } => {
                 self.best_single(g, set, |_| goal.priority)
             }
-            Work::Force { strength, .. } => {
+            Work::Force {
+                strength,
+                attack,
+                to,
+                ..
+            } => {
+                // An attack with no units holds the bonus in full, which
+                // keeps far units off it ([computer-players#supply-bonus-holds-units-off]).
+                //
+                // [computer-players#supply-bonus-holds-units-off]: ../../../../docs/spec/computer-players.toml
+                let bonus = match *attack && self.unsupplied && goal.priority > 0.0 {
+                    true => ego.goal_engine.offensive_cv.no_primary_supply_bonus,
+                    false => 0.0,
+                };
                 if set.is_empty() {
-                    return 0.0;
+                    return bonus;
                 }
+                let congruency = match attack {
+                    true => self.congruency(set, *to),
+                    false => 1.0,
+                };
                 let (mut on, mut value, mut multiplier, mut seconds) = (0.0, 0.0, 1.0, 0.0);
                 let mut once = 0;
                 for &r in set {
@@ -242,9 +280,31 @@ impl<'a> Board<'a> {
                 multiplier *= liking::goal_multiplier(ego.goal_engine.weights(goal.kind), once);
                 let travel = liking::travel_factor(ego, seconds / set.len() as f32);
                 let linked = self.linked_strength(g, set);
-                (goal.priority * strength.factor(on + linked) + value) * multiplier * travel
+                let curve = strength.factor(on + linked);
+                (goal.priority * curve * congruency + bonus + value) * multiplier * travel
             }
         }
+    }
+
+    /// What an attack on `to` by the units `set` is multiplied by: less the
+    /// more sides they'd come at it from ([computer-players#attack-congruency]).
+    ///
+    /// [computer-players#attack-congruency]: ../../../../docs/spec/computer-players.toml
+    fn congruency(&self, set: &[Member], to: [f32; 2]) -> f32 {
+        let combat = &self.planner.ego().goal_engine.combat;
+        let least = combat.congruency_min_multiplier;
+        let mut sum = [0.0f32; 2];
+        for &r in set {
+            let at = self.units[self.slot[&r]].at;
+            let (dx, dy) = (to[0] - at[0], to[1] - at[1]);
+            let far = libm::hypotf(dx, dy);
+            if far > ON_TARGET {
+                sum[0] += dx / far;
+                sum[1] += dy / far;
+            }
+        }
+        let together = libm::hypotf(sum[0], sum[1]) / set.len().max(1) as f32;
+        least + (1.0 - least) * libm::powf(together, combat.congruency_power)
     }
 
     /// The strength of the units on the fights linked to `g`, leaving out
@@ -842,12 +902,14 @@ fn member_facts(picture: &Picture, combat: &tgdata::sai::Combat, all: &[Member])
                     strength: combat_value(world, Piece::Organization(r)) * share,
                     builder,
                     region: picture.region_of(r),
+                    at: world.centre(r),
                 }
             }
             Member::AttackGroup(b) => Facts {
                 strength: 0.0,
                 builder: false,
                 region: picture.region(world.buildings[b].position),
+                at: world.buildings[b].position,
             },
         })
         .collect()

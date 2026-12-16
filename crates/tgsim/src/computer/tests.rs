@@ -34,6 +34,8 @@ fn mood() -> Ego {
     ego.goal_engine.exploration.deep_goals.fuzzy_factor = 0.0;
     // However little it earns.
     ego.goal_engine.recruiting.insufficient_income_level = f32::MIN;
+    // Its worlds have no supply, which isn't to raise its attacks.
+    ego.goal_engine.offensive_cv.no_primary_supply_bonus = 0.0;
     ego
 }
 
@@ -711,6 +713,122 @@ fn shared_out(
     let mut memory = Vec::new();
     let picture = super::picture::Picture::new(w, 1, &mut memory);
     super::choosing::choose(p, &picture, goals).serving
+}
+
+/// Two riflemen of player 1's at `places`, as shares of the map's side,
+/// and what a fight worth 1000 at its middle comes to with those of them
+/// in `set` on it, wherever they come from.
+fn fight_worth(
+    ego: &Ego,
+    w: &mut World,
+    places: [[f32; 2]; 2],
+    attack: bool,
+    set: &[usize],
+) -> f32 {
+    let side = w.pathing.size();
+    for (r, [x, y]) in places.into_iter().enumerate() {
+        let at = [x * side, y * side];
+        let u = w.organizations[r].units[0];
+        w.units[u].position = at;
+        w.organizations[r].position = at;
+    }
+    let mut ego = ego.clone();
+    ego.goal_engine.travel_time.travel_time_exponent = 0.0;
+    let mut goal = fight(0, attack, 1000.0, w);
+    if let super::planner::Work::Force { to, .. } = &mut goal.work {
+        *to = [side / 2.0, side / 2.0];
+    }
+    let p = planner(vec![ego]);
+    let mut memory = Vec::new();
+    let picture = super::picture::Picture::new(w, 1, &mut memory);
+    let set: Vec<Member> = set.iter().map(|&r| Member::Organization(r)).collect();
+    super::choosing::worth_with(&p, &picture, vec![goal], 0, &set)
+}
+
+fn two_riflemen() -> World {
+    let fighters = (0..2)
+        .map(|_| testing::soldier(vec![testing::rifle(12.0, 10.0)]))
+        .collect();
+    let mut w = testing::battle(&[1, 1], fighters, testing::at_war());
+    rated_halves(&mut w);
+    w
+}
+
+#[test]
+fn an_attack_is_worth_less_the_more_sides_its_units_come_from() {
+    let mut w = two_riflemen();
+    let ego = mood();
+    let (east, north, west, on) = ([0.8, 0.5], [0.5, 0.2], [0.2, 0.5], [0.5, 0.5]);
+    let mut worth = |places, attack, set: &[usize]| fight_worth(&ego, &mut w, places, attack, set);
+    let near = |a: f32, b: f32| (a - b).abs() < 0.05;
+    assert!(near(worth([east, north], true, &[0]), 1000.0));
+    assert!(near(worth([east, east], true, &[0, 1]), 1000.0));
+    assert!(near(worth([east, north], true, &[0, 1]), 741.4));
+    // One standing on the target counts, coming from nowhere.
+    assert!(near(worth([east, on], true, &[0, 1]), 650.0));
+    assert!(near(worth([east, west], true, &[0, 1]), 600.0));
+    assert!(near(worth([on, west], true, &[0]), 600.0));
+    // A defence is as good from every side.
+    assert!(near(worth([east, west], false, &[0, 1]), 1000.0));
+}
+
+#[test]
+fn an_attack_is_worth_more_to_a_side_with_no_source_of_supply() {
+    let mut w = two_riflemen();
+    let mut ego = mood();
+    ego.goal_engine.offensive_cv.no_primary_supply_bonus = 500.0;
+    let places = [[0.8, 0.5], [0.2, 0.5]];
+    let worth = |w: &mut World, attack, set: &[usize]| fight_worth(&ego, w, places, attack, set);
+    // After its units' directions are weighed, and with no units at all.
+    assert_eq!(worth(&mut w, true, &[0]), 1500.0);
+    assert_eq!(worth(&mut w, true, &[0, 1]), 1100.0);
+    assert_eq!(worth(&mut w, true, &[]), 500.0);
+    assert_eq!(worth(&mut w, false, &[0]), 1000.0);
+    assert_eq!(worth(&mut w, false, &[]), 0.0);
+    // A relay is no source.
+    w.add_buildings(&[testing::building(9, 1, [10.0, 10.0])]);
+    let supply = |relay| tgdata::Supply {
+        range: 20.0,
+        relay,
+        stockpile_max: 0.0,
+    };
+    (w.rules.supplies).insert(Id::from("house"), supply(true));
+    assert_eq!(worth(&mut w, true, &[0]), 1500.0);
+    (w.rules.supplies).insert(Id::from("house"), supply(false));
+    assert_eq!(worth(&mut w, true, &[0]), 1000.0);
+    assert_eq!(worth(&mut w, true, &[]), 0.0);
+    // Disabled, it's a source still.
+    w.buildings[0].state = crate::State::Disabled;
+    assert_eq!(worth(&mut w, true, &[0]), 1000.0);
+}
+
+#[test]
+fn with_no_supply_a_unit_far_from_an_attack_under_strength_is_kept_off_it() {
+    use super::planner::{Key, Work};
+    let mut w = two_riflemen();
+    let side = w.pathing.size();
+    for r in 0..2 {
+        let u = w.organizations[r].units[0];
+        w.units[u].position = [side * 0.1, side / 2.0];
+        w.organizations[r].position = [side * 0.1, side / 2.0];
+    }
+    let serving = |bonus: f32| {
+        let mut ego = mood();
+        ego.goal_engine.offensive_cv.no_primary_supply_bonus = bonus;
+        let mut attack = fight(1, true, 1000.0, &w);
+        if let Work::Force { strength, .. } = &mut attack.work {
+            strength.target = 1000.0;
+            strength.enough = 1000.0;
+        }
+        shared_out(&planner(vec![ego]), &w, vec![attack])
+    };
+    assert_eq!(
+        serving(0.0).get(&Member::Organization(0)),
+        Some(&Key::Attack(1))
+    );
+    // The attack holds the bonus with nobody on it, and less of it with
+    // a unit that has far to come.
+    assert_eq!(serving(500.0).get(&Member::Organization(0)), None);
 }
 
 #[test]
