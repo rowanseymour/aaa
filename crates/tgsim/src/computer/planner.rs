@@ -370,7 +370,8 @@ impl Planner {
     fn plan(&mut self, world: &World, player: u32) -> Vec<Command> {
         let (learnt, settings) = (&self.learning, &self.profile.moods[self.mood].learning);
         let enemy = |p| learnt.enemy_factor(p, world.time, settings);
-        let mut picture = Picture::learnt(world, player, &mut self.known, &enemy);
+        let analysis = self.profile.moods[self.mood].map_analysis;
+        let mut picture = Picture::learnt(world, player, &mut self.known, analysis, &enemy);
         self.choose_mood(&picture);
         picture.side_centre = fighting::side_centre(self, &picture);
         let since = self.since.unwrap_or(world.time);

@@ -68,9 +68,26 @@ pub struct Ego {
     #[default(500.0)]
     pub priority: f32,
     pub filters: Filters,
+    pub map_analysis: MapAnalysis,
     pub goal_engine: GoalEngine,
     pub reactive_ai: Reacting,
     pub learning: Learning,
+}
+
+/// How far it weighs each thing's strength as felt round the map.
+#[derive(SmartDefault, Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct MapAnalysis {
+    /// How a thing's strength weakens out to its reach.
+    #[default(1.5)]
+    pub cv_influence_exponent: f32,
+    /// How far a unit's strength is felt, in seconds of travel at its
+    /// speed.
+    #[default(45.0)]
+    pub cv_influence_max_travel_time: f32,
+    /// How far a building's strength is felt for the border.
+    #[default(300.0)]
+    pub border_influence_range: f32,
 }
 
 /// What it learns from recent wins and losses goes by.
@@ -1193,7 +1210,9 @@ mod tests {
         let templates = "[template Ego]\n{\n\t[GoalEngine]\n\t{\n\t\t[list GoalPriority]\n\t\t{\n\t\t}\n\
             \t\t[Recruiting]\n\t\t{\n\t\t\t[list SpecificRecruitRequest]\n\t\t\t{\n\t\t\t}\n\t\t}\n\
             \t\t[Research]\n\t\t{\n\t\t\t[list TechPriority]\n\t\t\t{\n\t\t\t}\n\t\t}\n\t}\n}\n\
-            [template Base template = Ego]\n{\n\tpriority = 2000\n\t[GoalEngine]\n\t{\n\
+            [template Base template = Ego]\n{\n\tpriority = 2000\n\
+            \t[MapAnalysis]\n\tfixed cv_influence_exponent = 2\n\tfixed border_influence_range = 250\n\
+            \t[GoalEngine]\n\t{\n\
             \t\t[GoalPriority]\n\t\t{\n\t\t\tgoal_IDS = RECRUIT\n\t\t\tmultiplier = 0.4\n\t\t}\n\
             \t\t[Recruiting]\n\t\t{\n\t\t\tnum_military_goals = 2\n\
             \t\t\t[SpecificRecruitRequest]\n\t\t\t{\n\t\t\t\tproperty_ids = oil\n\t\t\t}\n\t\t}\n\
@@ -1255,6 +1274,10 @@ mod tests {
         assert_eq!(names, [Id::from("low_ego"), Id::from("main_ego")]);
         let low = &moods[0];
         assert_eq!(low.priority, 2000.0);
+        let analysis = low.map_analysis;
+        assert_eq!(analysis.cv_influence_exponent, 2.0);
+        assert_eq!(analysis.cv_influence_max_travel_time, 45.0);
+        assert_eq!(analysis.border_influence_range, 250.0);
         assert_eq!(low.filters.item[0].max, 40.0);
         let engine = &low.goal_engine;
         assert_eq!(engine.weights("recruit").unwrap().multiplier, 0.4);
