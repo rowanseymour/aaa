@@ -1015,6 +1015,10 @@ impl World {
     /// `arrived`, turning to face its way if `turn` and they're in a
     /// regiment; those that don't get there it sends once more.
     fn rest_places(&mut self, r: usize, turn: bool, arrived: bool) {
+        // A boat come in to land stays as it stopped.
+        if self.landing_boat(r) {
+            return;
+        }
         let organization = &mut self.organizations[r];
         organization.resend_places = true;
         let facing = organization.facing;
@@ -1048,7 +1052,8 @@ impl World {
     /// leave them where they are after that.
     fn resend_places(&mut self, r: usize) {
         let organization = &self.organizations[r];
-        if !organization.resend_places || organization.task.resume.is_some() {
+        if !organization.resend_places || organization.task.resume.is_some() || self.landing_boat(r)
+        {
             return;
         }
         let units = || organization.units.iter().map(|&u| &self.units[u]);
