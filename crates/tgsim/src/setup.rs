@@ -580,6 +580,7 @@ impl World {
             astray: None,
             errand: None,
             kept_up: None,
+            jump_due: None,
             stage_done: false,
             speed_max: m.speed,
             acceleration: m.acceleration,
