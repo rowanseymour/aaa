@@ -480,18 +480,24 @@ pub struct Seen {
     left: Option<Page>,
 }
 
+/// What a grid button plays as it's pressed, where that isn't the
+/// command panel's own: none where its layout names silence.
+#[derive(Component, Clone, Copy)]
+pub struct SlotClick(pub Option<crate::ui::Click>);
+
 /// Has the grid's buttons, of either interface, sound when pressed only
 /// while a press can do something.
 pub fn sound_slots(
     shown: Res<Shown>,
-    slots: Query<(Entity, &Slot, Has<crate::ui::Click>)>,
+    slots: Query<(Entity, &Slot, Option<&SlotClick>, Has<crate::ui::Click>)>,
     mut commands: Commands,
 ) {
-    for (id, slot, clicks) in &slots {
+    for (id, slot, own, clicks) in &slots {
         let ready = shown.faces[slot.0].as_ref().is_some_and(|f| f.ready);
-        match (ready, clicks) {
-            (true, false) => _ = commands.entity(id).insert(crate::ui::Click::COMMAND),
-            (false, true) => _ = commands.entity(id).remove::<crate::ui::Click>(),
+        let click = own.map_or(Some(crate::ui::Click::COMMAND), |own| own.0);
+        match (click.filter(|_| ready), clicks) {
+            (Some(click), false) => _ = commands.entity(id).insert(click),
+            (None, true) => _ = commands.entity(id).remove::<crate::ui::Click>(),
             _ => {}
         }
     }
@@ -687,5 +693,39 @@ mod tests {
         sim.0.sides.players[0].relations[1] = tgmap::Relation::Enemy;
         app.update();
         assert_eq!(page(&app), Page::Orders);
+    }
+
+    #[test]
+    fn a_ready_slot_plays_its_own_click_or_the_command_panels() {
+        use crate::ui::Click;
+
+        let mut world = World::new();
+        let ready = |ready| {
+            Some(Face {
+                icon: None,
+                ready,
+                tint: None,
+            })
+        };
+        let mut shown = Shown::default();
+        (shown.faces[0], shown.faces[1], shown.faces[2]) = (ready(true), ready(true), ready(false));
+        world.insert_resource(shown);
+        let plain = world.spawn(Slot(0)).id();
+        let silenced = world.spawn((Slot(1), SlotClick(None))).id();
+        let waiting = world.spawn((Slot(2), SlotClick(Some(Click::PUSH)))).id();
+        let settle = world.register_system(sound_slots);
+        world.run_system(settle).unwrap();
+        let clicks = |world: &World, slot| world.get::<Click>(slot).is_some();
+        assert!(clicks(&world, plain));
+        // Its layout names silence.
+        assert!(!clicks(&world, silenced));
+        assert!(!clicks(&world, waiting));
+        // Once a press can do something, and until it can't.
+        world.resource_mut::<Shown>().faces[2] = ready(true);
+        world.run_system(settle).unwrap();
+        assert!(clicks(&world, waiting));
+        world.resource_mut::<Shown>().faces[2] = ready(false);
+        world.run_system(settle).unwrap();
+        assert!(!clicks(&world, waiting));
     }
 }
