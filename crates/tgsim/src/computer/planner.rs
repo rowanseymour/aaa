@@ -149,6 +149,19 @@ pub(super) struct Wanted {
 }
 
 impl Wanted {
+    /// As it is with its allies' strength `allied` there too. When that may
+    /// `exceed` what's enough, it counts up to enough and the rest raises
+    /// what's enough, so its own units still add to the fight's worth.
+    pub fn with_allies(mut self, allied: f32, exceed: bool) -> Wanted {
+        let beyond = match exceed {
+            true => (allied - self.enough).max(0.0),
+            false => 0.0,
+        };
+        self.given += allied - beyond;
+        self.enough += beyond;
+        self
+    }
+
     /// What a goal's priority is multiplied by with strength `c` on it.
     pub fn factor(&self, c: f32) -> f32 {
         let c = c + self.given;

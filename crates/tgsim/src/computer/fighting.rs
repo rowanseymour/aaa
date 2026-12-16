@@ -74,29 +74,36 @@ fn defend_worth(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
 }
 
 /// How much strength a fight in `region` wants, by the mood's curve for
-/// attacking or defending.
-fn wanted(ego: &Ego, picture: &Picture, region: usize, attack: bool) -> Wanted {
+/// attacking or defending, and how much it has there before any unit is
+/// put on it ([computer-players#strength-assigned]).
+///
+/// [computer-players#strength-assigned]: ../../../../docs/spec/computer-players.toml
+pub(super) fn wanted(ego: &Ego, picture: &Picture, region: usize, attack: bool) -> Wanted {
     let engine = &ego.goal_engine;
-    let curve = if attack {
-        &engine.offensive_cv
+    let teamwork = &engine.combat.teamwork;
+    let (curve, exceed) = if attack {
+        let exceed = teamwork.attack_allied_influence_cv_can_exceed_max;
+        (&engine.offensive_cv, exceed)
     } else {
-        &engine.defensive_cv
+        let exceed = teamwork.defend_allied_influence_cv_can_exceed_max;
+        (&engine.defensive_cv, exceed)
     };
     let enemy = picture.enemy[region] + picture.enemy_static[region];
     let target = curve
         .min_cv_to_assign
         .max(enemy * curve.cv_advantage_target);
     let given = match !attack && curve.count_static_cv {
-        true => picture.friendly_static[region],
+        true => picture.owned_static[region],
         false => 0.0,
     };
-    Wanted {
+    let wanted = Wanted {
         target,
         enough: target * curve.cv_advantage_max,
         exponent: curve.cv_exponent_under_target,
         over: curve.cv_max_mult_over_target,
         given,
-    }
+    };
+    wanted.with_allies(picture.allied[region], exceed)
 }
 
 /// A goal for each region holding enemy things it knows of, aimed at the

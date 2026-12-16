@@ -47,6 +47,10 @@ pub(super) struct Picture<'w> {
     pub enemy_border: Vec<f32>,
     /// Each region's strength of its own side's alone, units and buildings.
     pub owned: Vec<f32>,
+    /// Each region's strength of its own side's buildings alone.
+    pub owned_static: Vec<f32>,
+    /// Each region's strength of its allies' alone, units and buildings.
+    pub allied: Vec<f32>,
     /// Where the side's economy stands.
     pub balance: crate::Balance,
     /// Its side's centre, which its things' worth falls away from, if it
@@ -103,6 +107,8 @@ impl<'w> Picture<'w> {
             enemy_static: vec![0.0; regions],
             enemy_border: vec![0.0; regions],
             owned: vec![0.0; regions],
+            owned_static: vec![0.0; regions],
+            allied: vec![0.0; regions],
             balance: world.balance(player),
             side_centre: None,
             seen_units: world.sees_units(player),
@@ -160,6 +166,8 @@ impl<'w> Picture<'w> {
             spread(into, &travel, value, reach, reach, exponent);
             if o.owner == self.player {
                 spread(&mut self.owned, &travel, value, reach, reach, exponent);
+            } else if friend {
+                spread(&mut self.allied, &travel, value, reach, reach, exponent);
             }
         }
         for b in 0..world.buildings.len() {
@@ -189,14 +197,19 @@ impl<'w> Picture<'w> {
     /// out over regions as far as `travel` has them.
     fn spread_static(&mut self, owner: u32, travel: &[f32], value: f32, range: f32) {
         let weighed = range * self.world.rules.map_analysis_rules.range_fudge_factor;
-        let into = match self.friend_of(owner) {
+        let friend = self.friend_of(owner);
+        let into = match friend {
             true => &mut self.friendly_static,
             false => &mut self.enemy_static,
         };
         let exponent = self.analysis.cv_influence_exponent;
         spread(into, travel, value, range, weighed, exponent);
         if owner == self.player {
-            spread(&mut self.owned, travel, value, range, weighed, exponent);
+            for into in [&mut self.owned, &mut self.owned_static] {
+                spread(into, travel, value, range, weighed, exponent);
+            }
+        } else if friend {
+            spread(&mut self.allied, travel, value, range, weighed, exponent);
         }
         if self.enemy_of(owner) {
             let border = &mut self.enemy_border;

@@ -604,6 +604,30 @@ fn a_fight_is_worth_more_with_the_strength_it_wants() {
 }
 
 #[test]
+fn allies_strength_counts_towards_a_fights_and_raises_what_is_enough() {
+    let wanted = Wanted {
+        target: 100.0,
+        enough: 250.0,
+        exponent: 2.0,
+        over: 4.0,
+        given: 0.0,
+    };
+    // Short of enough, it counts as the fight's own.
+    for exceed in [true, false] {
+        let helped = wanted.with_allies(50.0, exceed);
+        assert_eq!(helped.factor(50.0), 1.0);
+        assert_eq!(helped.factor(125.0), 2.5);
+    }
+    // Beyond it, the rest raises what's enough, so units still add worth.
+    let raised = wanted.with_allies(400.0, true);
+    assert_eq!((raised.given, raised.enough), (250.0, 400.0));
+    assert_eq!(raised.factor(0.0), 2.5);
+    assert_eq!(raised.factor(150.0), 4.0);
+    // Unless it may not, when the fight has all it could want.
+    assert_eq!(wanted.with_allies(400.0, false).factor(0.0), 4.0);
+}
+
+#[test]
 fn it_gives_no_orders_while_triggers_have_switched_it_off() {
     let mut w = base();
     let mut ego = mood();
@@ -1462,6 +1486,43 @@ fn it_goes_to_defend_its_building_when_an_enemy_hits_it() {
     w.buildings[0].struck = Some(testing::struck(2, None, w.time));
     let orders = p.thought(&w, 1);
     assert!(sent_to_building(&orders), "{orders:?}");
+}
+
+#[test]
+fn its_allies_strength_is_pictured_apart_from_its_own() {
+    let w = allies();
+    let p = super::picture::Picture::new(&w, 1, &mut Vec::new());
+    let region = p.region_of(0).unwrap();
+    assert!(p.allied[region] > 0.0);
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+    assert!(near(p.owned[region] + p.allied[region], p.friendly[region]));
+    assert_eq!(p.owned_static[region], 0.0);
+    // Its ally's regiment that can't move counts as its ally's too, and
+    // its own as its own buildings do.
+    let mut w = allies();
+    (w.units[0].speed_max, w.units[1].speed_max) = (0.0, 0.0);
+    let p = super::picture::Picture::new(&w, 1, &mut Vec::new());
+    assert!(p.allied[region] > 0.0 && p.owned_static[region] > 0.0);
+    assert_eq!(p.owned_static[region], p.owned[region]);
+    let friendly = p.friendly_static[region];
+    assert!(near(p.owned[region] + p.allied[region], friendly));
+}
+
+#[test]
+fn a_fight_counts_its_allies_strength_there_but_only_its_own_buildings() {
+    let mut w = allies();
+    (w.units[0].speed_max, w.units[1].speed_max) = (0.0, 0.0);
+    let p = super::picture::Picture::new(&w, 1, &mut Vec::new());
+    let region = p.region_of(0).unwrap();
+    let (own, allied) = (p.owned_static[region], p.allied[region]);
+    let given = |attack: bool, count_static_cv: bool| {
+        let mut ego = mood();
+        ego.goal_engine.defensive_cv.count_static_cv = count_static_cv;
+        super::fighting::wanted(&ego, &p, region, attack).given
+    };
+    assert_eq!(given(true, true), allied);
+    assert_eq!(given(false, true), own + allied);
+    assert_eq!(given(false, false), allied);
 }
 
 #[test]
