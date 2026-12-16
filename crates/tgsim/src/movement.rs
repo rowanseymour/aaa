@@ -1689,9 +1689,15 @@ impl World {
     /// [movement#arrival-by-outline]: ../../../docs/spec/movement.toml
     pub(crate) fn got_to(&self, u: usize, goal: [f32; 2], reach: f32) -> bool {
         let unit = &self.units[u];
-        // Units don't block tiles, however much ground they cover.
+        // Units don't block tiles, however much ground they cover, nor
+        // does the regiment a building stands in, which is what a move
+        // onto that building is onto ([movement#lone-unit-onto-thing]).
+        //
+        // [movement#lone-unit-onto-thing]: ../../../docs/spec/movement.toml
         let blocking = |t: crate::Target| match t {
-            crate::Target::Building(b) => self.buildings[b].obstacle.is_some(),
+            crate::Target::Building(b) => {
+                self.buildings[b].obstacle.is_some() && !self.can_move(crate::Piece::Building(b))
+            }
             crate::Target::Unit(_) => false,
         };
         within(unit.position, goal, reach)

@@ -38,14 +38,15 @@ impl World {
     }
 
     /// Where a unit on its own, the organization at `r`, is aimed on its
-    /// move onto `piece`: the point nearest it of the soft shape of a
-    /// building or of another unit on its own, which for any but a
-    /// rectangle is that thing's position, or where a regiment stands
+    /// move onto `piece`: by the soft shape of a building in no regiment
+    /// or of another unit on its own ([`Obstacle::aim_from`]), or where
+    /// a regiment stands, its building's included
     /// ([movement#move-to-thing-aim]).
     ///
     /// [movement#move-to-thing-aim]: ../../../docs/spec/movement.toml
     fn lone_aim(&self, r: usize, piece: Piece) -> [f32; 2] {
         match piece {
+            Piece::Building(_) if self.can_move(piece) => self.middle(piece),
             Piece::Building(b) => self.outline_aim(b, self.centre(r)),
             Piece::Organization(e) => match self.pacer_unit(e).filter(|_| self.lone(e)) {
                 Some(v) => self.unit_outline_aim(v, self.centre(r)),
@@ -54,21 +55,33 @@ impl World {
         }
     }
 
-    /// The point of the unit at `v`'s soft shape nearest `from`, which
-    /// for any but a rectangle is the unit's position.
+    /// Where something at `from` going to the unit at `v` is aimed, by
+    /// its soft shape ([`Obstacle::aim_from`]).
     pub(crate) fn unit_outline_aim(&self, v: usize, from: [f32; 2]) -> [f32; 2] {
         let unit = &self.units[v];
         match self.soft_shape(v) {
-            Some(soft) => Obstacle::new(unit.position, unit.facing, soft).nearest(from),
+            Some(soft) => Obstacle::new(unit.position, unit.facing, soft).aim_from(from),
             None => unit.position,
         }
     }
 
-    /// The point of the building at `b`'s soft shape nearest `from`,
-    /// which for any but a rectangle is the building's position.
+    /// Whether `piece` is a thing that can move: a unit or a regiment, a
+    /// building's regiment included though its building never moves
+    /// ([movement#lone-unit-onto-thing]).
+    ///
+    /// [movement#lone-unit-onto-thing]: ../../../docs/spec/movement.toml
+    pub(crate) fn can_move(&self, piece: Piece) -> bool {
+        match piece {
+            Piece::Organization(_) => true,
+            Piece::Building(b) => self.buildings[b].organization.is_some(),
+        }
+    }
+
+    /// Where something at `from` going to the building at `b` is aimed,
+    /// by its soft shape ([`Obstacle::aim_from`]).
     pub(crate) fn outline_aim(&self, b: usize, from: [f32; 2]) -> [f32; 2] {
         let building = &self.buildings[b];
-        Obstacle::new(building.position, building.facing, building.fighter.soft).nearest(from)
+        Obstacle::new(building.position, building.facing, building.fighter.soft).aim_from(from)
     }
 
     /// How near a regiment moved onto something comes to it.
@@ -81,17 +94,14 @@ impl World {
     /// its leader, with the thing in its control zone, as an attack has
     /// it ([movement#regiment-onto-thing]). A unit on its own is close
     /// enough to a thing that can move by the gap between their soft
-    /// bounding circles, and never to a building, which only arriving
-    /// ends its move onto ([movement#lone-unit-onto-thing]).
+    /// bounding circles, and never to a building in no regiment, which
+    /// only arriving ends its move onto ([movement#lone-unit-onto-thing]).
     ///
     /// [movement#regiment-onto-thing]: ../../../docs/spec/movement.toml
     /// [movement#lone-unit-onto-thing]: ../../../docs/spec/movement.toml
     fn in_reach(&self, r: usize, piece: Piece) -> bool {
         if self.lone(r) {
-            return match piece {
-                Piece::Building(_) => false,
-                Piece::Organization(_) => self.lone_gap(r, piece) < CLOSE_ENOUGH,
-            };
+            return self.can_move(piece) && self.lone_gap(r, piece) < CLOSE_ENOUGH;
         }
         let reach = self.reach_of(r);
         let there = match piece {
@@ -102,14 +112,28 @@ impl World {
     }
 
     /// The gap between a unit on its own, the organization at `r`, and
-    /// `piece`, by its soft bounding circle and, for another unit on its
-    /// own, that one's.
+    /// `piece`, by its soft bounding circle and that of another unit on
+    /// its own, or of a regiment, which is its template's.
     fn lone_gap(&self, r: usize, piece: Piece) -> f32 {
-        let thing = match piece {
-            Piece::Organization(e) => self.lone_soft(e),
-            Piece::Building(_) => 0.0,
-        };
+        let thing = self.soft_of(piece);
         distance(self.centre(r), self.middle(piece)) - self.lone_soft(r) - thing
+    }
+
+    /// The soft bounding radius of `piece` as a unit on its own moved
+    /// onto it has it: another such unit's, or a regiment's, which is its
+    /// template's; a building in no regiment has none.
+    fn soft_of(&self, piece: Piece) -> f32 {
+        let regiment = |template| {
+            let soft = self.triggers.organization_soft.get(template);
+            soft.map_or(0.0, |&s| bounding_radius(s))
+        };
+        match piece {
+            Piece::Organization(e) if self.lone(e) => self.lone_soft(e),
+            Piece::Organization(e) => regiment(&self.organizations[e].template),
+            Piece::Building(b) => {
+                (self.buildings[b].organization.as_ref()).map_or(0.0, |o| regiment(&o.template))
+            }
+        }
     }
 
     /// The soft bounding radius of the organization at `r`, a unit on
@@ -118,6 +142,22 @@ impl World {
         let unit = self.pacer_unit(r).filter(|_| self.lone(r));
         unit.and_then(|u| self.soft_shape(u))
             .map_or(0.0, bounding_radius)
+    }
+
+    /// Has the unit at `u`, on its own and stopped by something while
+    /// close enough to the thing that can move it was moved onto, stay
+    /// where it is, its order standing. Whether it did.
+    pub(crate) fn stays_close_enough(&mut self, u: usize) -> bool {
+        let r = self.units[u].organization;
+        let Some(piece) = self.company(r) else {
+            return false;
+        };
+        if !self.lone(r) || !self.in_reach(r, piece) {
+            return false;
+        }
+        let (here, facing) = (self.centre(r), self.units[u].facing);
+        self.send(r, here, facing);
+        true
     }
 
     /// Whether the organization at `r` keeps company with something: moved
@@ -136,9 +176,10 @@ impl World {
     }
 
     /// Has each unit on its own moved onto something see to it at its
-    /// looks ([movement#lone-unit-onto-thing]). Onto a building, it plans
-    /// again whenever its aim has changed, and is done once it has
-    /// arrived or given up. Onto a thing that can move, it stops once
+    /// looks ([movement#lone-unit-onto-thing]). Onto a building in no
+    /// regiment, it plans again whenever its aim has changed, and is done
+    /// once it has arrived or given up. Onto a thing that
+    /// [can move](Self::can_move), it stops once
     /// close enough and sets off again after what's moved
     /// [`PURSUIT_DRIFT`] off where it was headed, by the gap left
     /// between them. A regiment sees to it at its
@@ -154,7 +195,8 @@ impl World {
                 continue;
             };
             let moving = self.underway(r);
-            if matches!(piece, Piece::Building(_)) && !moving {
+            let follows = self.can_move(piece);
+            if !follows && !moving {
                 self.organizations[r].task.follow = None;
                 continue;
             }
@@ -185,7 +227,7 @@ impl World {
             };
             let headed = self.sent_to(r);
             match piece {
-                Piece::Building(_) => {
+                Piece::Building(_) if !follows => {
                     let moved = (to[0] - headed[0]).abs().max((to[1] - headed[1]).abs());
                     if moved < NEW_AIM {
                         continue;
@@ -199,17 +241,17 @@ impl World {
                         self.send(r, to, facing);
                     }
                 }
-                Piece::Organization(_) if self.in_reach(r, piece) => {
+                _ if self.in_reach(r, piece) => {
                     if moving {
                         self.send(r, here, facing);
                     }
                 }
-                Piece::Organization(e) => {
+                _ => {
                     // By how far it has to go, less its own soft
                     // bounding radius and, aimed at the thing's
                     // position, the thing's.
                     let thing = match to == middle {
-                        true => self.lone_soft(e),
+                        true => self.soft_of(piece),
                         false => 0.0,
                     };
                     let gap = (distance(here, to) - self.lone_soft(r) - thing).max(0.0);
@@ -399,6 +441,121 @@ mod tests {
             // slid a short way along it.
             assert!(at[1] <= side - 0.8 && at[1] > side - 1.0, "{size}: {at:?}");
             assert!((at[0] - 38.0).abs() < 1.5, "{size}: {at:?}");
+        }
+    }
+
+    /// A block 10 square at 40,50 facing `facing`, and the truck watched
+    /// in the game ([movement#own-destination-watched]) at `from` by the
+    /// block's own axes.
+    ///
+    /// [movement#own-destination-watched]: ../../../docs/spec/movement.toml
+    fn truck_by_a_block(facing: [f32; 2], from: [f32; 2]) -> crate::World {
+        let mut block = house(10.0, BLOCK);
+        block.facing = facing;
+        block.obstacle.as_mut().unwrap().facing = facing;
+        let from = tgmap::from_local(BLOCK, facing, from);
+        let mut w = with_buildings(tanks(&[from]), &[block]);
+        w.units[0].shape = Some(tgdata::Shape::Circle { radius: 0.65 });
+        w.units[0].fighter_mut().soft = tgdata::Shape::Rect {
+            width: 1.5,
+            height: 3.0,
+        };
+        w.units[0].speed_max = 3.0;
+        w
+    }
+
+    const BLOCK: [f32; 2] = [40.0, 50.0];
+
+    #[test]
+    fn a_unit_on_its_own_from_off_a_buildings_corner_comes_round_to_a_side_and_is_done() {
+        // Square to the map it draws back clear of the side's line by its
+        // soft bounding radius of 1.677, and turned, of the block's
+        // bounding circle of 7.071.
+        for (facing, back) in [([0.0, -1.0], 6.677), ([0.6, 0.8], 8.748)] {
+            let mut w = truck_by_a_block(facing, [-11.55, -10.38]);
+            let onto = Command::MoveOnto {
+                organization: 0,
+                piece: Piece::Building(0),
+            };
+            w.apply(7, onto).unwrap();
+            // Off a corner, the block's position is its aim.
+            assert_eq!(w.sent_to(0), BLOCK);
+            let (mut met, mut furthest) = (false, 0.0f32);
+            let mut aims = Vec::new();
+            for _ in 0..16 * 20 {
+                w.tick();
+                let [across, along] = tgmap::to_local(BLOCK, facing, w.units[0].position);
+                // How far it draws back once the corner has stopped it.
+                met |= along > -5.5;
+                if met && across < -5.0 {
+                    furthest = furthest.max(-along);
+                }
+                let aim = tgmap::to_local(BLOCK, facing, w.sent_to(0));
+                if w.underway(0) && aims.last() != Some(&aim) {
+                    aims.push(aim);
+                }
+            }
+            assert!((furthest - back).abs() < 0.01, "{facing:?}: {furthest}");
+            // Beside the side, the nearest point of it became its aim:
+            // drawn back far, it had still to drive in to it, and drawn
+            // back little, its soft shape was on the block already.
+            match aims.get(1) {
+                Some(aim) => assert!(aim[0] > -5.0 && (aim[1] + 5.0).abs() < 0.001, "{aim:?}"),
+                None => assert!(back < 7.0, "{facing:?}: {aims:?}"),
+            }
+            // Against that side by its blocking circle of 0.65, near the
+            // corner it came round, its move over.
+            let [across, along] = tgmap::to_local(BLOCK, facing, w.units[0].position);
+            assert!(along <= -5.65 && along > -5.85, "{facing:?}: {along}");
+            assert!((-6.5..-3.5).contains(&across), "{facing:?}: {across}");
+            assert!(!w.underway(0));
+            assert_eq!(w.organizations[0].task.follow, None);
+            assert_eq!(w.carrying_out(0), "mind_resting");
+            assert!(w.stranded().is_empty(), "{:?}", w.stranded());
+        }
+    }
+
+    #[test]
+    fn a_unit_on_its_own_moved_onto_a_regiments_building_stays_close_to_it_still_moving() {
+        // Off a corner, at a side from far off, and at a slant from close
+        // by.
+        for from in [[-9.2, -11.2], [-14.0, 0.5], [-8.0, -3.0]] {
+            let facing = [0.0, -1.0];
+            let mut w = truck_by_a_block(facing, from);
+            let within = organization(99, "hq", 7, member(98, BLOCK, 2.0));
+            w.buildings[0].organization = Some(Box::new(within));
+            let soft = tgdata::Shape::Circle { radius: 1.0 };
+            w.triggers.organization_soft = std::sync::Arc::new([("hq".into(), soft)].into());
+            let onto = Command::MoveOnto {
+                organization: 0,
+                piece: Piece::Building(0),
+            };
+            w.apply(7, onto).unwrap();
+            // The regiment's position is its aim, wherever it comes from.
+            assert_eq!(w.sent_to(0), BLOCK);
+            run(&mut w, 20.0);
+            // Close enough by its soft bounding radius of 1.677 and the
+            // regiment's of 1: a look or the building stopped it there.
+            let at = w.units[0].position;
+            let off = distance(at, BLOCK);
+            assert!(off < 7.677 && off > 5.65, "{from:?}: {off}");
+            // There it stands, its order standing and showing as moving.
+            run(&mut w, 150.0);
+            assert_eq!(w.units[0].position, at, "{from:?}");
+            assert!(!w.underway(0));
+            assert_eq!(w.organizations[0].task.follow, Some(Piece::Building(0)));
+            assert_eq!(w.carrying_out(0), "mind_moving");
+            assert!(w.stranded().is_empty(), "{:?}", w.stranded());
+            // A new order moves it off.
+            let away = Command::Move {
+                organization: 0,
+                to: tgmap::from_local(BLOCK, facing, [-15.0, -15.0]),
+                facing: None,
+            };
+            w.apply(7, away).unwrap();
+            run(&mut w, 20.0);
+            assert!(distance(w.units[0].position, BLOCK) > 15.0);
+            assert_eq!(w.carrying_out(0), "mind_resting");
         }
     }
 

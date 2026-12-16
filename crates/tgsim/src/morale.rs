@@ -93,9 +93,14 @@ impl World {
 
     /// Whether what the organization at `r` was moved onto is moving,
     /// which it shows as moving with, whether or not it's set off after
-    /// it yet.
+    /// it yet. A unit on its own shows as moving for as long as its
+    /// order onto a thing that can move stands
+    /// ([movement#lone-unit-onto-thing]).
+    ///
+    /// [movement#lone-unit-onto-thing]: ../../../docs/spec/movement.toml
     fn company_moving(&self, r: usize) -> bool {
         match self.organizations[r].task.follow {
+            Some(piece) if self.lone(r) && self.can_move(piece) => true,
             Some(Piece::Organization(e)) => self.survivors(e).any(|u| self.units[u].moving()),
             _ => false,
         }

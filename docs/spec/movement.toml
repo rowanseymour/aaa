@@ -720,13 +720,13 @@ So on land the soft bounding radius is at least 1.42 times the blocking radius. 
 id = "blocked-by-own-destination"
 tags = ["code"]
 text = '''
-On a unit's own move to a thing ([exact-arrival-moves](#exact-arrival-moves)), that thing is left out of the room test above, as it is in planning, and of the lines [going-round](#going-round) tests; it still blocks the unit's steps. So a unit stopped by the very thing it is going to finds room on its point there and goes round, with that thing no bar to either way round. It doesn't pull its point back, and the blocked step is not an arrival. A regiment's leader and members are on no such move, even when the regiment was moved onto a thing ([onto-thing-driven-plainly](#onto-thing-driven-plainly)).
+On a unit's own move to a thing ([exact-arrival-moves](#exact-arrival-moves)), that thing is left out of the room test above, as it is in planning, and of the lines [going-round](#going-round) tests; it still blocks the unit's steps. So a unit stopped by the very thing it is going to finds room on its point there and goes round, with that thing no bar to either way round. It doesn't pull its point back, and the blocked step is not an arrival. A regiment's leader and members are on no such move, even when the regiment was moved onto a thing ([onto-thing-driven-plainly](#onto-thing-driven-plainly)). On a unit's move onto a regiment the thing left out is the regiment's leader (an HQ's building), though the aim is the regiment's position and never the building's outline ([lone-unit-onto-thing](#lone-unit-onto-thing)).
 
-What follows, for a unit driving at the side of a `SQUARE` or `RECT` building it was moved onto ([lone-unit-onto-thing](#lone-unit-onto-thing)):
+What follows, for a unit driving at the side of a `SQUARE` or `RECT` building in no regiment that it was moved onto ([lone-unit-onto-thing](#lone-unit-onto-thing)). A unit that had to turn as it set off has drifted along the side by its first look; its aim follows it there ([move-to-thing-aim](#move-to-thing-aim)) and it plans again, so it still comes in square to the side.
 1. It is stopped facing the side, less than a step short of it. Only overlap blocks ([objects](objects.toml#overlap-by-kind)), so it may stand exactly touching. Its aim on the outline ahead ([move-to-thing-aim](#move-to-thing-aim)) hasn't changed, so nothing is judged, however small the gap.
 2. It goes round, by the option along the side towards its nearer end (the other, through the building, is far longer). Its sidestep point is off that end's corner or, when that would be behind it (it stands touching the side or all but), straight along the side past the end ([going-round](#going-round)); the building being left out, the lines to either are clear. A unit stopped further off than its soft shape overhangs its blocking shape takes the option straight at the side instead, a step long, whose sidestep point is off a corner too.
 3. It turns at once and drives for that point. With shapes like AA's land units ([soft-wider-than-blocking](#soft-wider-than-blocking)) the side doesn't block it on the way. It looks again 0.3 to 0.6 s later ([look-interval](#look-interval)).
-4. At that look the nearest point of the outline has moved along the side with it. So its route is dropped, temporary points and all, and with no route it is judged for arrival ([arrival-by-outline](#arrival-by-outline)). Its soft shape being bigger than its blocking shape, a unit stopped by the side is normally within 0.1 already, so it has arrived and stands idle.
+4. At that look the nearest point of the outline has moved along the side with it. So its route is dropped, temporary points and all, and with no route it is judged for arrival ([arrival-by-outline](#arrival-by-outline)). Its soft shape being bigger than its blocking shape, a unit stopped by the side is normally within 0.1 already, so it has arrived and stands idle. A truck watched against a town block did just this ([own-destination-watched](#own-destination-watched)).
 5. If it isn't (a long step left it more than its soft shape's overhang plus 0.1 short), it plans, straight at the new nearest point, is blocked again and goes round again, until a look finds it within 0.1.
 
 So it slides along the side it met for about half a second and stops. It doesn't work its way round the building and doesn't give the move up: each change of aim starts its count of plans again ([plan-limit](#plan-limit)).
@@ -736,16 +736,38 @@ A step blocked while it is on a sidestep is handled like any blocked step, with 
 
 [[topic.rule]]
 id = "own-destination-corner"
-tags = ["code"]
+tags = ["code", "game"]
 text = '''
-A unit that comes at a corner of the `SQUARE` or `RECT` building it was moved onto, from beyond both sides' lines, has the corner as its aim ([move-to-thing-aim](#move-to-thing-aim)), and the corner stays its aim wherever it stands beyond both lines or on one. It is stopped off the corner, and no look judges it while its route to the corner stands ([blocked-by-own-destination](#blocked-by-own-destination)). Going round ([going-round](#going-round)) then has it:
-1. draw back, along the axis it was going less along, until its soft bounding circle is clear of that side's line, then move across along the other axis until it is level with the corner (the point off the corner being behind it, the option's end is its sidestep point, with a second point);
-2. come straight at the corner from there and be stopped again;
-3. sidestep out to the point off the corner on the building's diagonal, come at the corner from there and be stopped, and then draw back as in 1.
+A unit that comes at a corner of the `SQUARE` or `RECT` building it was moved onto, from beyond both sides' lines, is aimed at the building's centre ([move-to-thing-aim](#move-to-thing-aim)) and drives straight for it. It is stopped off the corner, and no look judges it while that aim and its route stand ([blocked-by-own-destination](#blocked-by-own-destination)). Then:
+1. It goes round ([going-round](#going-round)). The option along the axis it was going less along is more than 45° off its way and would put the centre behind it either way, so the shorter of that axis's two ways is kept: back the way it came. That is shorter than the other axis's option, which runs right past the building, so it is tried first, and its end is the sidestep point (the point off the corner would be behind the unit).
+2. So it draws back along that axis, facing that way at once, until its soft bounding circle is clear of the line of the side it is backing away from (of the building's bounding circle, for a building not square to the map). Then it moves across, parallel to that side, until it is level with the corner (at least a step).
+3. Past that point it turns at its own rate towards its leg's heading (from where it set off to the centre) and drives on, which takes it past the corner's line, beside the side it backed away from.
+4. The first look that finds it beside that side by 0.0001 or more gives it the nearest point of the side as its aim. Its route is dropped and it is judged; standing well out from the side, it hasn't arrived, so it plans to that point: straight in, square to the side.
+5. It meets the side as any unit driving at a side does, slides along it for one look, and arrives ([blocked-by-own-destination](#blocked-by-own-destination)). It slides towards the nearer end, which is the corner it came round. If that takes it back beyond the corner's line, its aim becomes the centre again; that is a change of aim like any other, so its route is dropped and it is judged by outline all the same.
 
-A unit coming nearly along one side's line starts at 3. Through all of it the nearest point of the outline is the corner, so its aim never changes and its arrival is never judged. It arrives only when a look finds it alongside a side by 0.0001 or more. The move across in 1 does that when one step's travel is longer than the unit's offset from the corner's line, since that move is never shorter than a step; the unit is then stopped by that side and arrives. For AA's soldiers (blocking radius 0.35, offset about 0.25, a step under 0.2) it isn't, and the rules leave such a unit shuffling off the corner for as long as its order stands.
+So it ends idle against that side's line near the corner, some seconds after it was first stopped. The slide in 5 lasts one look (0.3 to 0.6 s, so 0.9 to 1.9 for a truck), which usually carries it back past the corner's line: the truck watched ended 1.1 and 1.3 past it. Slid so far past that its soft shape is more than 0.1 from the building's, it hasn't arrived: it plans for the centre again, is stopped off the corner again, and the course repeats. A truck watched in the game did exactly this ([own-destination-watched](#own-destination-watched)). A unit moved onto a regiment's building follows 1 to 3 only ([lone-unit-onto-thing](#lone-unit-onto-thing)).
 
-This is read from the rules alone, and takes it that the unit stops exactly on its temporary points; it hasn't been watched in the game (Open questions).
+A look that comes while it is still on or short of the corner's line changes nothing; it carries on as in 3. If the side stops it before any look has found it beside the side, the look that follows the blocked step does 4, and standing against the side it has arrived at once.
+'''
+
+[[topic.rule]]
+id = "own-destination-watched"
+tags = ["game"]
+text = '''
+Watched in the game: a Corps HQ truck in no regiment (blocking `CIRCLE` 0.65, soft `RECT` 1.5 by 3.0, `speed_max` 3, `turn_radius` 3: a step of 0.1875 and a turn of 0.0625 radians, 16 times a second, turning as it drives from the first step). Its position, facing, destination and route points were read from saved games taken every step or two.
+
+Onto a town block (`weurope_cityblock10x10_02`, in no regiment, `SQUARE` 10, not square to the map). Positions are given across and along the block's own axes from its centre, so its sides are at ±5:
+- At a side. From (−11.96, −0.20), facing 66° off the way in: aimed at (−5, −0.20). It turned as it drove, drifting to +0.86 along the side, and at its first look took (−5, 0.86) as its aim. It drove in square, was stopped at (−5.711, 0.86), turned at once along the side towards the nearer end, drove 7 steps (0.44 s) to (−5.711, 2.17), and was idle there, its move over.
+- From off a corner. From (−11.55, −10.38): aimed at the centre. It was stopped at (−5.683, −5.131), heading 42° off the first axis. It drew back along the second axis to (−5.683, −8.749) (its bounding radius 1.677 plus the block's 7.071 from the centre), moved across to (−5.0, −8.749), and one step on, at (−4.813, −8.737), took (−4.813, −5) as its aim. It faced the side at once (a destination close by), drove 16 steps to (−4.813, −5.737), was stopped, turned at once towards the corner and drove 8 steps to (−6.313, −5.737), back beyond the corner's line, where it was idle, its move over. The same start again went 7 steps and ended at (−6.125, −5.737).
+- From off a corner, turning as it set off. From (−8.94, −8.46): aimed at the centre. Its turn carried it past the corner's line without being stopped, and a look at (−3.10, −6.10), 1.10 out from the side and heading 43° off it, gave it the side's nearest point; its soft shape already overlapping the block, it was idle there at once.
+
+Onto a Division HQ (`rus_hq_infantry`, `SQUARE` 10, square to the map; the click picks out its regiment). Distances are from the HQ's centre:
+- At a side from far off: it stopped at a look 6.545 away, 0.97 out from the side and not touching it. Another time no look came first and the side stopped it 6.958 away, where it stayed.
+- At a slant at a side from close by: the side stopped it 6.364 away, and it stayed.
+- From off a corner (4.2 out from one side's line, 6.2 from the other's): stopped off the corner 7.71 away, it drew back 1.368 until 1.677 out from the nearer side's line, moved across until level with the corner, turned in over 11 steps, drove 2 more and was stopped by the side 6.36 away, 2.17 along it from the corner, its centre 0.695 out, facing 40° off the side. It stayed there.
+- In every case it then stood dead still with its order standing, for as long as it was watched (70 and 150 seconds of game time): its state read Moving, and a new order moved it off as usual.
+
+A soldier in no regiment (made by a trigger, the player's own) took no orders at all: selected, it stood through right clicks on the ground and on the town block, which lit up as the target. So nothing a player does moves a lone soldier onto a building.
 '''
 
 [[topic.rule]]
@@ -784,7 +806,7 @@ tags = ["code"]
 text = '''
 To go round an obstacle (a building or scenery by its blocking shape, a tile as a square the size of the tile, or a unit that isn't moving), the unit first works out where to sidestep to. That is measured against the way it was going when blocked: the way it faced on the blocked step, that step's turn included ([step-order](#step-order)), not its leg's heading. A member keeping its place in a moving regiment uses its leader's heading instead: the direction from the leader to its next route point, or from the member to the leader when the leader isn't moving.
 - A `POINT` or `CIRCLE` obstacle gives one option: square to the line from the unit to the obstacle's centre, on the side the unit was going. It reaches as far as the obstacle's bounding radius plus the unit's soft bounding radius.
-- A `SQUARE` or `RECT` obstacle gives two options, one along each of its own two axes, each pointed the way the unit was going. Each reaches as far as it takes to bring the unit's soft bounding circle clear of that side of the obstacle. But along an axis on which the unit's soft bounding circle is still wholly short of the obstacle's near side, the option reaches only the distance left before that circle would touch the side's line. A unit stopped by that side is in this case only when its soft bounding radius is less than its blocking radius plus the gap left.
+- A `SQUARE` or `RECT` obstacle gives two options, one along each of its own two axes, each pointed the way the unit was going. Each reaches as far as it takes to bring the unit's soft bounding circle clear of that side of the obstacle: to the obstacle's half-size along the option plus the unit's soft bounding radius (and 0.0001) from the obstacle's centre. That holds for an obstacle square to the map (its facing within 0.0001 of a map axis); for one turned any other way its bounding radius stands in for the half-size, so the option runs on until the unit's circle is clear of the obstacle's bounding circle along that axis. But along an axis on which the unit's soft bounding circle is still wholly short of the obstacle's near side, the option reaches only the distance left before that circle would touch the side's line. A unit stopped by that side is in this case only when its soft bounding radius is less than its blocking radius plus the gap left.
 - An option more than 45° off the way the unit was going that would put its next route point behind it is turned to point the other way. If that way would too, it keeps whichever of the two is shorter.
 - An option the unit is already clear along is dropped.
 - No option is shorter than one step's travel.
@@ -878,22 +900,38 @@ tags = ["code"]
 text = '''
 A unit going to a thing to attack or repair it, or moved onto it on its own ([exact-arrival-moves](#exact-arrival-moves)), is aimed by that thing's soft shape ([objects](objects.toml)); where a member heading back to its regiment is aimed isn't covered here:
 - a `POINT` or `CIRCLE`: at the thing's position;
-- a `SQUARE` or `RECT` (most buildings): at the point of that shape nearest the unit, on the side or corner facing it. That point is its destination: what the route is planned to and what the 0.1 of an exact arrival is measured from.
+- a `SQUARE` or `RECT` (most buildings): at the point of that shape nearest the unit when that point lies along a side. When it is a corner (the unit stands beyond the lines of two sides, or within 0.0001 of that), at the thing's position instead, as for a circle.
+
+The aim is the move's destination: what the route is planned to and what the 0.1 of an exact arrival is measured from.
 
 The aim is worked out again at every look, from where the unit then stands. At those looks (not when the move is given), if the unit's blocking shape placed on the nearest point would be blocked by something other than the thing itself, the thing's position is the aim instead.
 
 When the new aim differs from the one the route was last planned to, the unit drops its route, takes the new aim as its destination, starts its count of plans again ([plan-limit](#plan-limit)) and may work out a short-range route at once; it is then judged for arrival and, if it hasn't arrived, plans. How much counts as differing depends on the thing:
-- one that never moves (a building): any change, 0.0001 or more. So a unit driving straight at a side keeps its aim and its route, and one moving along a side re-aims at every look;
+- one that never moves (a building): any change, 0.0001 or more. So a unit driving straight at a side keeps its aim and its route, one moving along a side re-aims at every look, and one that comes from off a corner to beside a side swaps the building's centre for the nearest point of that side;
 - one that can move: more than 38.27% (sin 22.5°) of the distance from the unit to the aim, less the unit's soft bounding radius and, when the aim is the thing's position, the thing's, and on the approach of an attack less the range as well.
 '''
 
 [[topic.rule]]
 id = "lone-unit-onto-thing"
-tags = ["code"]
+tags = ["code", "game", "data"]
 text = '''
-A unit in no regiment moved onto a thing it can't attack makes such a move, aimed as above. A regiment's reach test ([regiment-onto-thing](#regiment-onto-thing)) plays no part: the unit's `control_range` doesn't come into it.
-- Onto a thing that never moves (a building), only arrival ends it: within 0.1 of its aim, or by outline ([arrival-by-outline](#arrival-by-outline)). The move is then over and the unit stands idle. Against a building's side it comes to that as [blocked-by-own-destination](#blocked-by-own-destination) has it.
-- Onto a thing that can move (a unit or regiment), it has come close enough when the gap between its soft bounding circle and the thing's is under 5, tested at each look. It stops there, but the order stays: it looks again every second, and when the thing has moved off far enough ([move-to-thing-aim](#move-to-thing-aim)) it follows, for as long as the thing exists. It ends on a new order or when the thing is gone.
+A unit in no regiment moved onto a thing it can't attack makes such a move, aimed as above. A regiment's reach test ([regiment-onto-thing](#regiment-onto-thing)) plays no part: the unit's `control_range` doesn't come into it. What the move is onto is what the click picked out ([selection](selection.toml#what-click-selects)), so a click on a building that is a regiment's (an unpacked HQ) is a move onto the regiment, not the building.
+- Onto a thing that never moves (a building in no regiment, such as a town block), only arrival ends it: within 0.1 of its aim, or by outline ([arrival-by-outline](#arrival-by-outline)). The move is then over and the unit stands idle. Against a building's side it comes to that as [blocked-by-own-destination](#blocked-by-own-destination) has it, and from off a corner as [own-destination-corner](#own-destination-corner) has it.
+- Onto a thing that can move (a unit or a regiment, a building's regiment included though its building never moves), it has come close enough when the gap between its soft bounding circle and the thing's is under 5: centre to centre under 5 plus both bounding radii. It stops there, but the order stays: it shows as moving, looks again every second, and when the thing has moved off far enough ([move-to-thing-aim](#move-to-thing-aim)) it follows, for as long as the thing exists. It ends on a new order or when the thing is gone, never by arriving.
+
+Close enough is tested at every look, before anything is done about the route. A blocked step brings a look at once ([blocked-step](#blocked-step)), so the test also comes before the blocked step is dealt with: a unit stopped by anything while close enough stays where it was stopped, and doesn't go round.
+
+A regiment stands where its building does and its circle has radius 1 (`soft_radius` of the `Organization` template, a `CIRCLE` by [objects](objects.toml#null-soft-shape)). So a Corps HQ truck (soft `RECT` 1.5 by 3.0, bounding radius 1.677) moved onto a Division HQ is close enough under 7.677 from the HQ's centre. On a move onto a regiment, the thing left out of planning and of the room and line tests ([destination-made-standable](#destination-made-standable), [blocked-by-own-destination](#blocked-by-own-destination)) is the regiment's leader, which for an HQ is its building. So:
+- The destination is the regiment's position, the HQ's centre, and stays there: with the building left out it is a spot the truck could stand on, so it isn't pulled back.
+- The route is planned as though the building weren't there: over the tiles it blocks, and across open ground a single straight leg from the truck to the centre.
+- The building still blocks the truck's steps. Stopped by it while not yet close enough, the truck goes round with the building no bar to either way ([blocked-by-own-destination](#blocked-by-own-destination), its first paragraph; the numbered steps there are for an aim on the outline and don't apply, the aim here being the centre throughout).
+- Arrival is by position only, within 0.1 of the centre ([arrival-by-outline](#arrival-by-outline) is for a thing that blocks tiles, which a regiment doesn't), so it never arrives. A look that finds it with no route left and not close enough plans again, like any move; after the third plan the move is given up ([plan-limit](#plan-limit)) and it stands idle. Stopped by the building it still has its route, so this takes something else in the way.
+
+Against a `SQUARE` 10 HQ:
+- Coming at a side, the truck stops at the first look inside 7.677, short of the building, or where the side stops it if no look comes first (touching a side it is at most 7.54 from the centre). There it stays, facing as it came.
+- Coming at a corner from beyond both sides' lines, it is stopped off the corner about 7.7 from the centre, which can be just outside. It then goes round the corner (the first three steps of [own-destination-corner](#own-destination-corner), its aim staying the HQ's centre), and stays at the first look or blocked step inside 7.677: usually where the side it turns in towards stops it.
+
+Both were watched ([own-destination-watched](#own-destination-watched)).
 '''
 
 [[topic.rule.example]]
@@ -1092,7 +1130,7 @@ under = "Moves that can't be made"
 [[topic.rule]]
 id = "destination-made-standable"
 tags = ["code"]
-text = '''Before planning, the destination is made a spot the unit could stand on: on the map, on a tile open to it (for a land unit, not water and not ground closed to everything), not on a tile a thing blocks ([objects](objects.toml#blocked-tiles)), with the unit's blocking shape there overlapping no tile closed to it and no building or scenery by its real shape (units don't count), and on the same stretch of land as the unit (for a ship, of water), joined to where it stands without crossing ground of another kind. A destination that isn't one is pulled back along the straight line towards the unit, a tile (2) at a time, until it is. At each spot on the way that falls on a tile a thing blocks, a second spot is tried as well: that spot moved one tile (2) along the thing's facing axis, towards whichever side of the thing's centre the unit is on. On a move to a thing (a unit's own, or a regiment's, [regiment-onto-thing](#regiment-onto-thing)), that thing is left out, here and in planning the route: the tiles it blocks count as open unless something else blocks them too, and the route may run over its shape. Driving still keeps out of it ([driving-keeps-clear](#driving-keeps-clear)).'''
+text = '''Before planning, the destination is made a spot the unit could stand on: on the map, on a tile open to it (for a land unit, not water and not ground closed to everything), not on a tile a thing blocks ([objects](objects.toml#blocked-tiles)), with the unit's blocking shape there overlapping no tile closed to it and no building or scenery by its real shape (units don't count), and on the same stretch of land as the unit (for a ship, of water), joined to where it stands without crossing ground of another kind. A destination that isn't one is pulled back along the straight line towards the unit, a tile (2) at a time, until it is. At each spot on the way that falls on a tile a thing blocks, a second spot is tried as well: that spot moved one tile (2) along the thing's facing axis, towards whichever side of the thing's centre the unit is on. On a move to a thing (a unit's own, or a regiment's, [regiment-onto-thing](#regiment-onto-thing)), that thing is left out, here and in planning the route (when a unit's own move is onto a regiment, the regiment's leader is: for an HQ, its building): the tiles it blocks count as open unless something else blocks them too, and the route may run over its shape. Driving still keeps out of it ([driving-keeps-clear](#driving-keeps-clear)).'''
 
 [[topic.rule]]
 id = "destination-pulled-back"
@@ -1469,7 +1507,7 @@ tags = ["code", "guess"]
 text = '''When the truck faces a new way at once (a snap, above), its hitch point jumps and the trailer is left pointing across or through the truck until driving straightens it: the tangled look. It changes nothing in play.'''
 
 [[open]]
-q = '''Does a unit in no regiment, moved onto a building from off one of its corners, come to rest against it and stand idle, or keep shuffling off the corner as [own-destination-corner](#own-destination-corner) reads from the rules? That one thing only the game can show. The side-on case ([blocked-by-own-destination](#blocked-by-own-destination)) hasn't been watched either, but nothing in it is in doubt.'''
+q = '''A lone unit with a round soft shape moved onto a `SQUARE` or `RECT` building hasn't been watched, only a truck ([own-destination-watched](#own-destination-watched)): the soldier tried took no orders. The rules give it the same course; which lone units other than trucks a player can order at all isn't known.'''
 by = "analysis"
 asked = 2026-12-15
 
