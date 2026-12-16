@@ -435,9 +435,12 @@ impl Unit {
     }
 
     /// Whether it's driving straight for a spot of its own: a destination
-    /// close by, or the dash of a detour.
+    /// close by, the dash of a detour, or a point on its way round
+    /// something ([movement#sidestep-legs]).
+    ///
+    /// [movement#sidestep-legs]: ../../../docs/spec/movement.toml
     fn going_straight(&self) -> bool {
-        self.course.straight || self.course.detour
+        self.course.straight || self.course.detour || self.course.detours > 0
     }
 
     /// Takes up the leg to its next waypoint, passing over the waypoints
@@ -517,7 +520,12 @@ impl Unit {
         // What it overlaps as the step begins, before it turns, is no
         // obstacle to it.
         let began = self.facing;
-        match leg.snapped || self.turn_radius <= 0.0 {
+        // On its way round something it's pointed at its next point at
+        // once, however it turns ([movement#sidestep-legs]).
+        //
+        // [movement#sidestep-legs]: ../../../docs/spec/movement.toml
+        let round = self.course.detours > 0;
+        match leg.snapped || round || self.turn_radius <= 0.0 {
             true => self.facing = leg.heading,
             false => {
                 steer(&mut self.facing, leg.heading, own / self.turn_radius * step);
@@ -552,6 +560,14 @@ impl Unit {
         self.position = to;
         if ends || within(self.position, leg.aim, AT_AIM) {
             self.pass();
+            // Past a point on its way round, the next such point within a
+            // step of where it stands goes too.
+            while round
+                && self.course.detours > 0
+                && (self.course.path.last()).is_some_and(|&p| within(self.position, p, travel))
+            {
+                self.pass();
+            }
             self.course.leg = None;
             self.course.detour = false;
             if self.course.path.is_empty() {
@@ -2186,12 +2202,8 @@ impl World {
                 unit.take_leg(reach);
                 // A leg it snapped onto it looks at no sooner.
                 let snapped = unit.course.leg.is_some_and(|l| l.snapped);
-                // A point on its way round something is a spot of its own
-                // too ([movement#going-round]).
-                //
-                // [movement#going-round]: ../../../docs/spec/movement.toml
-                let own = unit.going_straight() || unit.course.detours > 0;
-                self.units[u].look = self.look_seconds(u, own && !snapped);
+                let straight = unit.going_straight() && !snapped;
+                self.units[u].look = self.look_seconds(u, straight);
             }
             let (now, pathing) = (self.time, &self.pathing);
             let (before, rest) = self.units.split_at_mut(u);
