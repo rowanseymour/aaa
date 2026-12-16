@@ -2186,8 +2186,12 @@ impl World {
                 unit.take_leg(reach);
                 // A leg it snapped onto it looks at no sooner.
                 let snapped = unit.course.leg.is_some_and(|l| l.snapped);
-                let straight = unit.going_straight() && !snapped;
-                self.units[u].look = self.look_seconds(u, straight);
+                // A point on its way round something is a spot of its own
+                // too ([movement#going-round]).
+                //
+                // [movement#going-round]: ../../../docs/spec/movement.toml
+                let own = unit.going_straight() || unit.course.detours > 0;
+                self.units[u].look = self.look_seconds(u, own && !snapped);
             }
             let (now, pathing) = (self.time, &self.pathing);
             let (before, rest) = self.units.split_at_mut(u);
@@ -4210,6 +4214,21 @@ mod tests {
             assert!((0.3..=0.6).contains(&dashing));
         }
         assert!(seen.len() > 1, "{seen:?}");
+    }
+
+    #[test]
+    fn a_unit_looks_sooner_on_its_way_round_something() {
+        let mut w = lone_vehicle();
+        let at = w.units[0].position;
+        w.units[0].take(vec![[at[0], at[1] + 20.0]], true);
+        w.tick();
+        assert!(w.units[0].look > 0.6, "{}", w.units[0].look);
+        // A point to go round by, and it looks as on a dash.
+        w.detour_by(0, &[[at[0] + 1.0, at[1] + 4.0]]);
+        w.units[0].look = 0.0;
+        w.tick();
+        assert!(w.units[0].course.detours > 0);
+        assert!(w.units[0].look <= 0.6, "{}", w.units[0].look);
     }
 
     /// The lone vehicle at 10,10 facing north on a leg north along x = 12,
