@@ -41,6 +41,7 @@ mod heroes;
 mod making;
 pub mod metagame;
 mod morale;
+mod motion;
 mod movement;
 mod notices;
 mod objectives;
@@ -116,6 +117,7 @@ use hash::{Digest, Hasher, digest};
 pub use heroes::Pooled;
 pub use making::made_templates;
 pub use morale::Mind;
+pub use motion::{Halted, Motion};
 pub use movement::Moved;
 pub use notices::Notice;
 pub use objectives::{Objective, Objectives, Standing};
@@ -1110,6 +1112,9 @@ pub struct Unit {
     ///
     /// [movement#ignored-units]: ../../../docs/spec/movement.toml
     pub(crate) ignoring: Vec<(usize, f32)>,
+    /// What was in the way of the step it tried last tick, which it didn't
+    /// take: told by [`World::motion`], and read by nothing a tick does.
+    pub(crate) blocked: Option<Blocker>,
     /// Its fall, for one coming down by parachute.
     pub descent: Option<Descent>,
     /// Whether it's in the air under its own power, as an aircraft
@@ -2285,6 +2290,8 @@ digest!(Unit {
     domain, shape, fighter,
     // Follows from where it stands.
     terrain,
+    // Only told.
+    blocked,
 });
 
 digest!(Course {

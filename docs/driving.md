@@ -75,3 +75,17 @@ and waits, with no one watching, and fails at the first step that doesn't come o
 expects. It's for checking a map can still be played through, and how long that takes. The
 files are in [`tools/playthroughs`](../tools/playthroughs), one folder per game; the script's
 own help says how they're written.
+
+### When one fails
+
+A failed run lists what it left to look into it with: a screenshot and a save of the moment,
+saves from a little earlier in the run, and the game's log, or how the game ended if it did. It
+gives the command that carries on from each save, to play the failed step again without the
+match before it. A save keeps the match and not the screen, so a line that leans on what was
+selected or open before it needs the lines that did that played again by hand.
+
+A run also fails as soon as a unit is stuck, having a route and not leaving where it stands,
+rather than when the step waiting on it runs out of time. `stuck` lists those units and says how
+a unit's move stands, and `trace` logs that every tick: a `trace` line in the file ahead of the
+failing step puts the lead-up in the log. For a failure that only shows on some runs, the script
+can play a file over until one fails.

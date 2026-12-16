@@ -1119,6 +1119,7 @@ fn play_on(world: &mut World, seconds: &str) -> Result<(), String> {
     }
     let mut orders = world.remove_resource::<Orders>().ok_or("no match")?;
     let mut selection = world.resource::<Selection>().clone();
+    let mut watch = world.remove_resource::<super::watch::Watch>();
     let sim = &mut world.resource_mut::<Sim>().0;
     let until = sim.time + seconds - sim.step() / 2.0;
     while sim.time < until {
@@ -1128,6 +1129,12 @@ fn play_on(world: &mut World, seconds: &str) -> Result<(), String> {
         if sim.steps == steps {
             break;
         }
+        if let Some(watch) = &mut watch {
+            watch.look(sim);
+        }
+    }
+    if let Some(watch) = watch {
+        world.insert_resource(watch);
     }
     world.insert_resource(orders);
     world.resource_mut::<Selection>().set_if_neq(selection);

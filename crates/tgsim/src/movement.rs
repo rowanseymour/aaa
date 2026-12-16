@@ -2174,6 +2174,7 @@ impl World {
             let alone = self.lone(r);
             let unit = &mut self.units[u];
             unit.previous = unit.position;
+            unit.blocked = None;
             // A move's count of time away from its regiment starts as it's
             // first driven.
             if unit.kept_up.is_none() && unit.course.goal.is_some() {
@@ -2224,6 +2225,7 @@ impl World {
             let looked = match unit.drive((top.min(limit), own), reach, step, blocker) {
                 Ok(looked) => looked,
                 Err(b) => {
+                    self.units[u].blocked = Some(b);
                     self.blocked(&around, u, b);
                     true
                 }

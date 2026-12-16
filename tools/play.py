@@ -2,12 +2,15 @@
 """Plays a map through from a playthrough file, pressing what a player
 presses, and says whether it came out as the file expects.
 
-    tools/play.py [--data DIR] [--poll SECONDS] [--perf] [-v] FILE...
+    tools/play.py [--data DIR] [--poll SECONDS] [--perf] [-v]
+                  [--repeat N] [--load SAVE --from LINE] FILE...
 
 The game folder comes from --data, else AA_INSTALL (or K2_INSTALL for K2).
 Each file runs in a game of its own, started with no window and played in
 real time, as a player plays it. Exits non-zero at the first step that
-fails, with a screenshot of the moment.
+fails, or once a unit is stuck, leaving a screenshot and a save of the
+moment, saves from a little earlier and the game's log, and saying how to
+play the failed step again from each save.
 
 A playthrough file is lines of these, with # starting a comment:
 
@@ -62,12 +65,28 @@ ALLOWED = {
     "skipcutscene", "lookat", "camera", "zoom", "yaw", "pitch", "defaultangles",
     "screenshot", "echo",
     "outcome", "objectives", "heroes", "settlements", "triggers", "objects",
-    "perf", "record", "save", "time",
+    "perf", "record", "save", "time", "trace", "stuck",
 }
+
+# Game seconds between the saves kept from earlier in a run, and how many
+# are kept: the lead-up to a failure, to play again from.
+EARLIER_EVERY = 30
+EARLIER_KEPT = 2
+
+# How many lines of the game's log are shown when it ends mid-run.
+LOG_SHOWN = 20
+
+# Real seconds the game is given to answer a line before it's taken as hung.
+ANSWER_WAIT = 180
 
 
 class Failed(Exception):
     pass
+
+
+class Closed(Failed):
+    """The game's console is no use any more: closed, as it is when the game
+    ends, or not answering."""
 
 
 class Console:
@@ -75,7 +94,8 @@ class Console:
 
     def __init__(self, port):
         self.sock = socket.create_connection(("127.0.0.1", port))
-        self.file = self.sock.makefile("rw", encoding="utf-8", newline="\n")
+        self.sock.settimeout(ANSWER_WAIT)
+        self.file = self.sock.makefile("r", encoding="utf-8", newline="\n")
 
     def say(self, line):
         """Sends a line and returns its answer, failing on an error."""
@@ -87,17 +107,19 @@ class Console:
 
     def ask(self, line):
         """Sends a line and returns its answer, whatever it is."""
-        self.file.write(line + "\n")
-        self.file.flush()
         lines = []
-        for got in self.file:
-            got = got.rstrip("\n")
-            if not got:
-                break
-            lines.append(got)
-        else:
-            raise Failed(f"the game closed its console after {line!r}")
-        return "\n".join(lines)
+        try:
+            self.sock.sendall((line + "\n").encode())
+            for got in self.file:
+                got = got.rstrip("\n")
+                if not got:
+                    return "\n".join(lines)
+                lines.append(got)
+        except TimeoutError:
+            raise Closed(f"the game didn't answer {line!r} in {ANSWER_WAIT}s") from None
+        except OSError:
+            pass
+        raise Closed(f"the game closed its console after {line!r}")
 
 
 def ran(line):
@@ -158,7 +180,8 @@ class Run:
                 self.seed = words[1]
             else:
                 self.check(number, words)
-                self.steps.append((number, line, words))
+                if number >= args.start:
+                    self.steps.append((number, line, words))
         if not self.map:
             raise SystemExit(f"{path}: no map line")
 
@@ -196,11 +219,15 @@ class Run:
         subprocess.run(
             ["cargo", "build", "--release", "--quiet", "-p", self.game], cwd=ROOT, check=True
         )
+        self.scratch, self.earlier, self.saved_at = scratch, [], None
+        # A save keeps its own map and chances.
+        match = (["--load", self.args.load.resolve()] if self.args.load
+                 else [self.map, "--seed", self.seed])
         log = open(scratch / "game.log", "w")
         game = subprocess.Popen(
-            [ROOT / "target/release" / self.game, os.path.expanduser(data), self.map,
+            [ROOT / "target/release" / self.game, os.path.expanduser(data), *match,
              "--headless", "--dev", "--console", str(port),
-             "--options", scratch / "options.toml", "--seed", self.seed],
+             "--options", scratch / "options.toml"],
             cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
         )
         began = time.monotonic()
@@ -210,8 +237,10 @@ class Run:
             console = connect(port, game)
             self.clock(console)
             for number, line, words in self.steps:
+                self.number = number
                 started, real = self.now, time.monotonic()
                 try:
+                    self.keep_earlier(console)
                     if words[0] == "until":
                         self.until(console, words)
                     elif words[0] == "expect":
@@ -223,15 +252,10 @@ class Run:
                         if self.args.verbose and answer:
                             print(f"  {line}:\n    " + answer.replace("\n", "\n    "))
                 except Failed as e:
-                    shot = scratch / "failed.png"
-                    try:
-                        console.ask(f"screenshot {shot}")
-                        seen = f"screenshot {shot}, "
-                    except (Failed, OSError):
-                        seen = ""
                     raise Failed(
                         f"{self.path}:{number}: {line}\n  {e}\n"
-                        f"  at {self.now:.1f} game seconds; {seen}log {log.name}"
+                        f"  at {self.now:.1f} game seconds\n"
+                        + self.left(console, game, log)
                     ) from None
                 if words[0] == "until":
                     print(f"  {line}: after {self.now - started:.1f}s"
@@ -255,6 +279,49 @@ class Run:
             log.close()
             if passed:
                 shutil.rmtree(scratch, ignore_errors=True)
+
+    def keep_earlier(self, console):
+        """Saves the match if the last save kept is old enough, dropping the
+        oldest kept beyond those the lead-up to a failure needs."""
+        now = self.clock(console)
+        if self.saved_at is not None and now - self.saved_at < EARLIER_EVERY:
+            return
+        self.saved_at = now
+        save = self.scratch / f"line-{self.number}-at-{self.now:.0f}s.RSG"
+        # A match that can't be saved plays on without.
+        if console.ask(f"save {save}").startswith("save: "):
+            return
+        self.earlier.append((self.number, save))
+        for _, old in self.earlier[:-EARLIER_KEPT]:
+            old.unlink(missing_ok=True)
+        del self.earlier[:-EARLIER_KEPT]
+
+    def left(self, console, game, log):
+        """What a failed run leaves to look into it with, a line each: of a
+        game still running, a screenshot and a save of the moment."""
+        lines = []
+        again = lambda number, save: (
+            f"{save}\n      to play on from it:"
+            f" tools/play.py {self.path} --load {save} --from {number}")
+        try:
+            shot, save = self.scratch / "failed.png", self.scratch / "failed.RSG"
+            if not console.ask(f"screenshot {shot}").startswith("screenshot: "):
+                lines.append(f"screenshot {shot}")
+            if not console.ask(f"save {save}").startswith("save: "):
+                lines.append("save " + again(self.number, save))
+        except Failed:
+            try:
+                status = f"ended with status {game.wait(10)}"
+            except subprocess.TimeoutExpired:
+                status = "is still running"
+            log.flush()
+            # Without the console's own lines, which this script's asking fills it with.
+            logged = Path(log.name).read_text(errors="replace").splitlines()
+            ended = [l for l in logged if " console: " not in l][-LOG_SHOWN:]
+            lines.append(f"the game {status}; its log ends:\n      " + "\n      ".join(ended))
+        lines += [f"earlier save {again(number, save)}" for number, save in self.earlier]
+        lines.append(f"log {log.name}")
+        return "\n".join("  " + l for l in lines)
 
     def clock(self, console):
         """Reads the game time, playing none."""
@@ -297,6 +364,10 @@ class Run:
                 moved = time.monotonic()
             elif time.monotonic() - moved > 30:
                 raise Failed(f"the match stopped moving at {self.now:.1f} game seconds")
+            stuck = console.say("stuck")
+            if stuck != "nothing stuck":
+                raise Failed("stuck:\n    " + stuck.replace("\n", "\n    "))
+            self.keep_earlier(console)
 
     def expect(self, console, words):
         kingdom, wanted = words[1], words[2]
@@ -349,13 +420,27 @@ def main():
     parser.add_argument("-v", "--verbose", action="store_true",
                         help="print what the console answers to each action")
     parser.add_argument("--perf", action="store_true", help="print the game's perf report")
+    parser.add_argument("--repeat", type=int, default=1, metavar="N",
+                        help="play each file N times, stopping at the first run that fails")
+    parser.add_argument("--load", type=Path, metavar="SAVE",
+                        help="carry on a saved game rather than starting the map")
+    parser.add_argument("--from", type=int, default=1, dest="start", metavar="LINE",
+                        help="skip the steps before this line of the file, as a save"
+                             " made there has played them")
     args = parser.parse_args()
+    if args.load and len(args.files) != 1:
+        parser.error("--load takes one file")
+    if args.start != 1 and not args.load:
+        parser.error("--from needs the --load its line was saved at")
     for run in [Run(path, args) for path in args.files]:
-        try:
-            run.play()
-        except Failed as e:
-            print(e, file=sys.stderr)
-            sys.exit(1)
+        for n in range(args.repeat):
+            if args.repeat > 1:
+                print(f"{run.path}: run {n + 1} of {args.repeat}")
+            try:
+                run.play()
+            except Failed as e:
+                print(e, file=sys.stderr)
+                sys.exit(1)
 
 
 if __name__ == "__main__":

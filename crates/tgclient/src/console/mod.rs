@@ -14,6 +14,7 @@ mod parse;
 mod play;
 mod remote;
 mod verbs;
+mod watch;
 mod world_war;
 
 pub(crate) use interface::shot_taken;
@@ -53,7 +54,17 @@ pub struct ConsolePlugin;
 impl Plugin for ConsolePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Console>()
+            .init_resource::<watch::Watch>()
             .init_resource::<crate::drive::Over>()
+            .add_systems(
+                FixedUpdate,
+                watch::look
+                    .after(crate::ticking::Ticks)
+                    .run_if(in_state(Screen::Match)),
+            )
+            .add_systems(OnExit(Screen::Match), |mut commands: Commands| {
+                commands.insert_resource(watch::Watch::default())
+            })
             .add_observer(shot_taken)
             .add_systems(
                 PreUpdate,
