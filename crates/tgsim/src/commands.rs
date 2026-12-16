@@ -835,6 +835,13 @@ impl World {
         let r = &mut self.organizations[organization];
         r.take_order(order);
         r.task.unpack_at = unpack_at;
+        self.set_out(organization, target, facing);
+    }
+
+    /// Sends the organization for `target` on the order it's taken, or
+    /// has it take the move up after the fight it's in.
+    fn set_out(&mut self, organization: usize, target: [f32; 2], facing: Option<[f32; 2]>) {
+        let r = &mut self.organizations[organization];
         let from = r.position;
         // One dragged out a facing turns to it once there.
         let dragged = facing.and_then(normalised);
@@ -906,8 +913,12 @@ impl World {
     /// Has an organization head for `piece` and follow it.
     fn follow(&mut self, organization: usize, piece: Piece) {
         let (to, _) = self.near(organization, piece);
-        self.advance(organization, to, Order::Move, None, None);
-        self.organizations[organization].task.follow = Some(piece);
+        // What it's moved onto is known as its route's planned: a unit
+        // on its own plans at once, with a building left out.
+        let r = &mut self.organizations[organization];
+        r.take_order(Order::Move);
+        r.task.follow = Some(piece);
+        self.set_out(organization, to, None);
     }
 
     fn order_guard_piece(&mut self, organization: usize, piece: Piece) {
