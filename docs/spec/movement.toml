@@ -620,6 +620,19 @@ It never slides along the obstacle within the step, and never pushes through.
 '''
 
 [[topic.rule]]
+id = "ignored-units"
+tags = ["code"]
+text = '''
+A unit keeps a list of the units it is ignoring ([going-round](#going-round)), each with its own time to run:
+- Any number can be on it at once. Ignoring a second unit doesn't replace or shorten the first: each is ignored until 2 s after it was itself added.
+- Nothing ends it early: not the ignored unit moving off or starting to fight, not the blocked unit getting clear of it, not a new route or order. A step blocked by something else leaves the list as it is. An entry is dropped at the first step, at or after its time, on which the unit is driving.
+- An ignored unit is left out of everything tested for the unit's own shape: its steps, the lines going round tests, room on a route point, and its short-range route.
+- When the 2 s run out while the two still overlap, the unit isn't stopped: a thing it overlaps as a step begins doesn't count ([Bumping into things](#bumping-into-things)), so it drives on out.
+
+So a unit blocked by two friends standing abreast, with no way round that works, ignores the first, is blocked by the second on its next step, goes through going round again (the first now left out of its lines) and, if that fails again, ignores the second too. It then drives through both.
+'''
+
+[[topic.rule]]
 id = "sidestep-legs"
 tags = ["code"]
 text = '''
@@ -726,7 +739,7 @@ A line is clear when the unit's blocking shape (not its soft shape) would be blo
 
 If neither option works:
 - When the way straight towards its next route point is clear for two steps' travel, it carries on.
-- Otherwise, when the obstacle is a unit that is standing still and not fighting, that the blocked unit can't attack, and the blocked unit isn't fighting either, the blocked unit ignores it for 2 s and drives through it. Two water-based units never do this.
+- Otherwise, when the obstacle is a unit that is standing still and not fighting, that the blocked unit can't attack, and the blocked unit isn't fighting either, the blocked unit ignores it for 2 s and drives through it ([ignored-units](#ignored-units)). Two water-based units never do this.
 - Otherwise it works out a [short-range route](#short-range-route).
 '''
 
