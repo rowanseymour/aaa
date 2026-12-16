@@ -1104,6 +1104,12 @@ pub struct Unit {
     pub(crate) walk_out_checks: u8,
     /// The game time it last worked out a short-range route.
     pub(crate) short_route_at: Option<f32>,
+    /// The units standing in its way that it drives through, each till
+    /// a game time of its own, whatever route it takes meanwhile
+    /// ([movement#ignored-units]).
+    ///
+    /// [movement#ignored-units]: ../../../docs/spec/movement.toml
+    pub(crate) ignoring: Vec<(usize, f32)>,
     /// Its fall, for one coming down by parachute.
     pub descent: Option<Descent>,
     /// Whether it's in the air under its own power, as an aircraft
@@ -1166,9 +1172,6 @@ struct Course {
     detours: u8,
     /// How much longer it stands before it drives on.
     wait: f32,
-    /// A unit standing in its way that it drives through, till a game
-    /// time.
-    ignoring: Option<(usize, f32)>,
 }
 
 impl Default for Course {
@@ -1186,7 +1189,6 @@ impl Default for Course {
             stage_area: None,
             detours: 0,
             wait: 0.0,
-            ignoring: None,
         }
     }
 }
@@ -2275,7 +2277,7 @@ digest!(Unit {
     turrets, health,
     health_factor,
     fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mended, died, death, dying, stance, stance_due,
-    stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, walking_out, walked_out_of, stepped_from, set_off, walk_out_checks, short_route_at, descent,
+    stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, walking_out, walked_out_of, stepped_from, set_off, walk_out_checks, short_route_at, ignoring, descent,
     aloft, landed, summoning_till, performing, properties, airbase, defender,
 } skip {
     // Its template's.
@@ -2298,7 +2300,6 @@ digest!(Course {
     stage_area,
     detours,
     wait,
-    ignoring,
 });
 
 digest!(Defender {

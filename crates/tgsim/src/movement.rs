@@ -2208,9 +2208,7 @@ impl World {
             let (now, pathing) = (self.time, &self.pathing);
             let (before, rest) = self.units.split_at_mut(u);
             let (unit, after) = rest.split_first_mut().expect("u is a unit");
-            if unit.course.ignoring.is_some_and(|(_, till)| now >= till) {
-                unit.course.ignoring = None;
-            }
+            unit.ignoring.retain(|&(_, till)| now < till);
             let moving = !unit.course.path.is_empty();
             let others = |v: usize| match v < u {
                 true => before.get(v),
