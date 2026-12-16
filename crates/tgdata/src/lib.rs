@@ -1241,6 +1241,12 @@ impl GameData {
         self.svar(|v| v.mover_detached_seconds_until_reattach)
     }
 
+    /// The seconds a regiment's member stays away from it, resting or
+    /// going back, before it's set down by its place, if the data says.
+    pub fn teleport_seconds(&self) -> Option<f32> {
+        self.svar(|v| v.mover_detached_seconds_until_teleport)
+    }
+
     /// How near the end of a leg a unit taking it up has to be to pass
     /// it, if the data says.
     pub fn leg_reach(&self) -> Option<f32> {

@@ -985,6 +985,9 @@ pub struct Unit {
     /// The game time it was last with its regiment on the move it's on,
     /// from when the move started; `None` for a move yet to be driven.
     kept_up: Option<f32>,
+    /// The game time it's set down by its place in its regiment, if it's
+    /// still away from it then; `None` while it isn't counted as away.
+    jump_due: Option<f32>,
     /// Whether it's done a stage of its move, so plans the next afresh.
     stage_done: bool,
     /// Its template's top speed, before its properties change it.
@@ -2278,7 +2281,7 @@ digest!(Leg {
 
 digest!(Unit {
     id, template, organization, position, previous, facing, end_facing, course, from,
-    exact, ways, look, speed, with, judged_with, came_back, astray, errand, kept_up, stage_done, acceleration, turn_radius, trailer, closing, approaching, unreached, short, busy, decided, met, afresh, using, used_till, told,
+    exact, ways, look, speed, with, judged_with, came_back, astray, errand, kept_up, jump_due, stage_done, acceleration, turn_radius, trailer, closing, approaching, unreached, short, busy, decided, met, afresh, using, used_till, told,
     turrets, health,
     health_factor,
     fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mended, died, death, dying, stance, stance_due,

@@ -390,7 +390,50 @@ text = '''
 [[topic.rule]]
 id = "stray-teleport"
 tags = ["code", "data"]
-text = '''A member that has been away from its regiment, resting or going back, for `MoverDetachedSecondsUntilTeleport` (10) seconds running is moved there at once: set down, keeping its facing, at the first free spot found round its place in the formation, out to the regiment's `control_range`. It's checked once a second, so the jump comes 10 to 11 seconds after the count began. The count starts over whenever the member is with its regiment, busy with anything else (a move of its own, a fight), falling or in no regiment, and when no free spot is found.'''
+text = '''A member that has been away from its regiment, resting or going back, for `MoverDetachedSecondsUntilTeleport` (10) seconds running ([stray-teleport-count](#stray-teleport-count)) is moved back at once: in one step it leaves where it stood and stands at a free spot by its place in the formation ([stray-teleport-spot](#stray-teleport-spot)), with no glide between, keeping its facing and standing on the ground there. Nothing is shown, sounded or posted for it. Only the member's own state decides it: what its regiment is doing (resting, moving, engaged, retreating, routing) makes no difference, except through where the place then is.'''
+
+[[topic.rule]]
+id = "stray-teleport-count"
+tags = ["code"]
+text = '''
+The count is kept by a check made once a second for every member, on a beat of its own and not at the member's looks. Each check first judges afresh whether the member is with its regiment; this is the once-a-second judgement of [with-regiment](#with-regiment). Then:
+- The member counts as away when it's in a regiment, not with it, not falling, and either resting (nothing to do) or going back ([going-back](#going-back)), all the way back.
+- Counting with no count running, it starts one: the jump is due 10 seconds after that check. So the jump comes 10 to 11 seconds after the member came to count.
+- Counting with the time up, the jump is tried at that check, and the count is dropped whether or not a free spot is found. A member still away after a failed try starts a new count at the next check, so tries come 11 seconds apart.
+- Not counting at a check, it loses its count, and starts from nothing the next time it counts. That is so whenever it's with its regiment, falling, in no regiment, or busy with anything else: a fight, work, or a move of its own. A member walking a route its regiment handed it never counts, however far outside the zone: it has first to give that move up ([stray-move-give-up](#stray-move-give-up)).
+- Resting and going back are one count: a member that rested away and then set off back keeps the count it had.
+- Only the checks see it, so something else begun and ended between two checks doesn't drop the count.
+'''
+
+[[topic.rule]]
+id = "stray-teleport-spot"
+tags = ["code", "data"]
+text = '''
+The spot is looked for round the member's place: the regiment's position plus the member's offset in the formation, the spot a resting regiment sends it to ([going-back](#going-back)), wherever that is at that moment for a regiment on the move. Spots are tried in this order and the first free one is taken:
+- the place itself;
+- then rings round the place, nearest first, out to the regiment's `control_range` measured from the place. There are N rings evenly spaced, the last at `control_range`: N is `control_range` ÷ s rounded down, at least 1 and at most 20, where s comes from the bounding radius r of the member's blocking shape and the tile size t (2): r when t ÷ 4 ≤ r ≤ t, t ÷ 4 when r is smaller, r ÷ 2 when it's larger. A member with r 0.5 in a regiment with `control_range` 18 gets 20 rings 0.9 apart;
+- eight spots a ring: the first straight ahead of the place the way the member now faces, the rest in 45° steps clockwise (seen from above).
+
+A spot is free when both hold:
+- It's on the map and its tile lies inside the regiment's control zone ([objects](objects.toml#inside-zone)). So it's always set down inside the zone, and when the place itself lies outside the zone only the spots that fall back inside it can be taken. Whether it's then with its regiment is judged afresh at once, as at any check; a member that still isn't starts a new count.
+- The member has room to stand there ([objects](objects.toml#room-conditions)), by its plain blocking shape with no padding: every tile the shape overlaps open to it, and no blocking thing's blocking shape overlapping it. Buildings, scenery and units all count, the regiment's other members among them, and the member itself where it now stands.
+
+Nothing asks that the spot be joined to the regiment's ground or to where the member was: one across water, a wall or a cliff is as good as any other inside the zone. With no free spot the member stays where it is ([stray-teleport-count](#stray-teleport-count)).
+'''
+
+[[topic.rule.example]]
+given = { control_range = 18.0, blocking_bounding_radius = 0.5, tile_size = 2.0 }
+then = { rings = 20, ring_spacing = 0.9, spots_per_ring = 8 }
+note = "s = 0.5; 18 ÷ 0.5 = 36, capped at 20."
+
+[[topic.rule.example]]
+given = { control_range = 6.0, blocking_bounding_radius = 0.5, tile_size = 2.0 }
+then = { rings = 12, ring_spacing = 0.5, spots_per_ring = 8 }
+
+[[topic.rule]]
+id = "stray-teleport-after"
+tags = ["code"]
+text = '''The jump changes only where the member stands: its speed and what it was doing are left alone. One that was resting still rests, at the new spot. One that was going back carries on until its next look, where it finds itself with its regiment and stops as any member that gets back does ([going-back](#going-back)). Being with its regiment again, it's listed for the regiment to take up like any other that came back: handed the route, sent to its place, or handed a target, as going-back has it. The jump doesn't itself send it to its place, so set down beside a place that wasn't free it stays there until the regiment takes it up.'''
 
 [[topic]]
 title = "Several regiments ordered together"

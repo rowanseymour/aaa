@@ -108,6 +108,9 @@ pub struct Rules {
     /// The seconds a regiment's member sent off on a move of its own stays
     /// out of its regiment's zone before it gives up and goes back.
     pub reattach_seconds: f32,
+    /// The seconds a regiment's member stays away from it, resting or
+    /// going back, before it's set down by its place.
+    pub teleport_seconds: f32,
     /// The least a regiment's banner goes a second catching up with its
     /// leader.
     pub banner_catchup_floor: f32,
@@ -366,6 +369,7 @@ impl Default for Rules {
             efficiency_rates: [0.01, 0.02],
             catchup_speed: 1.75,
             reattach_seconds: 2.0,
+            teleport_seconds: 10.0,
             banner_catchup_floor: 0.5,
             group_zone_range_min: 18.0,
             group_speed_minimum: 1.0,

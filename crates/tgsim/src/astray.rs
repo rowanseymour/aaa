@@ -6,7 +6,27 @@
 
 use tgmap::Zone;
 
-use crate::{ARRIVAL_REACH, Bombardment, Order, Target, World, within};
+use crate::delivery::spot;
+use crate::summons::rings_round;
+use crate::{ARRIVAL_REACH, Bombardment, Order, Target, World, bounding_radius, within};
+
+/// The most rings of spots round its place a member set down by it is
+/// looked for room in, and how many there are for a regiment whose
+/// control range is `reach` and a member whose blocking shape reaches
+/// `radius` ([movement#stray-teleport-spot]).
+///
+/// [movement#stray-teleport-spot]: ../../../docs/spec/movement.toml
+const JUMP_RINGS: f32 = 20.0;
+
+fn jump_rings(reach: f32, radius: f32) -> u32 {
+    let tile = tgmap::pathing::CELL_SIZE;
+    let apart = match radius {
+        r if r < tile / 4.0 => tile / 4.0,
+        r if r > tile => r / 2.0,
+        r => r,
+    };
+    (reach / apart).floor().clamp(1.0, JUMP_RINGS) as u32
+}
 
 /// A move of its own that a regiment's member was ordered on.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -93,6 +113,7 @@ impl World {
     /// move, nor the leader, where its regiment is.
     pub(crate) fn keep_with_regiments(&mut self) {
         self.take_up_returned();
+        self.jump_back_strays();
         let (now, step, reattach) = (self.time, self.step(), self.rules.reattach_seconds);
         for u in 0..self.units.len() {
             if !self.on_beat(u) || !self.may_stray(u) || self.busy_elsewhere(u) {
@@ -115,6 +136,83 @@ impl World {
             } else if unit.kept_up.is_some_and(|t| now - t >= reattach) {
                 self.go_back(u);
             }
+        }
+    }
+
+    /// Has each regiment's member, once a second, count how long it's
+    /// been away from its regiment with nothing to do or going back, and
+    /// once that's [`Rules::teleport_seconds`](crate::Rules) tries to set
+    /// it down by its place, counting afresh after
+    /// ([movement#stray-teleport-count]).
+    ///
+    /// [movement#stray-teleport-count]: ../../../docs/spec/movement.toml
+    fn jump_back_strays(&mut self) {
+        let soon = self.time + crate::TICK / 100.0;
+        for u in 0..self.units.len() {
+            if !self.on_beat(u) {
+                continue;
+            }
+            if !self.counts_as_away(u) {
+                self.units[u].jump_due = None;
+                continue;
+            }
+            match self.units[u].jump_due {
+                None => self.units[u].jump_due = Some(self.time + self.rules.teleport_seconds),
+                Some(due) if due <= soon => {
+                    self.units[u].jump_due = None;
+                    self.jump_back(u);
+                }
+                Some(_) => {}
+            }
+        }
+    }
+
+    /// Whether the unit at `u` is a regiment's member away from it with
+    /// nothing to do, or going back to it.
+    fn counts_as_away(&self, u: usize) -> bool {
+        let unit = &self.units[u];
+        let idle = match unit.errand {
+            Some(Errand::Rejoin) => true,
+            Some(_) => false,
+            None => unit.course.goal.is_none() && unit.astray.is_none(),
+        };
+        let fighting = unit.target.is_some() || unit.closing.is_some() || unit.shelling.is_some();
+        idle && !fighting && self.may_stray(u) && !self.with_regiment(u)
+    }
+
+    /// Sets the unit at `u` down, as it faces, at the first spot with
+    /// room for it among its place in its regiment's formation and the
+    /// rings round that, inside the regiment's zone; with none it stays
+    /// where it is ([movement#stray-teleport], [movement#stray-teleport-spot]).
+    /// What it was doing goes on ([movement#stray-teleport-after]).
+    ///
+    /// [movement#stray-teleport]: ../../../docs/spec/movement.toml
+    /// [movement#stray-teleport-spot]: ../../../docs/spec/movement.toml
+    /// [movement#stray-teleport-after]: ../../../docs/spec/movement.toml
+    fn jump_back(&mut self, u: usize) {
+        let unit = &self.units[u];
+        let r = unit.organization;
+        let Some(place) = self.formation_place(r, u) else {
+            return;
+        };
+        let reach = self.organizations[r].control(&self.rules.guard_rules);
+        let rings = jump_rings(reach, unit.shape.map_or(0.0, bounding_radius));
+        let (facing, shape, domain) = (unit.facing, unit.shape, unit.domain);
+        let (zone, blocking) = (self.regiment_zone(r), self.blocking());
+        let spots = rings_round(place, facing, reach / rings as f32, rings);
+        let free = std::iter::once(place).chain(spots).find(|&p| {
+            let there = spot(p, facing, shape);
+            zone.holds(p) && self.pathing.room_for(&there, domain, &blocking)
+        });
+        let Some(to) = free else {
+            return;
+        };
+        let unit = &mut self.units[u];
+        (unit.position, unit.previous, unit.stepped_from) = (to, to, None);
+        // One going back is listed for its regiment to take up at its
+        // next look; one resting is back now.
+        if self.units[u].errand.is_none() && self.with_regiment(u) {
+            self.units[u].came_back = true;
         }
     }
 
@@ -481,5 +579,81 @@ mod tests {
         assert!(w.units[0].handed.is_some());
         let mut rng = 0;
         assert!(w.decide_attack(1, &mut rng).is_none());
+    }
+
+    #[test]
+    fn a_member_away_ten_seconds_is_set_down_at_its_place() {
+        // `movement#stray-teleport`, `movement#stray-teleport-count`
+        let mut w = strayed();
+        // Too far to walk back in the time.
+        w.units[1].position = [11.0, 70.0];
+        run(&mut w, 9.0);
+        assert_eq!(w.units[1].errand, Some(Errand::Rejoin));
+        assert!(w.units[1].position[1] > 40.0);
+        // Resting away and going back are one count.
+        let mut facing = w.units[1].facing;
+        for _ in 0..40 {
+            if w.units[1].position[1] < 40.0 {
+                break;
+            }
+            facing = w.units[1].facing;
+            w.tick();
+        }
+        assert!(distance(w.units[1].position, [11.0, 10.0]) < 0.2);
+        assert!(distance(w.units[1].facing, facing) < 0.1);
+        // Going back ends at its next look, now it's with its regiment.
+        run_until(&mut w, 5.0, |w| w.units[1].errand.is_none());
+        assert!(w.with_regiment(1), "{:?}", w.units[1].position);
+    }
+
+    #[test]
+    fn a_member_set_down_takes_the_first_free_spot_round_its_place() {
+        // `movement#stray-teleport-spot`
+        let mut w = strayed();
+        w.units[1].position = [11.0, 70.0];
+        // A rock over its place.
+        w.scenery.push(tgmap::Obstacle {
+            position: [11.0, 10.0],
+            facing: [0.0, 1.0],
+            shape: tgdata::Shape::Circle { radius: 0.4 },
+            soft: tgdata::Shape::Circle { radius: 0.4 },
+        });
+        run(&mut w, 11.0 + 2.0 * crate::TICK);
+        let at = w.units[1].position;
+        assert_ne!(at, [11.0, 10.0]);
+        assert!(w.regiment_zone(0).holds(at), "{at:?}");
+        assert!(distance(at, [11.0, 10.0]) <= 4.0, "{at:?}");
+    }
+
+    #[test]
+    fn a_resting_member_set_down_is_listed_for_its_regiment_to_take_up() {
+        // `movement#stray-teleport-after`
+        let mut w = strayed();
+        w.jump_back(1);
+        assert!(w.with_regiment(1));
+        assert_eq!(w.units[1].errand, None);
+        assert!(w.units[1].came_back);
+    }
+
+    #[test]
+    fn a_member_on_a_move_of_its_own_isnt_set_down() {
+        // `movement#stray-teleport-count`
+        let mut w = strayed();
+        w.units[1].position = [11.0, 70.0];
+        run(&mut w, 5.0);
+        // Busy with something else at a check, it loses its count.
+        assert!(w.send_astray(1, [11.0, 72.0], 0.0));
+        run(&mut w, 1.0 + 2.0 * crate::TICK);
+        assert_eq!(w.units[1].jump_due, None);
+    }
+
+    #[test]
+    fn rings_round_a_place_are_spaced_by_the_members_size() {
+        // `movement#stray-teleport-spot`
+        assert_eq!(super::jump_rings(18.0, 0.5), 20);
+        assert_eq!(super::jump_rings(6.0, 0.5), 12);
+        assert_eq!(super::jump_rings(6.0, 0.1), 12);
+        assert_eq!(super::jump_rings(6.0, 3.0), 4);
+        assert_eq!(super::jump_rings(0.2, 0.5), 1);
     }
 }
