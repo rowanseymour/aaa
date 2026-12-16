@@ -21,7 +21,7 @@ id = "effect-events"
 tags = ["code", "guess"]
 text = '''
 The events and when they happen:
-- Ability definitions (attacks): `WhenDo` once each time it fires, `WhenDoPerTarget` once per target the shot lands on (each target of an area attack). `WhenStart` plays as the attack begins and `WhenEnd` as it finishes. A rifle or machine gun puts its muzzle flash, tracers and the hit puffs on the target all in `WhenDo`; a tank gun puts its muzzle flash in `WhenStart` and leaves the impact to its projectile.
+- Ability definitions (attacks): `WhenDo` once each time it fires, `WhenDoPerTarget` once per target the shot lands on (each target of an area attack). `WhenStart` plays as its animation starts and `WhenEnd` as the animation's `length` runs out, before any reload; `WhenDo` comes at the animation's key point ([combat](combat.toml#shot-at-key-point)). A rifle or machine gun puts its muzzle flash, tracers and the hit puffs on the target all in `WhenDo`; a tank gun puts its muzzle flash in `WhenStart` and leaves the impact to its projectile.
 - A projectile's `View` `WhenDestroyed` plays when it reaches the end of its flight: the shell explosions and scorch marks. That's the same game tick as the attack's damage and its `WhenDoPerTarget` effects, so the explosion and the hit land together. How long the flight takes is in [combat](combat.toml#projectiles). Its `FXC_PlaySFX` commands (`explosion_cannon_medium` and the like) play in that same tick, so the bang is heard as the shell lands, from the spot where it lands (see [Sounds](#sounds)).
 - Body `WhenHealth`: on a change of health, measured as a fraction of maximum health, against the command's `health`:
   - `ABSOLUTE_BELOW`: health was above `health` and is now at or below it.
@@ -39,8 +39,28 @@ The events and when they happen:
   - Infantry have none.
 - `WhenEnter` / `WhenLeave` with `actor_state`: when the thing enters or leaves that state (`construction`, `structure_packing`, `falling`, `dead` and so on). Some effects a `WhenEnter` starts end by themselves when the state is left (How long, below).
 - Mover `WhenStartMoving` / `WhenStopMoving`: exhaust puffs and the dust trail.
+- Animations, dying and portals: [animation-events](#animation-events).
 - `View` `WhenCreated` (lights, flags), `WhenConstructed` (window lights, a ship's flag: [below](#when-constructed)) and `WhenDestroyed` (building collapse).
 '''
+
+[[topic.rule]]
+id = "animation-events"
+tags = ["code", "data"]
+text = '''
+The events of animations, dying and portals:
+- Character animations' lists (an `[Animation]` of a `CharacterComponent` or of an `AspectAnimationSet`), each played with the unit as its source and target:
+  - `WhenStart`: when the animation starts. An idle or move animation asked to play while it's already playing doesn't start again, so it plays nothing, and nor does going from one move animation to another. Loading a saved game plays the current animation's `WhenStart` again, which puts the unit's equipment back as it was.
+  - `WhenEnd`: when the next animation takes this one's place, just before that one's `WhenStart`, not when this one's `length` runs out. So an attack's plays as the unit goes back to idle, fires again, sets off or dies, and a death animation's never plays: in AA's data the rifle every death animation hides stays hidden on the body.
+  - `WhenDo`: at an ability's key point, only when the shot goes off; never on any other animation. AA's data has none.
+  - `WhenDoAtTime`: each entry `time` seconds after an ability's animation started (0 isn't allowed), unless the use has been cut short by then; never on any other animation. AA's mortars and rocket launchers use them to show and hide the shell and rocket.
+- Body `WhenStartDie`: the moment the thing dies, before its death animation, just after its `View` `WhenDestroyed` (which a projectile doesn't play there), with the dying thing as source and target. AA's data never uses it; Kohan II's swaps to a death aspect.
+- Kohan II only, a portal's (`PortalComponent`) lists, as each unit of a regiment joining it is put down at the owner's next portal: `WhenTeleportedTo` at that portal, the portal as source and the unit as target, and `WhenTeleportedFrom` at the portal it went in by, as source, with no target thing and the spot the unit left as the target spot.
+'''
+
+[[topic.rule]]
+id = "equipment-command"
+tags = ["code", "data"]
+text = '''`FXC_Equipment` with `action` `HIDE` or `UNHIDE` hides or shows the equipment the unit's model carries at `location` (an attach point: `rhand`, `lhand`, `base`, `spine` and so on), only that of `equipment_type_ids` when it's given (`rifle`, `mortarup`, `shellup`, `rpg` and the like), else all of it there. It changes only how the unit is drawn, and holds for equipment put on that spot later too. AA's data uses it to hide an infantryman's rifle as a fidget or death starts and show it again as the animation gives way, to swap a mortar crew's lowered and raised mortar during the attack, and, from the unit's `View` `WhenCreated`, to set what's shown at the start.'''
 
 [[topic.rule]]
 id = "stored-damage-effects"

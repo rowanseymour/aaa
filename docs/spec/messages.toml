@@ -142,7 +142,7 @@ The shipped events and their lines (the placeholders are filled in the order the
 | `city_ratio_victory` | "%s controls %d cities" | `QUEST_POSITIVE` | global |
 | `chat_sound` | none | | only plays the chat sound; filter `UIEventFilterChatSound` |
 
-`hero_*`, `marker_discovered`, `lair_reward` and `teleport_failed_*` have texts too but nothing in Axis & Allies raises them, as far as the data goes; `territory_positive`/`_negative` belong to the campaign map.
+`hero_*`, `marker_discovered`, `lair_reward` and `teleport_failed_*` have texts too but nothing in Axis & Allies raises them, as far as the data goes (Kohan II raises `lair_reward` when a lair is killed, [settlements](settlements.toml#lair-reward)); `territory_positive`/`_negative` belong to the campaign map.
 '''
 
 [[topic.rule]]

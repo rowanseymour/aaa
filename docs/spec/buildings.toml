@@ -349,7 +349,7 @@ Timing:
 - it starts the moment the first enemy damage lands;
 - otherwise the building checks once a second (each building on its own second), so it ends at the first check after `UnderSiegeRecentlyDamagedSeconds` have passed since the last enemy damage and nothing else above holds: 7 to 8 seconds after the last hit. Each new enemy hit restarts the 7 seconds;
 - a city centre also re-checks at once when its city's zone empties;
-- it ends at once when the building is destroyed. Being disabled (brought to 1 health but not destroyed) doesn't end it, nor, as far as traced, does a change of owner.
+- it ends at once when the building is destroyed. Being left at 1 health by a hit that doesn't capture it, or disabled ([combat](combat.toml#disabled-recovery)), doesn't end it, nor, as far as traced, does a change of owner.
 '''
 
 [[topic.rule]]
@@ -391,7 +391,7 @@ text = '''When an attack by another player (an attack's hit, not a bombardment's
 [[topic.rule]]
 id = "not-captured-at-no-health"
 tags = ["code"]
-text = '''Any other hit that brings a capturable building to no health (a bombardment's, a reaction's such as an on-death blast, a trigger's, a special operation's, or one from the building's own side) leaves it where it is: its health is set to 1, it keeps its owner, and it is disabled rather than destroyed, so nobody is credited with a kill or a capture. The one exception is a building being razed, which is destroyed. This is the same outcome [special operations](special-ops.toml) describe for their own hits.'''
+text = '''Any other hit that brings a capturable building to no health (a bombardment's, a reaction's such as an on-death blast, a trigger's, a special operation's, or one from the building's own side) leaves it where it is: its health is set to 1 and it keeps its owner, so nobody is credited with a kill or a capture. It isn't disabled ([combat](combat.toml#destructible): every capturable building in AA is destructible): it goes on producing, supplying and queueing, and another such hit leaves it at 1 again. The one exception is a building being razed, which is destroyed. This is the same outcome [special operations](special-ops.toml) describe for their own hits.'''
 
 [[topic.rule]]
 id = "capture-events"

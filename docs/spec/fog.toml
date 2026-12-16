@@ -165,6 +165,11 @@ id = "sight-from-things-only"
 tags = ["code"]
 text = '''A side's sight comes only from its things: when they die, what they saw turns explored. An eliminated ally adds nothing more, but ground it explored stays explored for its allies.'''
 
+[[topic.rule]]
+id = "settlement-markers-explored"
+tags = ["code", "data", "guess"]
+text = '''Kohan II only: a settlement marker that needs room for its settlement's zone (`needs_space_for_settlement_zone`, set on `marker_settlement` and the settlement placeholders; never in AA) explores the ground within its own radius + `MarkerRevealPadding` (4) for a side as soon as one of that side's things that sees comes within two tiles beyond the largest settlement zone of it: explored, not seen. That this needs fog to be in play, and happens only while the side doesn't know the marker yet, is a guess.'''
+
 [[topic]]
 title = "What shows under each state"
 

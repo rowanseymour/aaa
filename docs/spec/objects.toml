@@ -44,6 +44,11 @@ tags = ["code"]
 text = '''Only things flagged `blocking` block tiles, and only if the blocking shape's bounding radius is more than a quarter of a tile (more than 0.5 with stock 2-unit tiles); for a `RECT` or `SQUARE` the bounding radius is half its diagonal. Smaller blocking shapes, and every `POINT`, block nothing.'''
 
 [[topic.rule]]
+id = "blocking-while-dying"
+tags = ["code", "data"]
+text = '''A thing that dies goes on blocking, tiles and room alike ([Room to stand](#room-to-stand)), through its rotting and sinking until its remains are taken off the map ([combat](combat.toml#death-ability-and-remains)), unless its `blocking_while_dying` is false (the default is true): then it stops blocking the moment it dies. AA never sets it false, so a destroyed building or bunker keeps its ground until it has sunk; Kohan II sets it false on its walls and gates (`K2Wall`), so a destroyed section opens at once.'''
+
+[[topic.rule]]
 id = "movers-never-block"
 tags = ["code"]
 text = '''Things that can move never block tiles, even when flagged `blocking`. Here and below these are things with a `MoverComponent` whose `speed_max` is above 0, organizations (things with an `OrganizationComponent`, such as regiments) and projectiles; everything else is **static**. Unit templates are `blocking` unless they say otherwise, so units are blocking but not static.'''

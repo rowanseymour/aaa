@@ -1,7 +1,7 @@
 subject = "Rampaging"
 summary = '''How a regiment whose organization sets `rampages = true` wanders on its own when it has nothing else to do: AA's ambient herds and sandstorms. It covers when it rampages, how it picks where to go next, its rests, gathering its strays, and what breaks a rampage off. How its members walk each leg is [movement](movement.toml#herding-formation-routes); what a save holds mid-rampage is [saved state](saved-state.toml#rampage-saved-states).'''
 games = '''traced in AA. Kohan II's organizations carry the same fields.'''
-intro = '''The fields are the `[OrganizationComponent]`'s (`Templates/Components/template_organization.tgi`): `rampages`, `rampage_wait_chance`, `rampage_points_to_try`, `rampage_direction` (two angles, in degrees), `rampage_distance` (two distances, in map units) and `rampage_max_detached_ratio`, `rampage_aggressive`.'''
+intro = '''The fields are the `[OrganizationComponent]`'s (`Templates/Components/template_organization.tgi`): `rampages`, `rampage_wait_chance`, `rampage_points_to_try`, `rampage_direction` (two angles, in degrees), `rampage_distance` (two distances, in map units) and `rampage_max_detached_ratio`, `rampage_aggressive`. The `Rampaging*` game variables in `Game/SVars.tgi` are never read.'''
 
 [[topic]]
 title = "Who rampages"

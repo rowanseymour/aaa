@@ -383,9 +383,14 @@ text = '''
 - It heads alone, out of formation, for the regiment's position, following it as it moves: at its own top speed, or at `MoverCatchupSpeed` × that while the regiment is moving ([returning-member-speed](#returning-member-speed)).
 - It picks no targets on the way and fires at nothing; an engaged regiment doesn't hand it a target while it's going back.
 - It's back the moment it's with its regiment again, judged at each of its looks: on entering the zone, not at its place. It then rests where it is, and the regiment takes it up as it does any member: a moving regiment hands it a copy of the route at its next look ([joining-member-route](#joining-member-route)), a resting one sends it to its place at its next look (every 2 seconds), and so does one standing at its guard post (Guarding), regrouping or Exhausted; an engaged one hands it its target within about a second ([combat](combat.toml#regiment-handed-target)).
-- Going back has no count of its own, so it keeps going however long the way is.
+- Going back has no count of its own that stops it, but it can end in a jump ([stray-teleport](#stray-teleport)).
 - The regiment takes it up because it came back into the zone, not because it went back: any member that comes to be with its regiment after being away is listed for this, whatever brought it back, and the list is dealt with the next time the regiment is resting (as above) or moving. A regiment bombarding, building or repairing deals with it only while it walks to its work; standing still at it, it leaves the member where it stands until it next rests or moves. A member that never left the zone isn't listed, so one standing inside the zone with nothing to do stays where it is until the regiment's next order.
 '''
+
+[[topic.rule]]
+id = "stray-teleport"
+tags = ["code", "data"]
+text = '''A member that has been away from its regiment, resting or going back, for `MoverDetachedSecondsUntilTeleport` (10) seconds running is moved there at once: set down, keeping its facing, at the first free spot found round its place in the formation, out to the regiment's `control_range`. It's checked once a second, so the jump comes 10 to 11 seconds after the count began. The count starts over whenever the member is with its regiment, busy with anything else (a move of its own, a fight), falling or in no regiment, and when no free spot is found.'''
 
 [[topic]]
 title = "Several regiments ordered together"
@@ -477,6 +482,16 @@ text = '''Once a second, for each of its regiments that is moving and takes part
 id = "timed-speed-bounds"
 tags = ["code"]
 text = '''That speed is the regiment's speed R from then on, as an order's speed is ([A regiment's speed](#a-regiments-speed)): it goes no higher than the slowest member's top speed, is handed to every member, and the members keep place against it. Worked out again each second.'''
+
+[[topic.rule]]
+id = "group-order"
+tags = ["code", "data"]
+text = '''
+A group's regiments (and lone units) are kept in **group order**: highest group priority first, and among equals in the order they joined.
+- A regiment's group priority is its `OrganizationComponent`'s `company_group_priority` if that's 1 or more; otherwise the `group_priority` (`ElementComponent`) of the unit in its layout's first locked slot (the first filled slot if none is locked). A lone unit's is its own `group_priority`; anything else's is 0.
+- AA's data sets `group_priority` 3 for infantry (`AAUnitBiped`), 2 for vehicles and self-propelled artillery, 1 for tanks and 0 for HQ trucks and everything else, and `company_group_priority` 0 everywhere. So infantry regiments come first and tanks last.
+- Group order decides only which place each regiment takes ([group-places](#group-places)), which member decides whether the group is fighting ([who-takes-part](#who-takes-part)) and which one the others are sent to guard ([group-resends-order](#group-resends-order)); it plays no part inside a regiment.
+'''
 
 [[topic.rule]]
 id = "group-places"
@@ -620,6 +635,19 @@ It never slides along the obstacle within the step, and never pushes through.
 '''
 
 [[topic.rule]]
+id = "ignored-units"
+tags = ["code"]
+text = '''
+A unit keeps a list of the units it is ignoring ([going-round](#going-round)), each with its own time to run:
+- Any number can be on it at once. Ignoring a second unit doesn't replace or shorten the first: each is ignored until 2 s after it was itself added.
+- Nothing ends it early: not the ignored unit moving off or starting to fight, not the blocked unit getting clear of it, not a new route or order. A step blocked by something else leaves the list as it is. An entry is dropped at the first step, at or after its time, on which the unit is driving.
+- An ignored unit is left out of everything tested for the unit's own shape: its steps, the lines going round tests, room on a route point, and its short-range route.
+- When the 2 s run out while the two still overlap, the unit isn't stopped: a thing it overlaps as a step begins doesn't count ([Bumping into things](#bumping-into-things)), so it drives on out.
+
+So a unit blocked by two friends standing abreast, with no way round that works, ignores the first, is blocked by the second on its next step, goes through going round again (the first now left out of its lines) and, if that fails again, ignores the second too. It then drives through both.
+'''
+
+[[topic.rule]]
 id = "sidestep-legs"
 tags = ["code"]
 text = '''
@@ -726,7 +754,7 @@ A line is clear when the unit's blocking shape (not its soft shape) would be blo
 
 If neither option works:
 - When the way straight towards its next route point is clear for two steps' travel, it carries on.
-- Otherwise, when the obstacle is a unit that is standing still and not fighting, that the blocked unit can't attack, and the blocked unit isn't fighting either, the blocked unit ignores it for 2 s and drives through it. Two water-based units never do this.
+- Otherwise, when the obstacle is a unit that is standing still and not fighting, that the blocked unit can't attack, and the blocked unit isn't fighting either, the blocked unit ignores it for 2 s and drives through it ([ignored-units](#ignored-units)). Two water-based units never do this.
 - Otherwise it works out a [short-range route](#short-range-route).
 '''
 
@@ -972,7 +1000,23 @@ intro = '''How a planned route is laid out: a regiment's, which its leader drive
 [[topic.rule]]
 id = "route-over-tiles"
 tags = ["code"]
-text = '''A route is found over whole tiles, from the tile the unit stands on to the destination's (made standable first, [destination-made-standable](#destination-made-standable)): a shortest way stepping from tile to any of its 8 neighbours. A tile closed to the unit, or one a thing blocks ([objects](objects.toml#blocked-tiles)), is never stepped on, and a diagonal step is taken only when both tiles beside it, between the two, are open as well. Only tiles count: the real shapes of buildings and scenery, and the unit's own size, play no part.'''
+text = '''A route is found over whole tiles, from the tile the unit stands on to the destination's (made standable first, [destination-made-standable](#destination-made-standable)): a cheapest way stepping from tile to any of its 8 neighbours ([route-step-cost](#route-step-cost)). A tile closed to the unit, or one a thing blocks ([objects](objects.toml#blocked-tiles)), is never stepped on, and a diagonal step is taken only when both tiles beside it, between the two, are open as well. Only tiles count: the real shapes of buildings and scenery, and the unit's own size, play no part.'''
+
+[[topic.rule]]
+id = "route-step-cost"
+tags = ["code", "data"]
+text = '''
+A step costs its length in tiles (1 straight, about 1.414 diagonally), and more in two cases:
+- Into slower ground: when the new tile's terrain has a speed limit below the speed the unit had on the tile it leaves (its top speed, or that tile's limit if lower), the step costs `PathingTerrainChangePenalty` (0.71) × that speed ÷ the new tile's limit more. The limit is the terrain's own, without the `TerrainMinimumMoveSpeed` floor. Terrain with no limit adds nothing, and nor does any step for a unit that ignores terrain limits ([terrain-speed-limit](#terrain-speed-limit)).
+- Kohan II only: onto a piece of the wall of the settlement the regiment is besieging (other than the piece it's on): the length is first multiplied by 1 + (`PathingWallCost` (20) − 1) × that piece's health as a share of its maximum. Such pieces are passable to its route, so a besieger plans through the weakest stretch of wall rather than round it.
+
+So routes keep to faster ground, paying once for each step into slower terrain.
+'''
+
+[[topic.rule.example]]
+given = { top_speed = 5, old_tile_limit = "none", new_tile_limit = 2, step = "straight" }
+then = { cost = 2.775 }
+note = "a vehicle stepping from open ground into forest: 1 + 0.71 × 5 ÷ 2"
 
 [[topic.rule]]
 id = "route-point-placement"
