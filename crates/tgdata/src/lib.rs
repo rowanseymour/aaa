@@ -30,6 +30,7 @@ mod hotkeys;
 mod id;
 mod install;
 mod interface;
+mod map_analysis;
 mod messages;
 mod metagame;
 mod morale;
@@ -92,14 +93,15 @@ pub use interface::{
     CursorLook, FontLook, FormationLook, MinimapPeriods, OvalMarks, SupplyBorder, TargetFlash,
     Typeface,
 };
+pub use map_analysis::MapAnalysisRules;
 pub use messages::{GameEvent, InterfaceVars, MessageKind};
 pub use metagame::{
     CampaignKingdom, CampaignTeam, Destroy, DynamicCampaign, Link, MetaGameArmy, MetaGameMap,
     MgDivision, Shop, StartingTerritory, Territory, TerritoryKind,
 };
 pub use morale::{
-    CHASING, ENGAGED, EXHAUSTED, MoraleEffect, MoraleRules, REFORMING, RESTING, ROUTING, RoutRules,
-    TARGETED,
+    CHASING, ENGAGED, EXHAUSTED, MoraleEffect, MoraleRules, REFORMING, RESTING, ROUTING,
+    RecoverRules, RoutRules, TARGETED,
 };
 pub use nations::{BannerDecal, Banners, Faction, FactionOperation, Handicap, Nation, Sai};
 pub use objectives::{ObjectiveLook, ObjectiveLooks};
@@ -2661,6 +2663,21 @@ mod tests {
             "SVars",
         );
         assert_eq!(svars.building_padding_meters, Some(3.0));
+    }
+
+    #[test]
+    fn settings_read_where_computer_players_recover_and_weigh_strength() {
+        let svars: defs::SVars = crate::tests::read(
+            "[SVars]\n{\n\tint RecoverSupplyZoneCandidates = 3\n\tfixed RecoverBaseValue = 150\n\tfixed RecoverFactorMovedDist = 2\n\tfixed RecoverFactorMovedDistCap = 90\n\tfixed RecoverFuzziness = 7\n\tfixed DynamicMapAnalysisSpeedCap = 12\n\tfixed settlement_cv_range_fudge_factor = 1.5\n}\n",
+            "SVars",
+        );
+        assert_eq!(svars.recover_supply_zone_candidates, Some(3));
+        assert_eq!(svars.recover_base_value, Some(150.0));
+        assert_eq!(svars.recover_factor_moved_dist, Some(2.0));
+        assert_eq!(svars.recover_factor_moved_dist_cap, Some(90.0));
+        assert_eq!(svars.recover_fuzziness, Some(7.0));
+        assert_eq!(svars.dynamic_map_analysis_speed_cap, Some(12.0));
+        assert_eq!(svars.settlement_cv_range_fudge_factor, Some(1.5));
     }
 
     #[test]

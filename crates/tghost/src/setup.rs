@@ -326,6 +326,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         supply_rules: game.supply_rules(),
         guard_rules: game.guard_rules(),
         explore_rules: game.explore_rules(),
+        map_analysis_rules: game.map_analysis_rules(),
         rampages: game.rampages(),
         guard_zones: game.guard_zones(),
         flares: game.flares(),

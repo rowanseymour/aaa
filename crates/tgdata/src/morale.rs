@@ -50,6 +50,19 @@ pub struct MoraleRules {
     pub routing_time: f32,
     pub reform_time: f32,
     pub rout: RoutRules,
+    pub recover: RecoverRules,
+}
+
+/// How a computer player's regiment picks where to recover, by their
+/// `SVars` names less the `Recover` they start with: the ones, of those
+/// [`RoutRules`] has, that its choice uses.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RecoverRules {
+    pub supply_zone_candidates: u32,
+    pub base_value: f32,
+    pub factor_moved_dist: f32,
+    pub factor_moved_dist_cap: f32,
+    pub fuzziness: f32,
 }
 
 /// How a routing regiment picks where to run, by their `SVars` names
@@ -110,6 +123,13 @@ impl Default for MoraleRules {
                 bonus_supply_in_range: 50.0,
                 fuzziness: 20.0,
             },
+            recover: RecoverRules {
+                supply_zone_candidates: 5,
+                base_value: 201.0,
+                factor_moved_dist: 1.0,
+                factor_moved_dist_cap: 200.0,
+                fuzziness: 40.0,
+            },
         }
     }
 }
@@ -159,6 +179,7 @@ impl GameData {
     pub fn morale_rules(&self) -> MoraleRules {
         let d = MoraleRules::default();
         let r = d.rout;
+        let c = d.recover;
         MoraleRules {
             engagement_loss: self.svar_or(|v| v.morale_engagement_loss, d.engagement_loss),
             engagement_loss_factor_max: self.svar_or(
@@ -210,6 +231,18 @@ impl GameData {
                 bonus_supply_in_range: self
                     .svar_or(|v| v.rout_bonus_supply_in_range, r.bonus_supply_in_range),
                 fuzziness: self.svar_or(|v| v.rout_fuzziness, r.fuzziness),
+            },
+            recover: RecoverRules {
+                supply_zone_candidates: self.svar_or(
+                    |v| v.recover_supply_zone_candidates,
+                    c.supply_zone_candidates,
+                ),
+                base_value: self.svar_or(|v| v.recover_base_value, c.base_value),
+                factor_moved_dist: self
+                    .svar_or(|v| v.recover_factor_moved_dist, c.factor_moved_dist),
+                factor_moved_dist_cap: self
+                    .svar_or(|v| v.recover_factor_moved_dist_cap, c.factor_moved_dist_cap),
+                fuzziness: self.svar_or(|v| v.recover_fuzziness, c.fuzziness),
             },
         }
     }
