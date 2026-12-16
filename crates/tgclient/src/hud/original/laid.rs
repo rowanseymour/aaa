@@ -572,15 +572,20 @@ pub(crate) fn scroller(
             match child.kind.as_deref() {
                 Some("SLIDER") => {
                     let length = child_at.height();
-                    commands
-                        .spawn((
-                            Laid::over(rel(child_at), Vec2::ZERO),
-                            Node::default(),
-                            Track { area, length },
-                            RelativeCursorPosition::default(),
-                            ChildOf(bar_node),
-                        ))
-                        .observe(page);
+                    // Its grip and its track sound as they're pressed:
+                    // [sounds](../../../../docs/spec/sounds.toml#slider-click).
+                    let click = crate::ui::Click::slider(child.fields.value("sound_clicked"));
+                    let mut track = commands.spawn((
+                        Laid::over(rel(child_at), Vec2::ZERO),
+                        Node::default(),
+                        Track { area, length },
+                        RelativeCursorPosition::default(),
+                        ChildOf(bar_node),
+                    ));
+                    track.observe(page);
+                    if let Some(click) = click {
+                        track.insert(click);
+                    }
                     let background = child.parts.iter().find_map(|p| p.texture.as_deref());
                     if let Some((image, _)) = background.and_then(|p| pictures.sized(p)) {
                         commands.spawn((
@@ -616,22 +621,23 @@ pub(crate) fn scroller(
                                 length.clamp(0.0, slider.height())
                             });
                         travel = [slider.top, slider.bottom - height];
-                        grip = commands
-                            .spawn((
-                                Laid {
-                                    at: Some(Vec2::new(slider.left, slider.top)),
-                                    width: Some(slider.width()),
-                                    height: Some(height),
-                                    ..default()
-                                },
-                                Node::default(),
-                                ImageNode::new(image).with_mode(NodeImageMode::Stretch),
-                                Grip { area, from: None },
-                                ChildOf(bar_node),
-                            ))
-                            .observe(grab)
-                            .observe(drag)
-                            .id();
+                        let mut taken = commands.spawn((
+                            Laid {
+                                at: Some(Vec2::new(slider.left, slider.top)),
+                                width: Some(slider.width()),
+                                height: Some(height),
+                                ..default()
+                            },
+                            Node::default(),
+                            ImageNode::new(image).with_mode(NodeImageMode::Stretch),
+                            Grip { area, from: None },
+                            ChildOf(bar_node),
+                        ));
+                        taken.observe(grab).observe(drag);
+                        if let Some(click) = click {
+                            taken.insert(click);
+                        }
+                        grip = taken.id();
                     }
                 }
                 Some("PUSH_BUTTON") => {

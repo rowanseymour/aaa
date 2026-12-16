@@ -1309,6 +1309,20 @@ impl Click {
         right: true,
     };
 
+    /// A slider's click as its grip or its track is pressed, given its
+    /// `sound_clicked` if it sets one: none where that's silence, and
+    /// otherwise the game's own.
+    pub fn slider(named: Option<&str>) -> Option<Click> {
+        let click = Click {
+            audio: SLIDER,
+            right: false,
+        };
+        match named {
+            Some(named) if named.eq_ignore_ascii_case("null") => None,
+            _ => Some(click),
+        }
+    }
+
     pub fn play(&self, sounds: &mut Sounds, time: &Time) {
         sounds.interface(time, self.audio);
     }
@@ -1317,9 +1331,10 @@ impl Click {
 const PUSH: &str = "push_button";
 const OPEN: &str = "tiled_button";
 const TOGGLE: &str = "toggle_button";
+const SLIDER: &str = "slider_bar";
 
 /// Every [`Click`], for [`Sounds`] to have ready.
-pub const CLICKS: [&str; 3] = [PUSH, OPEN, TOGGLE];
+pub const CLICKS: [&str; 4] = [PUSH, OPEN, TOGGLE, SLIDER];
 
 /// A button laid out as `node`, that does something when
 /// [`Activate`](bevy::ui_widgets::Activate)d, given an observer.
@@ -1915,6 +1930,16 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
 
     use super::*;
+
+    #[test]
+    fn a_slider_clicks_unless_its_sound_is_silence() {
+        let audio = |named| Click::slider(named).map(|c| (c.audio, c.right));
+        assert_eq!(audio(None), Some(("slider_bar", false)));
+        assert_eq!(audio(Some("slider_bar")), Some(("slider_bar", false)));
+        assert_eq!(audio(Some("null")), None);
+        assert_eq!(audio(Some("NULL")), None);
+        assert!(CLICKS.contains(&"slider_bar"));
+    }
 
     #[test]
     fn a_hint_splits_into_its_glyphs_and_words() {
