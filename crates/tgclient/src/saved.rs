@@ -8,11 +8,13 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use bevy::ecs::system::NonSendMarker;
 use bevy::prelude::*;
 use bevy::window::{
     Monitor, MonitorSelection, PrimaryMonitor, PrimaryWindow, RawHandleWrapper, WindowPosition,
     WindowResized,
 };
+use bevy::winit::WINIT_WINDOWS;
 use serde::{Deserialize, Serialize};
 
 use crate::confirm::Confirming;
@@ -519,18 +521,32 @@ impl Plugin for SavedPlugin {
 /// than the options would offer for it, and then, once it's settled there,
 /// has it take that screen as kept: a window still being sized as it's
 /// made would be taken back out of it.
+/// For a moment after, it's put back on the screen it was kept on if the
+/// platform shows it elsewhere.
+#[allow(clippy::too_many_arguments)]
 fn restore(
     mut commands: Commands,
     saved: Res<Saved>,
-    mut window: Query<(&mut Window, Ref<RawHandleWrapper>), With<PrimaryWindow>>,
+    mut window: Query<(Entity, &mut Window, Ref<RawHandleWrapper>), With<PrimaryWindow>>,
     monitors: Query<(Entity, &Monitor, Has<PrimaryMonitor>)>,
     mut resized: MessageReader<WindowResized>,
+    time: Res<Time<Real>>,
     mut taking: Local<Option<(Display, MonitorSelection)>>,
+    mut holding: Local<Option<Holding>>,
+    _winit: NonSendMarker,
 ) {
     let settling = resized.read().count() > 0;
-    let Ok((mut window, handle)) = window.single_mut() else {
+    let Ok((entity, mut window, handle)) = window.single_mut() else {
         return;
     };
+    // Checked at least once, as the frame after the window is made may
+    // take longer than the hold lasts.
+    if let Some(hold) = &*holding {
+        WINIT_WINDOWS.with_borrow(|w| hold.keep(w.get_window(entity).map(|w| &**w)));
+        if time.elapsed() > hold.until {
+            *holding = None;
+        }
+    }
     if let Some((display, on)) = *taking
         && !settling
     {
@@ -546,16 +562,20 @@ fn restore(
         WindowPosition::At(at) => Some(at),
         _ => None,
     };
-    let on = |m: &Monitor| {
-        let size = IVec2::new(m.physical_width as i32, m.physical_height as i32);
-        at.is_some_and(|at| {
-            at.cmpge(m.physical_position).all() && at.cmplt(m.physical_position + size).all()
-        })
-    };
+    let on = |m: &Monitor| at.is_some_and(|at| within(screen_of(m), at));
     let primary = monitors.iter().find(|(_, _, p)| *p).map(|(_, m, _)| m);
     let monitor = monitors.iter().find(|(_, m, _)| on(m));
     if at.is_some() && monitor.is_none() && !monitors.is_empty() {
         window.position = WindowPosition::Centered(MonitorSelection::Primary);
+    }
+    if let Some((_, m, _)) = monitor
+        && let Some(at) = at
+    {
+        *holding = Some(Holding {
+            at,
+            screen: screen_of(m),
+            until: time.elapsed() + HOLDING,
+        });
     }
     let screen = monitor.map_or(MonitorSelection::Primary, |(e, _, _)| {
         MonitorSelection::Entity(e)
@@ -572,6 +592,48 @@ fn restore(
         d => d,
     };
     *taking = display.map(|d| (d, screen));
+}
+
+/// How long after the window is made it's put back where it was kept
+/// whenever it's found on another screen: macOS may show a new window on
+/// the main screen whatever position it's made at, without saying it's
+/// moved it.
+const HOLDING: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Where the window was kept, and the screen that's on, while [`HOLDING`].
+struct Holding {
+    at: IVec2,
+    screen: IRect,
+    until: std::time::Duration,
+}
+
+impl Holding {
+    /// Puts `window` back where it was kept if it's left that screen.
+    fn keep(&self, window: Option<&winit::window::Window>) {
+        let Some(window) = window else {
+            return;
+        };
+        let Ok(now) = window.outer_position() else {
+            return;
+        };
+        if !within(self.screen, IVec2::new(now.x, now.y)) {
+            window.set_outer_position(winit::dpi::PhysicalPosition::new(self.at.x, self.at.y));
+        }
+    }
+}
+
+/// Whether `at` is on `screen`, whose far edges are the next screen's.
+fn within(screen: IRect, at: IVec2) -> bool {
+    at.cmpge(screen.min).all() && at.cmplt(screen.max).all()
+}
+
+/// The part of the desktop `monitor` shows, in physical pixels.
+fn screen_of(monitor: &Monitor) -> IRect {
+    let size = IVec2::new(
+        monitor.physical_width as i32,
+        monitor.physical_height as i32,
+    );
+    IRect::from_corners(monitor.physical_position, monitor.physical_position + size)
 }
 
 /// A volume as kept, to the nearest percent, which writes as it reads.
@@ -749,6 +811,17 @@ fn keep(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_position_on_the_seam_is_on_the_next_screen() {
+        let main = IRect::new(0, 0, 6400, 3600);
+        let beside = IRect::new(6400, 0, 10512, 2658);
+        let seam = IVec2::new(6400, 100);
+        assert!(!within(main, seam));
+        assert!(within(beside, seam));
+        assert!(within(beside, IVec2::new(7748, 342)));
+        assert!(!within(beside, IVec2::new(7748, 2658)));
+    }
 
     #[test]
     fn a_scratch_folder_keeps_what_is_written_there_until_the_run_ends() {
