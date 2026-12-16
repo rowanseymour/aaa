@@ -5,23 +5,15 @@
 use std::collections::HashMap;
 
 use tgdata::Id;
+use tgdata::sai::MapAnalysis;
 use tgmap::Relation;
 
 use crate::targets::Thing;
 use crate::{Piece, Target, World};
 
-/// How far a unit's strength is felt, in seconds of travel at its speed.
-const INFLUENCE_SECONDS: f32 = 45.0;
-
-/// How a thing's strength weakens out to its reach.
-const INFLUENCE_EXPONENT: f32 = 1.5;
-
 /// The share of the weakening left at the edge of a thing's reach,
 /// before the exponent.
 const INFLUENCE_EDGE: f32 = 0.2;
-
-/// How far a building's strength is felt for the border.
-const BORDER_REACH: f32 = 300.0;
 
 /// An enemy thing a computer player knows of: one it sees, or saw.
 #[derive(Debug, Clone, PartialEq)]
@@ -36,6 +28,8 @@ pub(super) struct Known {
 pub(super) struct Picture<'w> {
     pub world: &'w World,
     pub player: u32,
+    /// How far its mood weighs strength as felt.
+    analysis: MapAnalysis,
     /// Its own organizations still in the match that it may order.
     pub organizations: Vec<usize>,
     /// Its own buildings standing.
@@ -73,15 +67,17 @@ impl<'w> Picture<'w> {
     /// before, which this brings up to date.
     #[cfg(test)]
     pub fn new(world: &'w World, player: u32, memory: &mut Vec<Known>) -> Picture<'w> {
-        Picture::learnt(world, player, memory, &|_| 1.0)
+        Picture::learnt(world, player, memory, MapAnalysis::default(), &|_| 1.0)
     }
 
-    /// The match as [`Picture::new`] has it, with each enemy thing's
-    /// strength multiplied by what `learnt` gives for it.
+    /// The match as [`Picture::new`] has it, with strength weighed by
+    /// `analysis` and each enemy thing's multiplied by what `learnt` gives
+    /// for it.
     pub fn learnt(
         world: &'w World,
         player: u32,
         memory: &mut Vec<Known>,
+        analysis: MapAnalysis,
         learnt: &dyn Fn(Piece) -> f32,
     ) -> Picture<'w> {
         let organizations: Vec<usize> = (0..world.organizations.len())
@@ -97,6 +93,7 @@ impl<'w> Picture<'w> {
         let mut picture = Picture {
             world,
             player,
+            analysis,
             organizations,
             buildings,
             known: Vec::new(),
@@ -152,15 +149,17 @@ impl<'w> Picture<'w> {
                 self.spread_static(owner, &travel, value, o.control_range);
                 continue;
             }
-            let reach = o.speed.min(world.rules.map_analysis_rules.speed_cap) * INFLUENCE_SECONDS;
+            let reach = o.speed.min(world.rules.map_analysis_rules.speed_cap)
+                * self.analysis.cv_influence_max_travel_time;
             let into = if friend {
                 &mut self.friendly
             } else {
                 &mut self.enemy
             };
-            spread(into, &travel, value, reach, reach);
+            let exponent = self.analysis.cv_influence_exponent;
+            spread(into, &travel, value, reach, reach, exponent);
             if o.owner == self.player {
-                spread(&mut self.owned, &travel, value, reach, reach);
+                spread(&mut self.owned, &travel, value, reach, reach, exponent);
             }
         }
         for b in 0..world.buildings.len() {
@@ -194,13 +193,15 @@ impl<'w> Picture<'w> {
             true => &mut self.friendly_static,
             false => &mut self.enemy_static,
         };
-        spread(into, travel, value, range, weighed);
+        let exponent = self.analysis.cv_influence_exponent;
+        spread(into, travel, value, range, weighed, exponent);
         if owner == self.player {
-            spread(&mut self.owned, travel, value, range, weighed);
+            spread(&mut self.owned, travel, value, range, weighed, exponent);
         }
         if self.enemy_of(owner) {
             let border = &mut self.enemy_border;
-            spread(border, travel, value, BORDER_REACH, BORDER_REACH);
+            let reach = self.analysis.border_influence_range;
+            spread(border, travel, value, reach, reach, exponent);
         }
     }
 
@@ -371,15 +372,15 @@ impl<'w> Picture<'w> {
 }
 
 /// Adds `value` to its own region, the one at no distance, and to each
-/// region less than `reach` away weakened as if its reach were `weighed`.
-fn spread(into: &mut [f32], travel: &[f32], value: f32, reach: f32, weighed: f32) {
+/// region less than `reach` away weakened as if its reach were `weighed`,
+/// by `exponent`.
+fn spread(into: &mut [f32], travel: &[f32], value: f32, reach: f32, weighed: f32, exponent: f32) {
     for (region, &d) in travel.iter().enumerate() {
         let share = match d {
             0.0 => 1.0,
-            d if d < reach && weighed > 0.0 => libm::powf(
-                1.0 - (1.0 - INFLUENCE_EDGE) * d / weighed,
-                INFLUENCE_EXPONENT,
-            ),
+            d if d < reach && weighed > 0.0 => {
+                libm::powf(1.0 - (1.0 - INFLUENCE_EDGE) * d / weighed, exponent)
+            }
             _ => continue,
         };
         into[region] += value * share;
@@ -453,13 +454,14 @@ mod tests {
             100.0,
             100.0,
             100.0,
+            1.5,
         );
         assert_eq!(into[0], 100.0);
         assert!((into[1] - 100.0 * libm::powf(0.6, 1.5)).abs() < 1e-3);
         assert_eq!(&into[2..], [0.0, 0.0]);
         // A building's is weighed as reaching further than it does.
         let mut into = [0.0; 2];
-        super::spread(&mut into, &[0.0, 10.0], 100.0, 10.0, 17.0);
+        super::spread(&mut into, &[0.0, 10.0], 100.0, 10.0, 17.0, 1.5);
         assert_eq!(into[1], 0.0);
     }
 }
