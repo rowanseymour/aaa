@@ -74,8 +74,20 @@ fn defend_worth(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
 }
 
 /// How much strength a fight in `region` wants, by the mood's curve for
-/// attacking or defending.
-fn wanted(ego: &Ego, picture: &Picture, region: usize, attack: bool) -> Wanted {
+/// attacking or defending, and how much is there before any unit is put
+/// on it: its own ([computer-players#strength-assigned]) and, for a
+/// region's goal rather than a `thing`'s, its allies'
+/// ([computer-players#allies-strength-counted]).
+///
+/// [computer-players#strength-assigned]: ../../../../docs/spec/computer-players.toml
+/// [computer-players#allies-strength-counted]: ../../../../docs/spec/computer-players.toml
+pub(super) fn wanted(
+    ego: &Ego,
+    picture: &Picture,
+    region: usize,
+    attack: bool,
+    thing: bool,
+) -> Wanted {
     let engine = &ego.goal_engine;
     let curve = if attack {
         &engine.offensive_cv
@@ -86,9 +98,15 @@ fn wanted(ego: &Ego, picture: &Picture, region: usize, attack: bool) -> Wanted {
     let target = curve
         .min_cv_to_assign
         .max(enemy * curve.cv_advantage_target);
-    let given = match !attack && curve.count_static_cv {
-        true => picture.friendly_static[region],
+    let given = match !attack && (thing || curve.count_static_cv) {
+        true => picture.owned_static[region],
         false => 0.0,
+    };
+    // An ally's buildings count nothing towards an attack.
+    let allied = match (thing, attack) {
+        (true, _) => 0.0,
+        (false, true) => picture.allied[region],
+        (false, false) => picture.allied[region] + picture.allied_static[region],
     };
     Wanted {
         target,
@@ -96,6 +114,7 @@ fn wanted(ego: &Ego, picture: &Picture, region: usize, attack: bool) -> Wanted {
         exponent: curve.cv_exponent_under_target,
         over: curve.cv_max_mult_over_target,
         given,
+        allied,
     }
 }
 
@@ -149,7 +168,7 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                     to,
                     attack: true,
                     approach,
-                    strength: wanted(ego, picture, region, true),
+                    strength: wanted(ego, picture, region, true, false),
                 },
             }
         })
@@ -242,7 +261,7 @@ fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 to,
                 attack: false,
                 approach: Approach::Move,
-                strength: wanted(ego, picture, region, false),
+                strength: wanted(ego, picture, region, false, false),
             },
         });
     }
@@ -340,7 +359,7 @@ fn attack_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 to,
                 attack: true,
                 approach: Approach::Attack,
-                strength: wanted(ego, picture, region, true),
+                strength: wanted(ego, picture, region, true, true),
             },
         });
     }
@@ -378,7 +397,7 @@ fn defend_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 to,
                 attack: false,
                 approach: Approach::Move,
-                strength: wanted(ego, picture, region, false),
+                strength: wanted(ego, picture, region, false, true),
             },
         });
     }

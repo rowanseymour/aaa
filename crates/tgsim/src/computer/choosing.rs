@@ -411,7 +411,7 @@ impl<'a> Board<'a> {
             | Work::Repair { .. } => self.members[g].is_empty(),
             Work::Force { strength, .. } => {
                 let on: f32 = self.members[g].iter().map(|&r| self.strength(r)).sum();
-                on + self.linked_strength(g, &[]) + strength.given < strength.target
+                strength.short(on + self.linked_strength(g, &[]))
             }
         }
     }

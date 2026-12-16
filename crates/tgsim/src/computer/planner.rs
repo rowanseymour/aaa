@@ -144,14 +144,23 @@ pub(super) struct Wanted {
     pub enough: f32,
     pub exponent: f32,
     pub over: f32,
-    /// Strength it has there without units of its own on the goal.
+    /// Strength of its own it has there without units on the goal.
     pub given: f32,
+    /// Its allies' strength there, which adds to the fight's worth but
+    /// never fills it.
+    pub allied: f32,
 }
 
 impl Wanted {
-    /// What a goal's priority is multiplied by with strength `c` on it.
+    /// Whether a fight with strength `c` of its units on it wants more.
+    pub fn short(&self, c: f32) -> bool {
+        c + self.given < self.target
+    }
+
+    /// What a goal's priority is multiplied by with strength `c` of its
+    /// units on it.
     pub fn factor(&self, c: f32) -> f32 {
-        let c = c + self.given;
+        let c = c + self.given + self.allied;
         if c < self.target {
             libm::powf(c / self.target, self.exponent)
         } else if c >= self.enough || self.enough <= self.target {
