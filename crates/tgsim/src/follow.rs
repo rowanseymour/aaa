@@ -2,6 +2,7 @@
 
 use tgmap::Obstacle;
 
+use crate::bumping::Surroundings;
 use crate::geometry::{bounding_radius, distance};
 use crate::{EXACT_REACH, PURSUIT_DRIFT, PURSUIT_REACH, Piece, World, drifted, heading, within};
 
@@ -10,9 +11,9 @@ use crate::{EXACT_REACH, PURSUIT_DRIFT, PURSUIT_REACH, Piece, World, drifted, he
 /// close enough.
 const CLOSE_ENOUGH: f32 = 5.0;
 
-/// How far the aim of a unit on its own, on a building, has to change for
-/// it to plan again.
-const NEW_AIM: f32 = 0.0001;
+/// How far a unit's aim on a building has to change for it to plan
+/// again.
+pub(crate) const NEW_AIM: f32 = 0.0001;
 
 impl World {
     /// Where the organization at `r` makes for to be near `piece`: its
@@ -44,13 +45,16 @@ impl World {
     /// [movement#move-to-thing-aim]: ../../../docs/spec/movement.toml
     fn lone_aim(&self, r: usize, piece: Piece) -> [f32; 2] {
         match piece {
-            Piece::Building(b) => {
-                let building = &self.buildings[b];
-                let soft = building.fighter.soft;
-                Obstacle::new(building.position, building.facing, soft).nearest(self.centre(r))
-            }
+            Piece::Building(b) => self.outline_aim(b, self.centre(r)),
             Piece::Organization(_) => self.middle(piece),
         }
+    }
+
+    /// The point of the building at `b`'s soft shape nearest `from`,
+    /// which for any but a rectangle is the building's position.
+    pub(crate) fn outline_aim(&self, b: usize, from: [f32; 2]) -> [f32; 2] {
+        let building = &self.buildings[b];
+        Obstacle::new(building.position, building.facing, building.fighter.soft).nearest(from)
     }
 
     /// How near a regiment moved onto something comes to it.
@@ -147,6 +151,21 @@ impl World {
             }
             let here = self.centre(r);
             let (to, facing) = self.near(r, piece);
+            // With no room on the point for something else, the
+            // building's own position is its aim
+            // ([movement#move-to-thing-aim]).
+            //
+            // [movement#move-to-thing-aim]: ../../../docs/spec/movement.toml
+            let to = match piece {
+                Piece::Building(b) => {
+                    let left_out = self.buildings[b].obstacle.is_some().then_some(b);
+                    match self.room_at(&Surroundings::new(self), u, to, left_out) {
+                        true => to,
+                        false => self.buildings[b].position,
+                    }
+                }
+                Piece::Organization(_) => to,
+            };
             let headed = self.sent_to(r);
             match piece {
                 Piece::Building(_) => {
@@ -357,6 +376,22 @@ mod tests {
             assert!(at[1] <= side - 0.8 && at[1] > side - 1.0, "{size}: {at:?}");
             assert!((at[0] - 38.0).abs() < 1.5, "{size}: {at:?}");
         }
+    }
+
+    #[test]
+    fn a_unit_on_its_own_aims_at_the_buildings_position_with_no_room_on_its_outline() {
+        // A shed against the side of the house the tank comes at.
+        let buildings = [house(6.0, [40.0, 50.0]), house(4.0, [38.0, 45.0])];
+        let mut w = with_buildings(tanks(&[[38.0, 10.0]]), &buildings);
+        let onto = Command::MoveOnto {
+            organization: 0,
+            piece: Piece::Building(0),
+        };
+        w.apply(7, onto).unwrap();
+        // That counts only from its first look on the way.
+        assert_eq!(w.sent_to(0), [38.0, 47.0]);
+        run(&mut w, 2.0);
+        assert_eq!(w.sent_to(0), [40.0, 50.0]);
     }
 
     #[test]

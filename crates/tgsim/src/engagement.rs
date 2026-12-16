@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 use tgmap::{Obstacle, Tile, Zone};
 
 use crate::astray::Errand;
+use crate::bumping::Surroundings;
+use crate::follow::NEW_AIM;
 use crate::{
     CONTACT, Footing, Mind, Order, Piece, Relation, Step, Target, Unreached, World,
     bounding_radius, distance, drifted, heading, within, within_strictly,
@@ -443,6 +445,8 @@ impl World {
     /// headed, and one that found no way there tries again only then,
     /// once it's moved or after [`UNREACHED_RETRY`].
     pub(crate) fn close_in(&mut self) {
+        // What's around, found once for all that look this tick.
+        let mut around = None;
         for u in 0..self.units.len() {
             let unit = &self.units[u];
             let Some(range) = unit.closing.filter(|_| unit.alive()) else {
@@ -490,9 +494,44 @@ impl World {
                     continue;
                 }
             };
-            let goal = self.position(t);
-            let near = |at: [f32; 2]| !drifted(at, goal, unit.position);
-            let on_course = unit.course.path.first().is_some_and(|&end| near(end));
+            // A building's aim, the point of its soft shape nearest him,
+            // is worked out at his looks, and any change in it is a new
+            // one ([movement#move-to-thing-aim]).
+            //
+            // [movement#move-to-thing-aim]: ../../../docs/spec/movement.toml
+            let moving = !unit.course.path.is_empty();
+            let fixed = matches!(t, Target::Building(_));
+            if fixed && moving && unit.look != 0.0 {
+                continue;
+            }
+            let goal = match t {
+                Target::Building(b) => {
+                    let aim = self.outline_aim(b, unit.position);
+                    let left_out = self.buildings[b].obstacle.is_some().then_some(b);
+                    // On his way, with no room on that point for
+                    // something else, the building's own position.
+                    let no_room = moving && {
+                        let around = around.get_or_insert_with(|| Surroundings::new(self));
+                        !self.room_at(around, u, aim, left_out)
+                    };
+                    match no_room {
+                        true => self.position(t),
+                        false => aim,
+                    }
+                }
+                Target::Unit(_) => self.position(t),
+            };
+            let near = |at: [f32; 2]| match fixed {
+                true => (at[0] - goal[0]).abs().max((at[1] - goal[1]).abs()) < NEW_AIM,
+                false => !drifted(at, goal, unit.position),
+            };
+            // A building's by where his route was planned to, which may
+            // end short of it.
+            let headed = match fixed {
+                true => unit.course.goal.filter(|_| moving),
+                false => unit.course.path.first().copied(),
+            };
+            let on_course = headed.is_some_and(near);
             // One that found no way waits a while for it or its target to
             // move.
             let now = self.time;
@@ -514,8 +553,8 @@ impl World {
                 unit.halt();
                 continue;
             }
-            // Planned as any move to the thing's own position, the thing
-            // itself no obstacle to it.
+            // Planned as any move to the thing, the thing itself no
+            // obstacle to it.
             let route = self.plan_onto(u, goal, t, true).unwrap_or_default();
             let way = route.points.clone();
             // Alone, or ordered alone after it, it gives up once there's
@@ -1715,6 +1754,41 @@ mod tests {
         // With a reach under the step it's just taken, that step.
         assert!(close(&mut w, 3.4, 0.1, 0.5));
         assert!(!close(&mut w, 3.6, 0.1, 0.5));
+    }
+
+    #[test]
+    fn a_unit_going_to_a_building_aims_at_the_nearest_point_of_its_outline() {
+        // A house from 17 to 23 across and 27 to 33 up, and a shed, far
+        // off or up against the house's south side.
+        let sent = |shed: [f32; 2]| {
+            let mut w = siege(&[building(1, 2, [20.0, 30.0]), building(2, 2, shed)]);
+            w.units[0].target = Some(Target::Building(0));
+            w.units[0].closing = Some(1.0);
+            w.close_in();
+            w
+        };
+        let further = |w: &mut crate::World, look: f32| {
+            (w.units[0].position, w.units[0].previous) = ([19.0, 20.0], [19.0, 20.0]);
+            w.units[0].look = look;
+            w.close_in();
+            w.units[0].course.path[0]
+        };
+        // From 10,10 that's its near corner.
+        let mut w = sent([40.0, 40.0]);
+        assert_eq!(w.units[0].course.path[0], [17.0, 27.0]);
+        // Further along, he keeps that aim till he next looks.
+        assert_eq!(further(&mut w, 0.5), [17.0, 27.0]);
+        assert_eq!(further(&mut w, 0.0), [19.0, 27.0]);
+        // The same aim at a look is no new plan.
+        w.units[0].course.path.push([19.0, 21.0]);
+        w.close_in();
+        assert_eq!(w.units[0].course.path.len(), 2);
+        // No room on a point counts only once he's on his way: then the
+        // house's own position is his aim.
+        let mut w = sent([19.0, 25.0]);
+        assert_eq!(w.units[0].course.goal, Some([17.0, 27.0]));
+        further(&mut w, 0.0);
+        assert_eq!(w.units[0].course.goal, Some([20.0, 30.0]));
     }
 
     #[test]
