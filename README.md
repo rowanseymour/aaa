@@ -44,7 +44,7 @@ Started with this because this is the game I know and love.
 <a href="docs/screenshots/berlin-editor.jpg"><img src="docs/screenshots/berlin-editor.jpg" width="32%" alt="The Berlin map in tgeditor, with a window open on an object"></a>
 </p>
 
-| What you can play | Status |
+|  | Status |
 |-------------------|--------|
 | Tutorials         | ✅ Both played through |
 | Allies campaign   | 🟡 Its 12 missions start and run their triggers, videos and objectives, none played through |
