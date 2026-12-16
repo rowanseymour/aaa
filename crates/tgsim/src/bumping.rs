@@ -307,13 +307,6 @@ impl World {
     /// Has the unit at `u`, whose step `b` was in the way of, do what it
     /// does about it.
     pub(crate) fn blocked(&mut self, around: &Surroundings, u: usize, b: Blocker) {
-        // Already on its way round, it turns to that way before it
-        // looks for another.
-        let unit = &self.units[u];
-        let turning = unit.course.leg.is_none_or(|l| l.heading != unit.facing);
-        if unit.course.detours > 0 && turning {
-            return;
-        }
         match b {
             Blocker::Unit(v) if self.units[v].moving() => self.unit_in_the_way(around, u, v),
             _ => self.bumped(around, u, b),
@@ -1032,6 +1025,28 @@ mod tests {
             "at {:?}",
             w.units[0].position
         );
+    }
+
+    #[test]
+    fn a_vehicle_facing_a_friend_is_pointed_at_its_sidestep_point_and_goes() {
+        // A friend standing right in front of it, its destination well
+        // round to its right, and a turn too wide to make where it is.
+        let mut w = tanks(7, &[[20.0, 20.0], [18.77, 18.36]]);
+        w.units[0].facing = normalised([-0.6, -0.8]).unwrap();
+        w.units[0].turn_radius = 3.0;
+        move_to(&mut w, 7, 0, [4.0, 24.0]);
+        run_until(&mut w, 2.0, |w| w.units[0].course.detours > 0);
+        // No turn begun early before a point on its way round: it faces
+        // the point from the next step, and drives right up to it.
+        let point = *w.units[0].course.path.last().unwrap();
+        w.tick();
+        let unit = &w.units[0];
+        let to = crate::heading(unit.from, point).unwrap();
+        assert!(dot(unit.facing, to) > 0.999, "{:?} {to:?}", unit.facing);
+        assert_eq!(unit.course.path.last(), Some(&point));
+        run(&mut w, 20.0);
+        let at = w.units[0].position;
+        assert!(within(at, [4.0, 24.0], 0.5), "at {at:?}");
     }
 
     #[test]

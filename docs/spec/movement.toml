@@ -40,7 +40,7 @@ text = '''
 Each simulation step, in this order:
 1. It turns toward the leg's heading by its turn rate times the step length, the shorter way round. If that is enough to reach the heading it takes the heading exactly.
 2. Its speed changes (see [Speed](#speed)).
-3. It moves speed times the step length along the way it now faces, never sideways or backwards.
+3. It moves speed times the step length along the way it now faces, never sideways or backwards. If that move is blocked ([Bumping into things](#bumping-into-things)) it doesn't move, but the turn in 1 stands: a unit blocked while turning goes on turning where it stands, a step's worth at each blocked step, for as long as it keeps trying the leg.
 
 So it doesn't steer at its aim point: it swings onto the leg's heading and drives, and if the swing carries it off the leg's line it stays off until it gets back on line ([Second thoughts](#second-thoughts)).
 '''
@@ -545,12 +545,16 @@ title = "Corners"
 [[topic.rule]]
 id = "corner-lead"
 tags = ["code"]
-text = '''Before each corner the unit starts its turn early by the lead distance: `turn_radius` times the tangent of half the angle between the route's next two legs. The lead is 0 when only one point is left, and on a leg the unit is driving straight for a spot of its own (a destination close by, the dash of a detour). Where the next point lies on the one after it (closer than 0.0002), the angle is taken with the leg after that, or the lead is 0 if those two are all that's left.'''
+text = '''Before each corner the unit starts its turn early by the lead distance: `turn_radius` times the tangent of half the angle between the route's next two legs. The lead is 0 when only one point is left, and on a leg the unit is driving straight for a spot of its own (a destination close by, the dash of a detour, a temporary point of going round: [sidestep-legs](#sidestep-legs)). Where the next point lies on the one after it (closer than 0.0002), the angle is taken with the leg after that, or the lead is 0 if those two are all that's left.'''
 
 [[topic.rule]]
 id = "next-leg-at-lead"
 tags = ["code"]
-text = '''It drives the leg until it is level with the point lead short of the corner, then takes up the next leg at once: the heading becomes the next leg's and the aim point the next point, less that point's own lead. Nothing else changes: it keeps its speed and turns at its rate as it goes. At its top speed that draws an arc of radius `turn_radius` touching both legs.'''
+text = '''
+It drives the leg until it is level with the point lead short of the corner, then takes up the next leg at once: the heading becomes the next leg's and the aim point the next point, less that point's own lead. Nothing else changes: it keeps its speed and turns at its rate as it goes. At its top speed that draws an arc of radius `turn_radius` touching both legs.
+
+Being level is judged in the step's move ([step-order](#step-order)): when the aim point is no more than this step's travel ahead along the leg's heading, the unit makes this step's move and the point is then passed. That holds when the aim point is behind it too (a lead as long as its leg), where the move is a full step the way it faces. If the move is blocked the point isn't passed. So a point is never passed without a step that moved the unit, except one the unit already stands on (within 0.0001) or that itself lies behind it along its leg's heading when the leg is taken up.
+'''
 
 [[topic]]
 title = "Second thoughts"
@@ -613,6 +617,19 @@ A step that fails the test isn't taken: the unit stays where it is that step (ha
 - a building, scenery or a tile closed to it: if it would have room to stand on its next route point (as [destination-made-standable](#destination-made-standable) tests a destination), or that point is one of its own temporary ones (a sidestep's, a short-range route's), it goes round the obstacle ([going-round](#going-round)). Otherwise the point is pulled back towards where the unit stands as a destination is, and the unit heads straight for the spot found; a member keeping its place pulls it towards its leader's point instead ([member-blocked-point](#member-blocked-point)). If no spot is found, the point counts as passed, and when that is its last and it isn't within 0.5 of it, its move fails. Nothing in this tests the way to the point.
 
 It never slides along the obstacle within the step, and never pushes through.
+'''
+
+[[topic.rule]]
+id = "sidestep-legs"
+tags = ["code"]
+text = '''
+A leg to a temporary point of going round is a leg driven straight for a spot of the unit's own:
+- The unit faces the leg's heading at once, whatever its `turn_type` and `turn_radius`, on the first step after the point is set, and drives straight. So a vehicle stopped facing an obstacle doesn't have to turn away from it: it is pointed at its sidestep point and goes.
+- The headings are: to the sidestep point, the direction from where the unit stood when it was blocked to that point (the option's direction when the option's end is the point); to the second point, square to the option on the side it was going.
+- There is no corner lead ([corner-lead](#corner-lead)) before either point: each is driven right up to. The lead comes back with the route's own next point, worked out between that point's leg and the one after as ever.
+- It is looked at as [look-interval](#look-interval) has it for a spot of its own.
+
+On passing a temporary point the unit also drops any next point within one step's travel of where it stands, and tests one step ahead along its new leg, looking again at once if that is blocked. Once past the temporary points it turns at its own rate onto the heading of its route's next leg, which is where it rejoins its route ([Second thoughts](#second-thoughts)).
 '''
 
 [[topic.rule]]
@@ -694,7 +711,7 @@ None of this counts as a failure on its route point. A unit waits behind another
 id = "going-round"
 tags = ["code"]
 text = '''
-To go round an obstacle (a building or scenery by its blocking shape, a tile as a square the size of the tile, or a unit that isn't moving), the unit first works out where to sidestep to. That is measured against the way it was going when blocked. A member keeping its place in a moving regiment uses its leader's heading instead: the direction from the leader to its next route point, or from the member to the leader when the leader isn't moving.
+To go round an obstacle (a building or scenery by its blocking shape, a tile as a square the size of the tile, or a unit that isn't moving), the unit first works out where to sidestep to. That is measured against the way it was going when blocked: the way it faced on the blocked step, that step's turn included ([step-order](#step-order)), not its leg's heading. A member keeping its place in a moving regiment uses its leader's heading instead: the direction from the leader to its next route point, or from the member to the leader when the leader isn't moving.
 - A `POINT` or `CIRCLE` obstacle gives one option: square to the line from the unit to the obstacle's centre, on the side the unit was going. It reaches as far as the obstacle's bounding radius plus the unit's soft bounding radius.
 - A `SQUARE` or `RECT` obstacle gives two options, one along each of its own two axes, each pointed the way the unit was going. Each reaches as far as it takes to bring the unit's soft bounding circle clear of that side of the obstacle. But along an axis on which the unit's soft bounding circle is still wholly short of the obstacle's near side, the option reaches only the distance left before that circle would touch the side's line. A unit stopped by that side is in this case only when its soft bounding radius is less than its blocking radius plus the gap left.
 - An option more than 45° off the way the unit was going that would put its next route point behind it is turned to point the other way. If that way would too, it keeps whichever of the two is shorter.
@@ -705,7 +722,7 @@ It tries the shorter option first, then the other. An option works if the unit c
 - A corner (the end is past the end of a side): the point off that corner, moved straight out from the obstacle's centre by the unit's soft bounding radius (and 0.0001), is tried first. It is taken when it is at least a step away, not behind the way the unit was going, and the straight line to it is clear. Otherwise the option's end itself is the sidestep point, if the straight line along the option to it is clear; if not, the option doesn't work.
 - A point on a side: the sidestep point is off the corner that side ends in on the side the unit was going, moved out the same way, if the line to it is clear; there is no second try. When it was going dead along the option, so that neither side is the one it was going, the side is the option's direction turned a quarter turn, the way that takes +x to +y.
 
-A line is clear when the unit's blocking shape (not its soft shape) would be blocked neither at the line's far end nor along a strip as wide as that shape from where it stands to there, by anything a step would be blocked by ([step-tested](#step-tested)). The obstacle being gone round is tested like everything else; only the thing the unit is going to is left out ([blocked-by-own-destination](#blocked-by-own-destination)). When the sidestep point lies square to the way the unit was going, or behind it, the unit also gets a second point past the obstacle, if the straight line there is clear: from the sidestep point, square to the option on the side it was going, far enough to come level with the obstacle's centre, or for a `SQUARE` or `RECT` with the corner above (at least a step); if that line isn't clear the option doesn't work. Both are temporary route points ahead of the route's own, looked at as [look-interval](#look-interval) has it for a spot of its own. Once past them it drives for its next route point again, which is where it rejoins its route.
+A line is clear when the unit's blocking shape (not its soft shape) would be blocked neither at the line's far end nor along a strip as wide as that shape from where it stands to there, by anything a step would be blocked by ([step-tested](#step-tested)). The obstacle being gone round is tested like everything else; only the thing the unit is going to is left out ([blocked-by-own-destination](#blocked-by-own-destination)). When the sidestep point lies square to the way the unit was going, or behind it, the unit also gets a second point past the obstacle, if the straight line there is clear: from the sidestep point, square to the option on the side it was going, far enough to come level with the obstacle's centre, or for a `SQUARE` or `RECT` with the corner above (at least a step); if that line isn't clear the option doesn't work. Both are temporary route points ahead of the route's own, driven as [sidestep-legs](#sidestep-legs) has it.
 
 If neither option works:
 - When the way straight towards its next route point is clear for two steps' travel, it carries on.
