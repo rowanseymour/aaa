@@ -120,7 +120,7 @@ impl Surroundings {
     /// What, if anything, keeps the unit `unit` from standing at `to`
     /// facing `facing` ([movement#step-tested]): its shape there over a
     /// tile closed to it, or in a building, scenery or (as `others` has
-    /// it) a unit, but for what it overlaps standing `here` and the unit
+    /// it) a unit, but for what it overlaps standing `here` and the units
     /// it's `ignoring`. Even the thing it's going to stands in its way
     /// ([movement#destination-made-standable]). `units` are
     /// the world's, the unit's own left out.
@@ -180,10 +180,10 @@ impl Surroundings {
         if building.is_some() || others == Others::None {
             return building;
         }
-        let ignoring = unit.course.ignoring.map(|(v, _)| v);
+        let ignored = |v: usize| unit.ignoring.iter().any(|&(i, _)| i == v);
         // None moves further than a tile in a step.
         near(&self.units, CELL_SIZE).into_iter().find_map(|v| {
-            let other = units(v).filter(|o| in_the_way(o) && Some(v) != ignoring)?;
+            let other = units(v).filter(|o| in_the_way(o) && !ignored(v))?;
             let skipped = (others == Others::Still && other.moving()) || self.pass(unit, other);
             let o = Obstacle::new(other.position, other.facing, other.shape?);
             (!skipped && caught(&o)).then_some(Blocker::Unit(v))
@@ -536,7 +536,7 @@ impl World {
             && self.drives_through(u, v)
         {
             let until = self.time + IGNORED_FOR;
-            self.units[u].course.ignoring = Some((v, until));
+            self.units[u].ignoring.push((v, until));
             return;
         }
         self.short_route(around, u);
@@ -1018,7 +1018,7 @@ mod tests {
         let mut w = tanks(7, &[[10.0, 10.0], [10.0, 14.0]]);
         w.pathing = corridor();
         move_to(&mut w, 7, 0, [10.0, 22.0]);
-        run_until(&mut w, 10.0, |w| w.units[0].course.ignoring.is_some());
+        run_until(&mut w, 10.0, |w| !w.units[0].ignoring.is_empty());
         run(&mut w, 15.0);
         assert!(
             within(w.units[0].position, [10.0, 22.0], 0.5),
@@ -1047,6 +1047,23 @@ mod tests {
         run(&mut w, 20.0);
         let at = w.units[0].position;
         assert!(within(at, [4.0, 24.0], 0.5), "at {at:?}");
+    }
+
+    #[test]
+    fn a_unit_drives_through_two_friends_standing_abreast() {
+        // Each is let through for its own while, the second not taking
+        // the first's place.
+        let mut w = tanks(7, &[[10.0, 10.0], [9.0, 14.0], [11.0, 14.0]]);
+        w.pathing = corridor();
+        move_to(&mut w, 7, 0, [10.0, 22.0]);
+        run_until(&mut w, 10.0, |w| w.units[0].ignoring.len() == 2);
+        let mut through: Vec<_> = w.units[0].ignoring.iter().map(|&(v, _)| v).collect();
+        through.sort();
+        assert_eq!(through, [1, 2]);
+        run(&mut w, 15.0);
+        let at = w.units[0].position;
+        assert!(within(at, [10.0, 22.0], 0.5), "at {at:?}");
+        assert!(w.units[0].ignoring.is_empty());
     }
 
     #[test]

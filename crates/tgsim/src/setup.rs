@@ -541,6 +541,7 @@ impl World {
             set_off: false,
             walk_out_checks: 0,
             short_route_at: None,
+            ignoring: Vec::new(),
             descent: None,
             aloft: false,
             landed: None,
