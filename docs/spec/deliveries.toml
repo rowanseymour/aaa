@@ -468,7 +468,32 @@ text = '''"<template name> recruited" is posted as for a plane. A battleship isn
 [[topic.rule]]
 id = "boat-sails"
 tags = ["code", "data"]
-text = '''The boat sails to the landing point as an ordinary unit of its side (while idle it shows its cargo as the attached `<nation>_infantry_solid` or `<nation>_truck_solid` effect on its `hitch`). On arriving it starts unloading: its `Unload` animation plays (9 seconds for the infantry boat, 3 for the truck boat) and the cargo effect is swapped for the `_fade` one.'''
+text = '''The boat sails to the landing point as an ordinary unit of its side (while idle it shows its cargo as the attached `<nation>_infantry_solid` or `<nation>_truck_solid` effect on its `hitch`). On arriving ([boat-arrives](#boat-arrives)) it starts unloading: its `Unload` animation plays (9 seconds for the infantry boat, 3 for the truck boat) and the cargo effect is swapped for the `_fade` one.'''
+
+[[topic.rule]]
+id = "boat-arrives"
+tags = ["code"]
+text = '''A boat has arrived when its move ends as any lone unit's does ([movement](movement.toml#arrival-check)): its route has run out and it is near enough the place it was sent, its landing point or wherever the player moved it: within 0.5, or within 0.1 when it was already within 0.5 of the place as the move was given. Only that starts unloading. Passing near the place while it still has route left doesn't, and neither does its move ending any other way: a move given up short of the place ([movement](movement.toml#plan-limit), [movement](movement.toml#when-a-move-fails)) is not an arrival, however near it stopped.'''
+
+[[topic.rule]]
+id = "boat-stops-short"
+tags = ["code"]
+text = '''
+A boat whose move is given up short of where it was sent doesn't unload where it stopped and doesn't try the move again. This holds for its first move to the landing point and for a Move from the player alike.
+- A ship's boat turns for home at once, as it does after unloading ([boat-returns](#boat-returns)), with whatever is still aboard. Reaching the ship it is taken off the map, freeing any HQ place it held; if it had put nothing out, "Could not unload <template name> - funds returned" is posted and the cost refunded there, and until then its side goes on paying the cargo's upkeep.
+- If its ship is gone (the wreck has left the map), it stays where it stopped, idle, cargo aboard, exactly as a boat the player stopped ([ordering-a-boat](#ordering-a-boat)): nothing ever starts it again by itself, and the upkeep goes on until the player moves it somewhere it can arrive, or disbands it.
+- A boat already on its way home whose move home is given up is taken off the map where it stopped, as if it had reached the ship, with the same line and refund if it had put nothing out.
+'''
+
+[[topic.rule]]
+id = "boat-landing-point-taken"
+tags = ["guess"]
+text = '''
+What can make a boat give up, worked out from the rules of [movement](movement.toml) and not watched in the game:
+- A landing point is a tile's centre, so two boats' landing points are the same spot or at least a tile (2) apart. A landing craft's blocking shape is a circle of 0.5, so boats at neighbouring landing points have room side by side and each arrives.
+- Two boats sent to the same landing point rarely both fit: only when the first stopped far enough off the point to leave the second room within its own arriving distance. Otherwise the boat standing there (unloading, or idle) is an obstacle the later one must go round, and boats never drive through one another ([movement](movement.toml#going-round)). Kept off the point, the later boat's move is given up by one or other of movement's rules: at once when it finds no spot nearer to make for ([movement](movement.toml#short-range-route)), or when its plans run out ([movement](movement.toml#plan-limit)). It has not arrived ([boat-arrives](#boat-arrives)) and does as [boat-stops-short](#boat-stops-short) says. It doesn't wait for the first to leave. A boat still moving is treated as a moving unit is ([movement](movement.toml#unit-in-the-way)), so one that gets there while the first is on its way out again may still arrive.
+- A boat is small enough to stand on a landing point right against the shore, so the shore itself never stops it short. A building or scenery standing over the landing point does: the boat makes for the nearest clear spot short of it, isn't within 0.5 there, and gives up ([movement](movement.toml#destination-pulled-back)).
+'''
 
 [[topic.rule]]
 id = "deployment-delay"
@@ -586,6 +611,11 @@ tags = ["code"]
 text = '''The boat is an ordinary unit of the effect's side, ordered to the landing point by a plain move: it routes round islands as any ship does and goes at its own top speed ([movement](movement.toml#a-units-top-speed); 3 for the stock landing craft). On arriving it unloads as a ship's boat does ([boat-sails](#boat-sails), [deployment-delay](#deployment-delay), [boat-regiment-appears](#boat-regiment-appears)); a single thing (a Corps truck) is put out the same way as one member is.'''
 
 [[topic.rule]]
+id = "trigger-boat-stops-short"
+tags = ["code"]
+text = '''A trigger's boat arrives as any boat does ([boat-arrives](#boat-arrives)), and has no home to turn for. So when its move to the landing point is given up short ([boat-stops-short](#boat-stops-short), [boat-landing-point-taken](#boat-landing-point-taken)) it stays where it stopped, idle with its cargo aboard, for the rest of the match: nothing sends it again, nothing is posted, the regiment never appears, and its side goes on paying the cargo's upkeep ([trigger-boat-counts](#trigger-boat-counts)). Only its player can free it, with a Move to somewhere it can arrive, where it unloads ([ordering-a-boat](#ordering-a-boat)), or by disbanding it. After unloading, a move back to where it appeared that is given up likewise leaves it where it stopped, idle and empty, and still on the map.'''
+
+[[topic.rule]]
 id = "trigger-boat-regiment"
 tags = ["code"]
 text = '''The regiment bears the effect's name from the moment it appears, and is attached to no HQ. As soon as its leader is ashore it's ordered to move to the landing point, not to T: that point is the water under the boat, so the move is pulled back to the nearest spot short of it ([movement](movement.toml#where-the-move-is-aimed)), and the regiment, having walked 8 out of the boat, turns back to the water's edge by the boat and stops there, idle.'''
@@ -666,3 +696,8 @@ asked = 2026-11-13
 q = '''Does the computer player order a battleship's amphibious Corps truck without a place, which would take the plain recruit path in [recruiting](recruiting.toml#a-single-unit)?'''
 by = "analysis"
 asked = 2026-11-13
+
+[[open]]
+q = '''What do two boats sent to the same landing point do in the running game? [boat-landing-point-taken](#boat-landing-point-taken) is worked out from movement's rules, not watched.'''
+by = "analysis"
+asked = 2026-12-16
