@@ -1006,6 +1006,7 @@ impl Drawer<'_> {
         let (name, help) = widget.tooltip(&self.pictures.game.strings());
         self.pressables.push(BuiltPressable {
             press,
+            click: laid::pressed(widget, press.click),
             name: name.unwrap_or_default(),
             help: help.unwrap_or_default(),
             at: reach(&chain),
@@ -1180,6 +1181,8 @@ pub struct Drawn {
 /// A [`Pressable`] ready to spawn.
 struct BuiltPressable {
     press: &'static Press,
+    /// What it plays as it's pressed, if its layout doesn't silence it.
+    click: Option<crate::ui::Click>,
     name: String,
     help: String,
     at: Rect,
@@ -1202,12 +1205,14 @@ impl BuiltPressable {
             crate::ui::Hint(self.help),
             on_screen(at),
             Button,
-            press.click,
             crate::ui::called(press.called),
             Hovered::default(),
             Blocks,
             RelativeCursorPosition::default(),
         ));
+        if let Some(click) = self.click {
+            button.insert(click);
+        }
         if let Some(idle) = press.idle {
             button.insert(idle);
         }
