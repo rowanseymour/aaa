@@ -427,6 +427,31 @@ fn its_trucks_drive_off_to_unpack_away_from_the_enemy() {
 }
 
 #[test]
+fn its_trucks_on_their_way_are_sent_again_only_to_another_region() {
+    let mut w = base();
+    let t = testing::numbered_truck(&mut w, 40, 1, [20.0, 40.0]);
+    let mut enemy = testing::raised_company(&mut w, 2);
+    enemy.id = 50;
+    enemy.place([60.0, 40.0], [0.0, 1.0]);
+    w.add_organization(&enemy);
+    rate(&mut w, "soldier", 50.0);
+    let mut ego = mood();
+    ego.goal_engine.unpacking.num_random_regions = 0;
+    let unpacks = |w: &World| {
+        let mut p = planner(vec![ego.clone()]);
+        let orders = p.thought(w, 1);
+        assert_eq!(p.served(Member::Organization(t)), Some(&Key::Unpack(t)));
+        (orders.iter()).any(|o| matches!(o, Command::Unpack { .. }))
+    };
+    // Already headed for the left half, which still wins, it keeps going.
+    w.organizations[t].task.unpack_at = Some(([22.0, 40.0], [0.0, 1.0]));
+    assert!(!unpacks(&w));
+    // Headed into the enemy's half, it's turned back.
+    w.organizations[t].task.unpack_at = Some(([60.0, 40.0], [0.0, 1.0]));
+    assert!(unpacks(&w));
+}
+
+#[test]
 fn its_trucks_unpack_only_out_of_enemy_guard_zones() {
     let mut w = base();
     testing::numbered_truck(&mut w, 40, 1, [20.0, 40.0]);
