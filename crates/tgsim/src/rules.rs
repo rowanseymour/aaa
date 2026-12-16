@@ -34,6 +34,8 @@ pub struct Rules {
     pub guard_rules: tgdata::GuardRules,
     /// How exploring regiments choose where to head.
     pub explore_rules: tgdata::ExploreRules,
+    /// How far computer players weigh things' strength as felt.
+    pub map_analysis_rules: tgdata::MapAnalysisRules,
     /// How each organization template that rampages does it, by template.
     pub rampages: HashMap<Id, tgdata::Rampage>,
     /// How far around them things that send out units of their own keep
@@ -336,6 +338,7 @@ impl Default for Rules {
             supply_rules: Default::default(),
             guard_rules: Default::default(),
             explore_rules: Default::default(),
+            map_analysis_rules: Default::default(),
             rampages: Default::default(),
             guard_zones: HashMap::new(),
             flares: HashMap::new(),

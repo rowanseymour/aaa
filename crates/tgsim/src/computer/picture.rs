@@ -13,19 +13,12 @@ use crate::{Piece, Target, World};
 /// How far a unit's strength is felt, in seconds of travel at its speed.
 const INFLUENCE_SECONDS: f32 = 45.0;
 
-/// The fastest speed a unit's strength is spread at.
-const SPEED_CAP: f32 = 10.0;
-
 /// How a thing's strength weakens out to its reach.
 const INFLUENCE_EXPONENT: f32 = 1.5;
 
 /// The share of the weakening left at the edge of a thing's reach,
 /// before the exponent.
 const INFLUENCE_EDGE: f32 = 0.2;
-
-/// How much further than its range a building's strength is weighed as
-/// reaching, so that it's still strong at the edge of its range.
-const BUILDING_FUDGE: f32 = 1.7;
 
 /// How far a building's strength is felt for the border.
 const BORDER_REACH: f32 = 300.0;
@@ -159,7 +152,7 @@ impl<'w> Picture<'w> {
                 self.spread_static(owner, &travel, value, o.control_range);
                 continue;
             }
-            let reach = o.speed.min(SPEED_CAP) * INFLUENCE_SECONDS;
+            let reach = o.speed.min(world.rules.map_analysis_rules.speed_cap) * INFLUENCE_SECONDS;
             let into = if friend {
                 &mut self.friendly
             } else {
@@ -196,7 +189,7 @@ impl<'w> Picture<'w> {
     /// Spreads `value` of static strength, of `owner`'s, reaching `range`
     /// out over regions as far as `travel` has them.
     fn spread_static(&mut self, owner: u32, travel: &[f32], value: f32, range: f32) {
-        let weighed = range * BUILDING_FUDGE;
+        let weighed = range * self.world.rules.map_analysis_rules.range_fudge_factor;
         let into = match self.friend_of(owner) {
             true => &mut self.friendly_static,
             false => &mut self.enemy_static,

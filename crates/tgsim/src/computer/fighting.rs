@@ -425,17 +425,9 @@ fn recover(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     out
 }
 
-/// Points tried round each supply provider for a unit to recover at.
-const RECOVER_CANDIDATES: usize = 5;
-
-/// The share of a provider's supply range those points lie within.
+/// The share of a provider's supply range the points tried for a unit to
+/// recover at lie within: [computer-players#recover-place].
 const RECOVER_REACH: f32 = 0.9;
-
-/// What a point to recover at scores before its distance, the most its
-/// distance takes off, and the most chance adds.
-const RECOVER_BASE: f32 = 201.0;
-const RECOVER_FARTHEST: f32 = 200.0;
-const RECOVER_FUZZ: f32 = 40.0;
 
 /// Where the organization at `r` goes to recover: nowhere if it's in
 /// supply and nothing's fighting it, the place it chose before while that
@@ -466,18 +458,20 @@ fn recover_order(planner: &mut Planner, picture: &Picture, r: usize) -> Option<C
             })
             .filter_map(|b| Some((b, world.supply_range(b)?)))
             .collect();
+        let rules = world.rules.morale_rules.recover;
         let mut best: Option<(f32, [f32; 2])> = None;
         for (b, range) in providers {
             let around = world.buildings[b].position;
-            for _ in 0..RECOVER_CANDIDATES {
+            for _ in 0..rules.supply_zone_candidates {
                 let a = planner.chance() * std::f32::consts::TAU;
                 let d = planner.chance() * RECOVER_REACH * range;
                 let at = crate::at_angle(around, a, d);
                 if !world.supplied(picture.player, at) {
                     continue;
                 }
-                let score = RECOVER_BASE - crate::distance(from, at).min(RECOVER_FARTHEST)
-                    + planner.fuzz(RECOVER_FUZZ);
+                let moved = crate::distance(from, at).min(rules.factor_moved_dist_cap);
+                let score = rules.base_value - moved * rules.factor_moved_dist
+                    + planner.fuzz(rules.fuzziness);
                 if score > 0.0 && best.is_none_or(|(s, _)| score > s) {
                     best = Some((score, at));
                 }
