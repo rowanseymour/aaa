@@ -478,6 +478,13 @@ pub struct Combat {
     /// How many regions from its attack a unit is held to it.
     #[default(3)]
     pub attack_commit_distance: u32,
+    /// What an attack whose units come at it from every side is
+    /// multiplied by.
+    #[default(0.6)]
+    pub congruency_min_multiplier: f32,
+    /// The power its units' share of one direction is raised to.
+    #[default(3.0)]
+    pub congruency_power: f32,
     pub defend_priority: DefendPriority,
     pub teamwork: Teamwork,
     pub air_attacks: AirAttacks,

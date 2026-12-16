@@ -382,9 +382,14 @@ Each planning think, for every goal:
 
    - V is the priority from steps 1 to 3 as it applies to those units: for fighting goals, and construct and unpack goals in contested regions ([construct-escorts](#construct-escorts)), how well they match the strength wanted ([How much strength it sends](#how-much-strength-it-sends)); for other goals the priority itself.
    - S and M come from the `[ActorPreference]` entries of the kind's `[GoalPriority]`. For each entry, a company matches if it or any of its members has the entry's `property_IDS` or is its `actor_IDS`. Its `value` is added to S once for a matching company with `count_value_once_per_company` (the default), else once for the company if it matches plus once for each matching member. Its `multiplier` multiplies M once for the whole goal with `count_multiplier_once_per_goal` (the default), else once per matching company with `count_multiplier_once_per_company`, else once per matching company and member. S is added even when V is 0.
-   - The travel factor is (max(0.2, 1 − 0.8 × t ÷ `max_travel_time`))^`travel_time_exponent`, t being the average travel time to the goal (distance ÷ speed) of its units that can move (300 seconds and 2 in stock data).
+   - The travel factor is (max(0.2, 1 − 0.8 × t ÷ `max_travel_time`))^`travel_time_exponent`, t being the average travel time to the goal (distance ÷ speed) of its units that can move (300 seconds and 2 in stock data). With no such unit t is 0 and the factor 1.
 5. A goal it can't afford ([Money](#money)) is worth 0.
 '''
+
+[[topic.rule]]
+id = "empty-goal-worth"
+tags = ["code"]
+text = '''A set with no units has S = 0, M = 1 and a travel factor of 1, so its worth is V alone. That worth is used: it's what a goal holding no units has stored, and so what its first unit's gain is measured from ([goal-worth](#goal-worth)).'''
 
 [[topic.rule]]
 id = "aa-goal-boosts"
@@ -419,7 +424,7 @@ text = '''A goal that concerns one particular unit (that unit's recover goal, sa
 id = "goal-filling"
 tags = ["code"]
 text = '''
-Every other goal, in its turn, fills up in three steps, stopping as soon as it wants no more (a fighting goal once its strength reaches the strength wanted, T; it doesn't go on towards the "enough" M; an air attack, bombard or repair goal once it has one unit):
+Every other goal, in its turn, fills up in three steps, stopping as soon as it wants no more (a fighting goal once its own strength S reaches the strength wanted, T, allies' strength not counting ([strength-assigned](#strength-assigned)); it doesn't go on towards the "enough" M; an air attack, bombard or repair goal once it has one unit):
 1. free units, in no particular order, taking any with a gain above 0 (there's no minimum gain, and the first that gains anything is taken, not the best);
 2. units of goals ranked below it, from the lowest up, taking any with a gain above 0 whatever they were worth there;
 3. units of goals ranked above it, from the nearest up, taking a unit only when its gain is more than its loss there; at the first unit of a goal that isn't, it moves on to the next goal up. A unit whose way to an attack is blocked ([How much strength it sends](#how-much-strength-it-sends)) isn't taken.
@@ -433,7 +438,7 @@ text = '''As each goal is settled, its place in the order moves to suit its new 
 [[topic.rule]]
 id = "carried-out-goals"
 tags = ["code"]
-text = '''A goal whose worth comes out above 0 is carried out this think: it gives its orders, and what it costs is set against the money left ([Money](#money)). The rest go back to waiting.'''
+text = '''A goal whose worth comes out above 0 is carried out this think: it gives its orders, and what it costs is set against the money left ([Money](#money)). The rest go back to waiting. Units aren't needed for this: a goal settled with none on it is carried out all the same if its worth is above 0, with nobody to order, and so has the inertia next think ([goal-weighing](#goal-weighing)). A fighting goal with no units has a worth above 0 whenever its priority is ([strength-worth-curve](#strength-worth-curve)), so an attack or defend goal with a priority above 0 is carried out even when no unit joins it.'''
 
 [[topic.rule]]
 id = "orders-by-goal"
@@ -757,7 +762,7 @@ text = '''It packs a building only to bring it back into supply: a packable buil
 [[topic.rule]]
 id = "supply-somewhere"
 tags = ["code"]
-text = '''The side has supply somewhere when it or an ally has a standing source ([supply](supply.toml#sources-and-relays)): a building or other thing that gives supply and isn't a relay, such as a Corps HQ or a held city. Relays (Division HQs, depots) never count, however well connected, nor do trucks. A standing source counts whatever it's doing: whether it's giving supply right now (unpacking, packing, sabotaged) isn't looked at.'''
+text = '''The side has supply somewhere when it or an ally has a standing source ([supply](supply.toml#sources-and-relays)): a building that gives supply and isn't a relay, such as a Corps HQ or a held city. Relays (Division HQs, depots) never count, however well connected, nor do trucks. A standing source counts whatever it's doing: whether it's giving supply right now (unpacking, packing, sabotaged, disabled) isn't looked at. Only a destroyed one is gone.'''
 
 [[topic]]
 title = "Building"
@@ -1034,13 +1039,109 @@ For each attack and defend goal:
 
 [[topic.rule]]
 id = "strength-assigned"
-tags = []
-text = '''Strength it has, C: the combat value of the units on the goal and on same-kind goals within `linked_region_distance` (2) regions (so nearby targets share forces), builders counting at `penalty_to_builder_cv` (0.01 in AA); for defence its buildings' static influence there too when `count_static_cv`; plus all its allies' influence there, people's included, at full (`attack_/defend_allied_influence_cv_multiplier` are ignored). With `attack_/defend_allied_influence_cv_can_exceed_max` (true in AA) allies' strength first fills up to M and what's beyond raises M.'''
+tags = ["code"]
+text = '''Its own strength on a goal, S: the combat value of the units on the goal and on same-kind goals within `linked_region_distance` (2) regions that have a priority above 0 (so nearby targets share forces), builders counting at `penalty_to_builder_cv` (0.01 in AA); plus, for a region's defend goal when `count_static_cv`, and for a thing's defend goal always, its own buildings' static influence in the region. Allies' strength is no part of S. S alone is what's compared with T to tell whether the goal wants more units ([goal-filling](#goal-filling)): an ally's army in the region, however strong, never makes the goal full, while its own buildings can fill a defence before any unit is on it.'''
+
+[[topic.rule]]
+id = "allies-strength-counted"
+tags = ["code"]
+text = '''
+Allies' strength A comes in only when a goal's worth is worked out, and only for a region's attack or defend goal (a thing's goal counts none):
+- A = over every other side allied with it, a person's as much as a computer player's, that side's mobile influence in the goal's region ([region-influence](#region-influence)), and for a defend goal its static influence there too. An ally's buildings count nothing towards an attack.
+- It's the strength picture's figure in full: `attack_/defend_allied_influence_cv_multiplier` are never used, and the strength an allied computer player has put on its own goals isn't looked at anywhere, whatever the template's comments say.
+- The strength the worth curve uses ([strength-worth-curve](#strength-worth-curve)) is C = the smaller of M and S + A, where S has the unit being tried added or taken away.
+
+So A is already in the worth of a goal with no unit on it, the worth a unit's gain is measured from ([goal-worth](#goal-worth)): with allies there such a goal is worth more than nothing, and each unit of its own adds less. Where S + A reaches M, more strength adds nothing at all, and a unit gains only by what else it changes: an attack's congruency ([attack-congruency](#attack-congruency)), the travel factor, unit preferences. Units are still taken while that gain is above 0 and S is below T.
+'''
+quirk = '''`attack_/defend_allied_influence_cv_can_exceed_max` (true in AA's data) changes nothing. When set, allies' strength tops S up only as far as M and the rest is kept aside, to let the strength counted go past M by that much; but S was already held to M and the topped-up figure never passes it, so the result is the same smaller of M and S + A as when it's clear. It evidently meant allies' surplus to carry the worth beyond its top multiplier.'''
+
+[[topic.rule.example]]
+given = { T = 100, M = 250, cv_max_mult_over_target = 4, allies = 400, own = 0 }
+then = { C = 250, worth_multiplier = 4 }
+note = "Own 100 or 200 gives the same: allies alone reach M, so own strength adds nothing."
+
+[[topic.rule.example]]
+given = { T = 100, M = 250, cv_max_mult_over_target = 4, allies = 100, own = 0 }
+then = { C = 100, worth_multiplier = 1 }
+
+[[topic.rule.example]]
+given = { T = 100, M = 250, cv_max_mult_over_target = 4, allies = 100, own = 100 }
+then = { C = 200, worth_multiplier = 3 }
+note = "The goal is full here (own strength has reached T) and takes no more units."
+
+[[topic.rule.example]]
+given = { T = 100, M = 250, cv_max_mult_over_target = 4, allies = 100, own = 200 }
+then = { C = 250, worth_multiplier = 4 }
 
 [[topic.rule]]
 id = "strength-worth-curve"
-tags = ["code", "guess"]
-text = '''The goal's worth with those units: its priority × (C ÷ T)^`cv_exponent_under_target` below T; × 1 at T; rising in a straight line to × `cv_max_mult_over_target` at M and no more above. Attacks are then × `congruency_min_multiplier` + (1 − it) × (how much the units come from the same direction)^`congruency_power`, and + `no_primary_supply_bonus` (500) when the side has no supply source left. Then the travel factor and unit preferences ([Weighing goals](#weighing-goals)).'''
+tags = ["code"]
+text = '''The goal's worth with a set of units (the V of [goal-weighing](#goal-weighing)) starts as its priority × (C ÷ T)^`cv_exponent_under_target` below T; × 1 at T; rising in a straight line to × `cv_max_mult_over_target` at M and no more above. C ([allies-strength-counted](#allies-strength-counted)) counts as at least 0.01, so a goal with no strength of its own or its allies' is worth next to nothing rather than nothing. A region's or thing's attack goal then takes the congruency multiplier and the no-supply bonus, in that order (below); defend goals take neither.'''
+
+[[topic.rule]]
+id = "attack-congruency"
+tags = ["code"]
+text = '''
+An attack goal's worth is multiplied by `congruency_min_multiplier` + (1 − `congruency_min_multiplier`) × congruency^`congruency_power` (0.6 and 3 in AA), which is less the more its units would come at the target from different sides:
+
+- Each unit of the set gives one direction: the unit-length vector, on the map's plane, from where the unit (a regiment as a whole) stands to the target point. Every unit counts once, whatever its strength or size. A unit 0.0001 or less from the target point gives a zero vector, but still counts as a unit.
+- The target point is the goal's target thing where it stands now; for a region's goal with no thing to aim at (a remembered target), the region's centre.
+- Congruency is the length of the sum of those vectors ÷ the number of units. That is the template's average of each direction's dot product with the average direction, the average direction being made unit length first. It runs from 0 to 1 and is never negative.
+- With no units, or when the vectors sum to exactly zero (a lone unit standing on the target, two units exactly opposite), the multiplier is `congruency_min_multiplier` outright.
+'''
+
+[[topic.rule.example]]
+given = { units = "one, anywhere but on the target" }
+then = { congruency = 1.0, multiplier = 1.0 }
+
+[[topic.rule.example]]
+given = { units = "two, one due east of the target and one due north" }
+then = { congruency = 0.7071, multiplier = 0.7414 }
+
+[[topic.rule.example]]
+given = { units = "two due east of the target and one due west" }
+then = { congruency = 0.3333, multiplier = 0.6148 }
+
+[[topic.rule.example]]
+given = { units = "two, one due east of the target and one standing on it" }
+then = { congruency = 0.5, multiplier = 0.65 }
+
+[[topic.rule.example]]
+given = { units = "two, one due east of the target and one due west" }
+then = { multiplier = 0.6 }
+note = "The vectors cancel exactly."
+
+[[topic.rule.example]]
+given = { units = "none" }
+then = { multiplier = 0.6 }
+
+[[topic.rule]]
+id = "congruency-scope"
+tags = ["code"]
+text = '''
+Which units and goals congruency covers:
+
+- Only the goal's own units count, not those on linked goals, though linked goals share strength ([strength-assigned](#strength-assigned)).
+- It's worked out afresh for every set of units weighed: the units the goal holds, plus the one being tried, or less the one being taken. A gain or loss counted across linked goals ([goal-worth](#goal-worth)) weighs the unit in each linked goal in turn, with that goal's own units and towards that goal's target.
+- A thing's attack goal whose thing no longer exists has no target point and takes no multiplier.
+- Air attack and bombard goals have their own worth ([From the air](#from-the-air), [Bombardment](#bombardment)) and no congruency. A flare only raises an attack goal's priority, so goals raised by flares take the multiplier like any other.
+'''
+
+[[topic.rule]]
+id = "no-primary-supply-bonus"
+tags = ["code"]
+text = '''`[OffensiveCV]`'s `no_primary_supply_bonus` (500 in AA) is added to an attack goal's worth, after the congruency multiplier, while the side has no supply anywhere ([supply-somewhere](#supply-somewhere): neither it nor an ally has a standing source). So V = priority × curve × congruency + bonus, and the unit preferences and travel factor of [goal-weighing](#goal-weighing) then apply to that. It's added for any set of units, an empty one included, and however little the curve gives; only an idle goal (priority 0) gets none. The test is made each time a worth is worked out, on the things standing at that moment. Only region and thing attack goals get it: defend, air attack and bombard goals never do, and the key means nothing under `[DefensiveCV]`.'''
+
+[[topic.rule]]
+id = "supply-bonus-holds-units-off"
+tags = ["code"]
+text = '''The bonus is in the worth of an attack goal with no units too, at a travel factor of 1 ([goal-weighing](#goal-weighing)), and a unit's gain is measured from that. With B the bonus, W the unit's worth to the goal without it (priority × curve × congruency + its preferences' S), F the travel factor and M the preferences' multiplier, and next to nothing from the empty goal's curve, the first unit's gain is F × (W + B) × M − B. So a unit close by (F near 1) gains what it would have without the bonus, and a unit far off gains less by B × (1 − F × M), below 0 when W is small: it isn't sent. The same holds for later units as far as they pull the goal's average travel time up. What the bonus does do is raise the stored worth of every attack goal by about B, which moves them up among the goals as they're settled ([settled-goal-reordering](#settled-goal-reordering)).'''
+quirk = '''The template means the bonus to make attacking under strength worth while for a side with nothing left to supply. Because an empty goal already holds it in full while a distant unit's worth, bonus included, is scaled down by the travel factor, it instead keeps distant units off under-strength attacks; only units near the target are unaffected.'''
+
+[[topic.rule.example]]
+given = { priority = 1000, T = 100, cv_exponent_under_target = 2, unit_strength = 50, congruency = 1, travel_factor = 0.36, preferences = "none", bonus = 500 }
+then = { stored_worth_empty = 500, worth_with_unit = 270, gain = -230 }
+note = "Without the bonus the gain would be 250 × 0.36 = 90."
 
 [[topic.rule]]
 id = "aa-strength-numbers"
@@ -1478,7 +1579,7 @@ text = '''A team-command attack flare on a thing gives allied computer players a
 [[topic.rule]]
 id = "allied-strength"
 tags = ["code"]
-text = '''Allies' strength counts towards its own in attack and defence ([How much strength](#how-much-strength-it-sends)), and it defends allies' things at 0.2 of its own. That's all its teamwork with other computer players: they don't plan together.'''
+text = '''Allies' strength counts in the worth of its region attacks and defences ([allies-strength-counted](#allies-strength-counted)), and it defends allies' things at 0.2 of its own. That's all its teamwork with other computer players: they don't plan together.'''
 
 [[topic]]
 title = "Its own flares"
@@ -1740,3 +1841,8 @@ asked = 2026-12-14
 q = '''In Kohan II, whether a recovering unit's spot ([recover-spot](#recover-spot)) is also refused across a settlement's boundary the unit may not cross: AA has no such boundaries, and Kohan II's test hasn't been traced.'''
 by = "analysis"
 asked = 2026-12-15
+
+[[open]]
+q = '''A mood's combined-arms settings scale a fighting goal's own strength by the mix of units on it before the worth curve ([allies-strength-counted](#allies-strength-counted)). AA's data lists no entries, so the scale is 1 there; how the entries work, and what Kohan II's data sets, hasn't been traced.'''
+by = "analysis"
+asked = 2026-12-16
