@@ -431,8 +431,36 @@ text = '''A unit only considers things it has an ability for: one whose `targets
 
 [[topic.rule]]
 id = "unreachable-targets"
+tags = ["code"]
+text = '''
+A unit remembers a thing as out of reach when a move it was making at that thing fails ([movement](movement.toml#unit-move-failure)), however it failed: no way found, its plans run out ([movement](movement.toml#plan-limit)), or blocked with nowhere left to go. A route that only ends short isn't a failure: the unit plans again, and remembers when that runs out.
+- Any move of its own at a thing does it ([movement](movement.toml#exact-arrival-moves)): the approach of an attack, the walk to a thing it repairs or builds, a member's way back to its regiment, a lone unit moved onto a thing. A move to a spot (a route, a walk to its place) remembers nothing.
+- It keeps any number of things at once. Each has the time it was remembered and, when the move had last been blocked by a thing rather than by the ground, that thing and where it then stood.
+- A thing already remembered isn't remembered again, and its time isn't renewed.
+'''
+
+[[topic.rule]]
+id = "unreachable-forgotten"
 tags = ["code", "data"]
-text = '''A unit that can't find a way to a thing it was going for (to attack, repair and so on) remembers it as out of reach, with the thing it ran into if that's what stopped it, and leaves it out whenever it picks a target, the one its regiment hands it included. It forgets it at its first look once `UAIBadTargetExpirationSeconds` (5) have passed, or once the thing it ran into is gone or has moved more than 1 from where it stood.'''
+text = '''
+At every look the unit takes, whatever it's doing, it first forgets each remembered thing for which any of these holds, and only then does what the look is for, so a pick made at that look already has the thing back:
+- more than `UAIBadTargetExpirationSeconds` (5) seconds have passed since it was remembered;
+- the thing that blocked it is gone;
+- the thing that blocked it now stands more than 1 from where it stood when remembered.
+
+Nothing else forgets it: not the unit moving, the remembered thing moving or attacking it, nor a new order. One remembered with no blocking thing goes only by time.
+'''
+
+[[topic.rule]]
+id = "unreachable-left-out"
+tags = ["code"]
+text = '''
+The memory is read in one place only: when a unit picks its own target ([target-candidates](#target-candidates)). A remembered thing is left out of the candidates, the target its regiment handed it and the unit's current target included.
+- A member whose approach fails stops where it is and, at its next look a second later, picks again among the other candidates. With none it walks back to its place in the formation ([chasing-target](#chasing-target)) and stands there, still part of the engagement.
+- Its regiment goes on handing it the same target about once a second for as long as it isn't fighting ([regiment-handed-target](#regiment-handed-target)). Each time the member picks, leaves the thing out, and stays at its place. Once the thing is forgotten ([unreachable-forgotten](#unreachable-forgotten)) the next pick can take it, and the member sets off after it again.
+- Nothing else reads it. A unit standing alone that gave up its fight for want of a way ([lone-unit-targets](#lone-unit-targets)) remembers the enemy too, but a hit from that enemy turns it on it again at once, and an attack order on it is taken as any is. A repairer or builder is sent to its work again by its regiment whatever it remembers ([movement](movement.toml#out-of-range-after-move)).
+- It isn't kept in a saved game: after loading, nothing is remembered.
+'''
 
 [[topic.rule]]
 id = "regiment-handed-target"
