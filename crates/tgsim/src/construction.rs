@@ -293,11 +293,13 @@ impl World {
         let zone = self.control_zone(r);
         let in_zone = self.targets_of(piece).any(|t| self.in_zone(&zone, t));
         let at_work = self.within_work_reach(r, piece) && in_zone;
-        self.organizations[r].task.at_work = at_work;
+        let was = std::mem::replace(&mut self.organizations[r].task.at_work, at_work);
         if at_work {
             // It stops as soon as it's in reach, short of where it was
-            // headed.
-            if self.underway(r) {
+            // headed. After that its members walking up to their work
+            // aren't it on its way, so they aren't called back to their
+            // places.
+            if !was && self.underway(r) {
                 let (here, facing) = (self.standing_point(r), self.organizations[r].facing);
                 self.send(r, here, facing);
             }
@@ -859,6 +861,35 @@ pub(crate) mod tests {
         // The engineer still to come joins as the site goes up.
         w.arrive(0, 2);
         run_until(&mut w, 60.0, |w| !w.buildings[0].constructing);
+    }
+
+    #[test]
+    fn a_member_walking_up_to_its_site_isnt_called_back_to_its_place() {
+        let mut w = engineers();
+        let mut engineer = w.units[0].clone();
+        engineer.organization = 0;
+        w.units.push(engineer);
+        w.organizations[0].units.push(2);
+        w.apply(1, build([10.0, 16.0])).unwrap();
+        run_until(&mut w, 10.0, |w| !w.buildings.is_empty());
+        // In reach already, its leader too with a walk to the site
+        // longer than the regiment goes between looks.
+        for (u, at) in [(0, [17.0, 9.0]), (2, [18.0, 10.0])] {
+            w.units[u].fighter_mut().repairs[0].range = 1.0;
+            w.units[u].position = at;
+            w.units[u].previous = at;
+            w.units[u].halt();
+        }
+        put_organization(&mut w, 0, [17.0, 9.0]);
+        (w.units[0].mended, w.units[2].mended) = (None, None);
+        w.organizations[0].task.at_work = false;
+        run_until(&mut w, 5.0, |w| w.organizations[0].task.at_work);
+        let stopped_at = w.sent_to(0);
+        for _ in 0..crate::testing::steps_in(8.0) {
+            w.tick();
+            assert_eq!(w.sent_to(0), stopped_at, "sent again at {}", w.time);
+        }
+        assert!(w.units[0].mended.is_some() && w.units[2].mended.is_some());
     }
 
     #[test]
