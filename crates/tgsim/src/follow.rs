@@ -38,15 +38,29 @@ impl World {
     }
 
     /// Where a unit on its own, the organization at `r`, is aimed on its
-    /// move onto `piece`: the point nearest it of a building's soft
-    /// shape, which for any but a rectangle is the building's position,
-    /// or where anything else stands ([movement#move-to-thing-aim]).
+    /// move onto `piece`: the point nearest it of the soft shape of a
+    /// building or of another unit on its own, which for any but a
+    /// rectangle is that thing's position, or where a regiment stands
+    /// ([movement#move-to-thing-aim]).
     ///
     /// [movement#move-to-thing-aim]: ../../../docs/spec/movement.toml
     fn lone_aim(&self, r: usize, piece: Piece) -> [f32; 2] {
         match piece {
             Piece::Building(b) => self.outline_aim(b, self.centre(r)),
-            Piece::Organization(_) => self.middle(piece),
+            Piece::Organization(e) => match self.pacer_unit(e).filter(|_| self.lone(e)) {
+                Some(v) => self.unit_outline_aim(v, self.centre(r)),
+                None => self.middle(piece),
+            },
+        }
+    }
+
+    /// The point of the unit at `v`'s soft shape nearest `from`, which
+    /// for any but a rectangle is the unit's position.
+    pub(crate) fn unit_outline_aim(&self, v: usize, from: [f32; 2]) -> [f32; 2] {
+        let unit = &self.units[v];
+        match self.soft_shape(v) {
+            Some(soft) => Obstacle::new(unit.position, unit.facing, soft).nearest(from),
+            None => unit.position,
         }
     }
 
@@ -88,19 +102,22 @@ impl World {
     }
 
     /// The gap between a unit on its own, the organization at `r`, and
-    /// where it's aimed on `piece`, by its soft bounding circle and, for
-    /// another unit on its own, that one's.
+    /// `piece`, by its soft bounding circle and, for another unit on its
+    /// own, that one's.
     fn lone_gap(&self, r: usize, piece: Piece) -> f32 {
-        let soft = |r: usize| {
-            let unit = self.pacer_unit(r).filter(|_| self.lone(r));
-            unit.and_then(|u| self.soft_shape(u))
-                .map_or(0.0, bounding_radius)
-        };
         let thing = match piece {
-            Piece::Organization(e) => soft(e),
+            Piece::Organization(e) => self.lone_soft(e),
             Piece::Building(_) => 0.0,
         };
-        distance(self.centre(r), self.lone_aim(r, piece)) - soft(r) - thing
+        distance(self.centre(r), self.middle(piece)) - self.lone_soft(r) - thing
+    }
+
+    /// The soft bounding radius of the organization at `r`, a unit on
+    /// its own; a regiment has none.
+    fn lone_soft(&self, r: usize) -> f32 {
+        let unit = self.pacer_unit(r).filter(|_| self.lone(r));
+        unit.and_then(|u| self.soft_shape(u))
+            .map_or(0.0, bounding_radius)
     }
 
     /// Whether the organization at `r` keeps company with something: moved
@@ -151,20 +168,20 @@ impl World {
             }
             let here = self.centre(r);
             let (to, facing) = self.near(r, piece);
-            // With no room on the point for something else, the
-            // building's own position is its aim
+            // With no room on a point of the thing's outline for
+            // something else, the thing's own position is its aim
             // ([movement#move-to-thing-aim]).
             //
             // [movement#move-to-thing-aim]: ../../../docs/spec/movement.toml
-            let to = match piece {
-                Piece::Building(b) => {
-                    let left_out = self.buildings[b].obstacle.is_some().then_some(b);
-                    match self.room_at(&Surroundings::new(self), u, to, left_out) {
-                        true => to,
-                        false => self.buildings[b].position,
-                    }
-                }
-                Piece::Organization(_) => to,
+            let middle = self.middle(piece);
+            let left_out = match piece {
+                Piece::Building(b) => self.buildings[b].obstacle.is_some().then_some(b),
+                Piece::Organization(_) => None,
+            };
+            let outline = to != middle && to != here;
+            let to = match outline && !self.room_at(&Surroundings::new(self), u, to, left_out) {
+                true => middle,
+                false => to,
             };
             let headed = self.sent_to(r);
             match piece {
@@ -187,8 +204,15 @@ impl World {
                         self.send(r, here, facing);
                     }
                 }
-                Piece::Organization(_) => {
-                    let gap = self.lone_gap(r, piece).max(0.0);
+                Piece::Organization(e) => {
+                    // By how far it has to go, less its own soft
+                    // bounding radius and, aimed at the thing's
+                    // position, the thing's.
+                    let thing = match to == middle {
+                        true => self.lone_soft(e),
+                        false => 0.0,
+                    };
+                    let gap = (distance(here, to) - self.lone_soft(r) - thing).max(0.0);
                     let off = distance(headed, to);
                     if off * off > PURSUIT_DRIFT * gap * gap {
                         self.send(r, to, facing);
@@ -402,6 +426,8 @@ mod tests {
             piece: Piece::Organization(1),
         };
         w.apply(7, onto).unwrap();
+        // Aimed at the point of its soft shape, 3 long, nearest the tank.
+        assert_eq!(w.sent_to(0), [40.0, 38.5]);
         run(&mut w, 30.0);
         // The gap between their soft bounding circles, of 1.7 each, under 5.
         let gap = distance(w.centre(0), w.centre(1)) - 3.4;
