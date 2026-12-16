@@ -437,7 +437,13 @@ impl World {
     /// blocks, its shape there over no tile closed to it and in no
     /// building or scenery. Units don't count, nor does the building
     /// `onto`, the one it's [going onto](Self::onto_left_out).
-    fn room_at(&self, around: &Surroundings, u: usize, at: [f32; 2], onto: Option<usize>) -> bool {
+    pub(crate) fn room_at(
+        &self,
+        around: &Surroundings,
+        u: usize,
+        at: [f32; 2],
+        onto: Option<usize>,
+    ) -> bool {
         let unit = &self.units[u];
         let tile = Tile::at(at);
         let open = match onto.and_then(|b| self.buildings[b].obstacle.as_ref()) {
