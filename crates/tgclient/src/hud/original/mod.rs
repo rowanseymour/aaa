@@ -1106,6 +1106,7 @@ struct Built {
     /// Its frame's pictures, each with when it's drawn.
     frame: Vec<(ViewElement, Handle<Image>)>,
     icon: GridIcon,
+    click: crate::actions::SlotClick,
 }
 
 impl Built {
@@ -1121,6 +1122,7 @@ impl Built {
             .spawn((
                 GridButton::default(),
                 Slot(slot),
+                self.click,
                 Asks::new(crate::actions::widget(slot)),
                 on_screen(self.at),
                 Button,
@@ -1387,6 +1389,7 @@ fn grid_buttons(area: Rect, button: &Widget, pictures: &mut Pictures) -> Vec<Bui
             inset(prefix, "B", size.height()),
         ]
     };
+    let click = crate::actions::SlotClick(laid::pressed(button, crate::ui::Click::COMMAND));
     // Only buttons that draw their command's icon have a place for it.
     let has_icon = button.parts.iter().any(|p| p.name == GRID_ICON);
     (0..columns * rows)
@@ -1407,6 +1410,7 @@ fn grid_buttons(area: Rect, button: &Widget, pictures: &mut Pictures) -> Vec<Bui
                     inset: insets(ICON_INSET),
                     pressed: insets(ICON_INSET_PRESSED),
                 },
+                click,
             }
         })
         .collect()
