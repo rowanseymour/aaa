@@ -588,13 +588,18 @@ impl World {
     /// What the organization at `r`'s leader moves over, or its first
     /// surviving member's.
     fn leader_domain(&self, r: usize) -> tgmap::Domain {
+        self.units[self.leading(r)].domain
+    }
+
+    /// The unit at the organization at `r`'s head: its leader, or its
+    /// first surviving member.
+    pub(crate) fn leading(&self, r: usize) -> usize {
         let organization = &self.organizations[r];
         let leader = organization.leader_unit();
-        let u = leader
+        leader
             .filter(|&u| self.units[u].alive())
             .or_else(|| self.survivors(r).next())
-            .unwrap_or(organization.units[0]);
-        self.units[u].domain
+            .unwrap_or(organization.units[0])
     }
 
     /// Plays a tick of morale: routs running their course, and on each
