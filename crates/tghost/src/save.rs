@@ -167,10 +167,23 @@ impl Saving<'_> {
         header.name_text = Some(self.title.to_string());
         header.description_text = text.of(&header.description);
         let sides = tgmap::sides(&self.map.players).map(|p| (p.id, p.name.as_str()));
-        let computers = &self.world.sides.computers;
-        header.players = listed(sides, self.person, computers, header.version);
+        let people = self.people();
+        let numbered = crate::Naming::of(&self.game.strings(), &HashMap::new()).numbered;
+        let computers = computer_names(
+            &self.world.sides.computers,
+            self.computers,
+            &people,
+            &self.game.sais(),
+            &numbered,
+        );
+        let local = self.person.map(|(p, _)| p);
+        header.players = listed(sides, local, &people, &computers, header.version);
         let players = &self.map.players;
-        for parameters in [&mut header.parameters, &mut header.creator.parameters] {
+        let copies = [
+            (&mut header.parameters, true),
+            (&mut header.creator.parameters, false),
+        ];
+        for (parameters, launched) in copies {
             for team in &mut parameters.teams {
                 team.display_text = text.of(&team.display_name);
             }
@@ -185,8 +198,16 @@ impl Saving<'_> {
                 if let Some(team) = player.team.and_then(|t| self.map.teams.get(t)) {
                     kingdom.team.clone_from(&team.name);
                 }
-                let profile = self.computers.get(&player.id);
-                kingdom.ai = profile.map(Id::to_string).unwrap_or_default();
+                // Only the setup launched names a computer player's
+                // profile; a side a person plays keeps the one it had,
+                // which a computer player taking it over on loading plays
+                // by ([saved-games#load-who-plays]).
+                //
+                // [saved-games#load-who-plays]: ../../../docs/spec/saved-games.toml
+                let computer = self.computers.get(&player.id);
+                if let Some(profile) = computer.filter(|_| launched) {
+                    kingdom.ai = profile.to_string();
+                }
                 if let Some(nation) = &player.nation {
                     kingdom.nation.clone_from(nation);
                 }
@@ -195,6 +216,21 @@ impl Saving<'_> {
                 }
             }
         }
+    }
+
+    /// What each person in the match goes by now, by player id: the
+    /// person saving by their own name, the rest as they last renamed
+    /// themselves or else as their side took its name.
+    fn people(&self) -> BTreeMap<u32, String> {
+        let sides = &self.world.sides;
+        let mut people: BTreeMap<u32, String> = (sides.names.iter())
+            .filter(|(p, _)| !sides.computers.contains_key(p))
+            .map(|(&p, name)| (p, sides.people.get(&p).unwrap_or(name).clone()))
+            .collect();
+        if let Some((p, name)) = self.person {
+            people.insert(p, name.to_string());
+        }
+        people
     }
 
     /// The match's steps, game time and random state
@@ -1760,31 +1796,61 @@ fn filetime(at: SystemTime) -> u64 {
     (since.as_secs() + FROM_1601) * 10_000_000 + u64::from(since.subsec_nanos() / 100)
 }
 
+/// What each computer player in the match goes by, by player id: one that
+/// took a side over by its name in `taken_over`, and the rest, those of
+/// `profiles` on no side of the `people`, after their profile among `sais`,
+/// each made unlike the people and those before it by `numbered`
+/// ([multiplayer#computer-player-names]).
+///
+/// [multiplayer#computer-player-names]: ../../../docs/spec/multiplayer.toml
+fn computer_names(
+    taken_over: &BTreeMap<u32, String>,
+    profiles: &BTreeMap<u32, Id>,
+    people: &BTreeMap<u32, String>,
+    sais: &[tgdata::Sai],
+    numbered: &str,
+) -> BTreeMap<u32, String> {
+    let mut names = taken_over.clone();
+    for (&player, profile) in profiles {
+        if names.contains_key(&player) || people.contains_key(&player) {
+            continue;
+        }
+        let sai = sais.iter().find(|s| s.id == *profile);
+        let name = sai.map_or_else(|| profile.to_string(), |s| s.name.clone());
+        let taken = |n: &str| people.values().chain(names.values()).any(|m| m == n);
+        let name = crate::names::unique(&name, numbered, taken);
+        names.insert(player, name);
+    }
+    names
+}
+
 /// The players MAP_HEADER lists, of the `sides` (by player id, with the
-/// kingdom each is): the person, marked as played here so that loading
-/// puts them back on their side, and the computer players under the
-/// names the match gave them, by player id, which a lobby matches them by
+/// kingdom each is): the `people`, the one on the `local` side marked as
+/// played here so that loading puts them back on it, and the `computers`,
+/// each under the name it goes by, which a lobby matches it by
 /// ([saved-games#save-players-list]). A header from before version 5
 /// marks none.
 ///
 /// [saved-games#save-players-list]: ../../../docs/spec/saved-games.toml
 fn listed<'a>(
     sides: impl Iterator<Item = (u32, &'a str)>,
-    person: Option<(u32, &str)>,
+    local: Option<u32>,
+    people: &BTreeMap<u32, String>,
     computers: &BTreeMap<u32, String>,
     version: u32,
 ) -> Vec<tgck::map::Player> {
-    let theirs = |id: u32| match person {
-        Some((p, name)) if p == id => Some((name.to_string(), true)),
-        _ => computers.get(&id).map(|name| (name.clone(), false)),
+    let theirs = |id: u32| match (people.get(&id), computers.get(&id)) {
+        (Some(name), _) => Some((name.clone(), false)),
+        (None, Some(name)) => Some((name.clone(), true)),
+        (None, None) => None,
     };
     (sides.filter_map(|(id, kingdom)| {
-        let (name, local) = theirs(id)?;
+        let (name, ai) = theirs(id)?;
         Some(tgck::map::Player {
-            ai: !local,
+            ai,
             kingdom: kingdom.to_string(),
             name,
-            local: (version >= 5).then_some(local),
+            local: (version >= 5).then_some(local == Some(id)),
         })
     }))
     .collect()
@@ -1850,10 +1916,11 @@ mod tests {
     }
 
     #[test]
-    fn the_header_lists_the_person_as_played_here_and_the_computer_players_by_name() {
+    fn the_header_lists_everyone_by_name_and_the_person_as_played_here() {
         let sides = [(1, "kingdom_0"), (2, "kingdom_1"), (3, "kingdom_2")];
         let computers = BTreeMap::from([(1, "Zhukov AI".to_string())]);
-        let players = listed(sides.into_iter(), Some((2, "Ann")), &computers, 7);
+        let people = BTreeMap::from([(2, "Ann".to_string()), (3, "Bea".to_string())]);
+        let players = listed(sides.into_iter(), Some(2), &people, &computers, 7);
         let read: Vec<_> = (players.iter())
             .map(|p| (p.kingdom.as_str(), p.name.as_str(), p.ai, p.local))
             .collect();
@@ -1862,10 +1929,45 @@ mod tests {
             [
                 ("kingdom_0", "Zhukov AI", true, Some(false)),
                 ("kingdom_1", "Ann", false, Some(true)),
+                ("kingdom_2", "Bea", false, Some(false)),
             ]
         );
-        let old = listed(sides.into_iter(), Some((2, "Ann")), &computers, 4);
+        let old = listed(sides.into_iter(), Some(2), &people, &computers, 4);
         assert!(old.iter().all(|p| p.local.is_none()));
+    }
+
+    #[test]
+    fn computer_players_go_by_their_profiles_made_unique_or_the_name_they_took_over_by() {
+        let sai = |id: &str, name: &str| tgdata::Sai {
+            id: Id::from(id),
+            name: name.into(),
+            nations: Vec::new(),
+            factions: Vec::new(),
+            public: true,
+            easiest: false,
+        };
+        let sais = [sai("zhukov_sai", "Zhukov AI"), sai("konev_sai", "Konev AI")];
+        let profiles = BTreeMap::from([
+            (1, Id::from("zhukov_sai")),
+            (2, Id::from("konev_sai")),
+            (3, Id::from("zhukov_sai")),
+            (7, Id::from("konev_sai")),
+            (4, Id::from("zhukov_sai")),
+            (5, Id::from("unknown_sai")),
+        ]);
+        let taken_over = BTreeMap::from([(4, "Bob AI".to_string())]);
+        let people = BTreeMap::from([(2, "Ann".to_string()), (6, "Konev AI".to_string())]);
+        let names = computer_names(&taken_over, &profiles, &people, &sais, "%s (%d)");
+        assert_eq!(
+            names,
+            BTreeMap::from([
+                (1, "Zhukov AI".to_string()),
+                (3, "Zhukov AI (1)".to_string()),
+                (4, "Bob AI".to_string()),
+                (5, "unknown_sai".to_string()),
+                (7, "Konev AI (1)".to_string()),
+            ])
+        );
     }
 
     #[test]

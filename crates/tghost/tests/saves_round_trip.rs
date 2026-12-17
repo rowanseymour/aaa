@@ -33,8 +33,6 @@ const KNOWN: &[(&str, Why)] = &[
     ("things[mortar0", Why::Issue(975)),
     ("placement.remembered", Why::Issue(974)),
     ("placement.seen_by", Why::Issue(974)),
-    ("file.header.players", Why::Issue(976)),
-    ("parameters.kingdoms[].ai", Why::Issue(976)),
     (
         "updatable",
         Why::Same(
