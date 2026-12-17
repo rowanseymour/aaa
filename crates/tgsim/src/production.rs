@@ -112,7 +112,8 @@ impl World {
             let r = self.add_new_organization(organization);
             self.await_followers(r);
             let out_of = self.buildings[b].id;
-            self.roll_out(r, out_of, to, heading);
+            let walking = self.roll_out(r, out_of, to, heading);
+            self.buildings[b].walkers.sent(walking);
             self.put_out(b, r, rally);
         }
     }
@@ -243,12 +244,19 @@ impl World {
 
     /// Sends an organization just put out straight to `to`, through
     /// `out_of`, the thing id of what put it out, each member to its place
-    /// in the formation there.
-    fn roll_out(&mut self, organization: usize, out_of: u32, to: [f32; 2], facing: [f32; 2]) {
+    /// in the formation there; how many walk out.
+    fn roll_out(
+        &mut self,
+        organization: usize,
+        out_of: u32,
+        to: [f32; 2],
+        facing: [f32; 2],
+    ) -> usize {
         let r = &mut self.organizations[organization];
         r.position = to;
         r.facing = facing;
         let offsets: Vec<[f32; 2]> = (0..r.offsets().len()).map(|p| r.offset_of(p)).collect();
+        let mut walking = 0;
         for (&u, &offset) in r.units.iter().zip(&offsets) {
             let unit = &mut self.units[u];
             if unit.awaited {
@@ -259,7 +267,9 @@ impl World {
             unit.end_facing = facing;
             (unit.walking_out, unit.walked_out_of) = (true, Some(out_of));
             unit.stepped_from = Some((unit.position, unit.facing));
+            walking += 1;
         }
+        walking
     }
 }
 

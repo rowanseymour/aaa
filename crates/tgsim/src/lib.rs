@@ -147,6 +147,7 @@ pub use triggers::{
 };
 pub use value::CombatMeans;
 pub use views::{Pace, Slide, View, ViewMove};
+pub use walk_out::Walkers;
 pub use yards::Yard;
 
 /// Game seconds a [`World::tick`] moves time on at normal speed, and real
@@ -1388,6 +1389,8 @@ pub struct Building {
     /// The states the map stored it in that it's held ever since, which it
     /// never entered ([effects](../../../docs/spec/effects.toml#stored-states-not-entered)).
     pub stored: Vec<Id>,
+    /// What it put out that's still walking to its place.
+    pub walkers: Walkers,
     /// For an airfield, its aircraft.
     pub airbase: Airbase,
     /// Its fall, for one coming down by parachute.
@@ -1977,8 +1980,9 @@ impl World {
 
     /// Whether any unit is walking out of the building or boat whose thing
     /// id is `id`.
-    pub fn walking_out_of(&self, id: u32) -> bool {
-        (self.units.iter()).any(|u| u.alive() && u.moving() && u.walked_out_of == Some(id))
+    #[cfg(test)]
+    pub(crate) fn walking_out_of(&self, id: u32) -> bool {
+        self.walkers_out_of(id) > 0
     }
 
     /// Whether an organization is still on its way somewhere: moving, or
@@ -2119,6 +2123,7 @@ impl World {
         timed!(self.tend_heroes());
         timed!(self.produce());
         timed!(self.produce_from_units());
+        timed!(self.count_walkers_out());
         timed!(self.set_off_played_deaths());
         timed!(self.deliver());
         timed!(self.sail());
@@ -2348,7 +2353,7 @@ digest!(Building {
     id, template, number, owner, position, facing, health, health_factor, fired_ago, target, aimed,
     noticed, awake,
     inside, besieged, struck, turrets, shot, shot_at, applied, state, unpacking, packing, queue, progress, paused, rally,
-    captured, unpacked_from, zone, members, supply, properties, created, constructing, stored,
+    captured, unpacked_from, zone, members, supply, properties, created, constructing, stored, walkers,
     airbase, descent, landed, pictured,
 } skip {
     // Its template's, or as the map has it.
