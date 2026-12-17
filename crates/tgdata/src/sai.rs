@@ -188,6 +188,7 @@ pub struct GoalEngine {
     pub unpacking: Unpacking,
     pub packing: Packing,
     pub destroy: Destroy,
+    pub give: Give,
     pub recover: Recover,
     pub recruiting: Recruiting,
     pub attach: Attach,
@@ -779,6 +780,26 @@ pub struct Unpacking {
 pub struct Packing {
     #[default(1000.0)]
     pub pack_out_of_supply_priority: f32,
+}
+
+/// When it gives money to its allies unasked, and how much.
+#[derive(SmartDefault, Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct Give {
+    #[default(-200.0)]
+    pub resource_without_request_base_priority: f32,
+    #[default(1.0)]
+    pub resource_without_request_my_stockpile_mult: f32,
+    #[default(-1.0)]
+    pub resource_without_request_their_stockpile_mult: f32,
+    #[default(5.0)]
+    pub resource_without_request_my_income_mult: f32,
+    #[default(-5.0)]
+    pub resource_without_request_their_income_mult: f32,
+    #[default(0.1)]
+    pub resource_without_request_give_amount_base_mult: f32,
+    #[default(0.2)]
+    pub resource_without_request_give_amount_fuzzy_factor: f32,
 }
 
 /// When it sells, razes or disbands its own things.

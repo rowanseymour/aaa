@@ -10,7 +10,7 @@ use tgdata::sai::{Ego, Profile};
 use super::picture::{Known, Picture};
 use super::{
     Batch, ComputerPlayer, Turns, air, bombarding, choosing, delivering, economy, fighting, flares,
-    keeping, learning, liking, operations,
+    giving, keeping, learning, liking, operations,
 };
 use crate::{Command, Piece, World};
 
@@ -46,6 +46,8 @@ pub(super) enum Key {
     Repair(usize),
     Pack(usize),
     Destroy(Piece),
+    /// Giving money to the side with this id.
+    Give(u32),
 }
 
 impl Key {
@@ -69,14 +71,15 @@ impl Key {
             Key::Repair(_) => "REPAIR",
             Key::Pack(_) => "PACK",
             Key::Destroy(_) => "DESTROY",
+            Key::Give(_) => "GIVE_RESOURCES",
         }
     }
 
     /// Whether a goal carried out last think keeps its random amount and
-    /// gets the inertia: all but a destroy goal, weighed afresh each
-    /// think.
+    /// gets the inertia: all but a destroy or gift goal, weighed afresh
+    /// each think.
     fn keeps_inertia(&self) -> bool {
-        !matches!(self, Key::Destroy(_))
+        !matches!(self, Key::Destroy(_) | Key::Give(_))
     }
 }
 
@@ -136,6 +139,9 @@ pub(super) enum Work {
         approach: Approach,
         strength: Wanted,
     },
+    /// Money given to the ally `to`: `amount`, as much as is left once
+    /// the goals above it are paid for.
+    Gift { to: u32, amount: f32 },
     /// The organization that likes exploring best, sent to explore at
     /// `to`.
     Explore { to: [f32; 2] },
@@ -400,8 +406,9 @@ impl Planner {
         }
     }
 
-    /// One planning think's orders.
-    fn plan(&mut self, world: &World, player: u32) -> Vec<Command> {
+    /// One planning think's orders, and its gifts to allies, which go
+    /// apart from them.
+    fn plan(&mut self, world: &World, player: u32) -> (Vec<Command>, Vec<Command>) {
         let (learnt, settings) = (&self.learning, &self.profile.moods[self.mood].learning);
         let enemy = |p| learnt.enemy_factor(p, world.time, settings);
         let analysis = self.profile.moods[self.mood].map_analysis;
@@ -427,11 +434,12 @@ impl Planner {
         goals.extend(bombarding::goals(self, &picture));
         goals.extend(operations::goals(self, &picture));
         goals.extend(keeping::goals(self, &picture));
+        goals.extend(giving::goals(self, &picture));
         self.weigh(&mut goals);
         self.delivering.remember(&goals);
-        let mut orders = self.choose(&picture, goals);
+        let (mut orders, gifts) = self.choose(&picture, goals);
         orders.truncate(self.profile.max_ge_commands);
-        orders
+        (orders, gifts)
     }
 
     /// Changes each goal's priority by its mood's weights and adds its
@@ -474,7 +482,7 @@ impl Planner {
 
     /// Shares units out among the goals and carries out those that come
     /// out best: the orders they give.
-    fn choose(&mut self, picture: &Picture, goals: Vec<Goal>) -> Vec<Command> {
+    fn choose(&mut self, picture: &Picture, goals: Vec<Goal>) -> (Vec<Command>, Vec<Command>) {
         let chosen = choosing::choose(self, picture, goals);
         self.carried = (chosen.carried.into_iter())
             .filter_map(|k| Some((k.clone(), *self.pending.get(&k)?)))
@@ -491,7 +499,7 @@ impl Planner {
             log::debug!("{}: way blocked at region {region}", picture.player);
             self.flares.place(flare, picture.world.time);
         }
-        chosen.orders
+        (chosen.orders, chosen.gifts)
     }
 
     /// Its own flare to attack `region`, which blocks a way to an attack:
@@ -565,7 +573,11 @@ impl ComputerPlayer for Planner {
         let first = self.planned == 0;
         if now >= self.next_plan && turns.plans.may(player, self.next_plan, now, first, gap) {
             turns.plans.came(player, now);
-            let orders = self.plan(world, player);
+            let (orders, gifts) = self.plan(world, player);
+            // team-commands#gift-sent-at-once
+            if !gifts.is_empty() {
+                batches.push(Batch::at_once(gifts));
+            }
             let wait = self.ego().goal_engine.general_settings.reaction_time;
             batches.push(self.batch(orders, wait));
             let period = self.plan_period();

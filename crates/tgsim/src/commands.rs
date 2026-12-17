@@ -164,6 +164,7 @@ impl World {
                 aimed,
             } => self.may_flare(player, command, to, aimed).map(drop),
             Command::CancelFlare { flare } => self.may_cancel_flare(player, flare),
+            Command::GiveResources { to, amount } => self.may_give_resources(player, to, amount),
             Command::MoveOntoFlare {
                 organization,
                 flare,
@@ -389,6 +390,7 @@ impl World {
                 self.place_flare(player, &command, to, aimed)?
             }
             Command::CancelFlare { flare } => self.cancel_flare(player, flare)?,
+            Command::GiveResources { to, amount } => self.give_resources(player, to, amount)?,
             Command::MoveOntoFlare {
                 organization,
                 flare,

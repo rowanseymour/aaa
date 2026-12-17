@@ -36,6 +36,8 @@ fn mood() -> Ego {
     ego.goal_engine.recruiting.insufficient_income_level = f32::MIN;
     // Its worlds have no supply, which isn't to raise its attacks.
     ego.goal_engine.offensive_cv.no_primary_supply_bonus = 0.0;
+    // Nor does it give its allies money, but in [`gives`].
+    ego.goal_engine.give.resource_without_request_base_priority = f32::MIN;
     ego
 }
 
@@ -3292,4 +3294,69 @@ fn a_bombarded_regiment_that_cant_move_stays_on_its_goal_while_engaged() {
     w.organizations[ours].engaged = vec![crate::Piece::Organization(enemy)];
     super::fighting::react(&mut p, &w, 1);
     assert_ne!(p.serving_of(ours), Some(&Key::Recover(ours)));
+}
+
+/// [`mood`] giving as the data's defaults have it, exactly a tenth of
+/// what it has over its ally.
+fn gives() -> Ego {
+    let mut ego = mood();
+    ego.goal_engine.give = Default::default();
+    ego.goal_engine
+        .give
+        .resource_without_request_give_amount_fuzzy_factor = 0.0;
+    ego
+}
+
+/// [`base`] with player 1 holding `mine` and its ally, player 3,
+/// `theirs`, and their enemy, player 2, nothing.
+fn rich_ally(mine: f32, theirs: f32) -> World {
+    let mut w = base();
+    w.sides = testing::at_war();
+    w.set_stockpile(1, mine);
+    w.set_stockpile(3, theirs);
+    w
+}
+
+fn gifts(orders: &[Command]) -> Vec<&Command> {
+    (orders.iter())
+        .filter(|o| matches!(o, Command::GiveResources { .. }))
+        .collect()
+}
+
+#[test]
+fn it_gives_an_ally_much_poorer_than_it_a_share_of_the_difference() {
+    let orders = planner(vec![gives()]).thought(&rich_ally(1000.0, 100.0), 1);
+    let given = Command::GiveResources {
+        to: 3,
+        amount: 90.0,
+    };
+    assert_eq!(gifts(&orders), [&given]);
+}
+
+#[test]
+fn it_gives_nothing_to_an_ally_as_rich() {
+    // It earns more, though not enough to make up for 200 money.
+    let orders = planner(vec![gives()]).thought(&rich_ally(1000.0, 1000.0), 1);
+    assert_eq!(gifts(&orders), Vec::<&Command>::new());
+}
+
+#[test]
+fn its_gifts_go_at_once_apart_from_its_capped_orders() {
+    let mut profile = profile(vec![gives()]);
+    profile.max_ge_commands = 0;
+    let mut p = Planner::new(Arc::new(profile), 1, 0.0);
+    let batches = p.think(&rich_ally(1000.0, 100.0), 1, &mut Turns::default());
+    let gift = (batches.iter()).find(|b| !gifts(&b.orders).is_empty());
+    let gift = gift.expect("a gift");
+    assert_eq!((gift.orders.len(), gift.wait, gift.step), (1, 0.0, 0.0));
+}
+
+#[test]
+fn a_gift_is_cut_to_the_money_left_once_the_goals_above_it_are_paid() {
+    use super::giving::gift;
+    let given = |amount| Some(Command::GiveResources { to: 3, amount });
+    assert_eq!(gift(3, 100.0, 250.0), given(100.0));
+    assert_eq!(gift(3, 100.0, 40.7), given(40.0));
+    assert_eq!(gift(3, 100.0, 0.5), None);
+    assert_eq!(gift(3, 0.0, 250.0), None);
 }

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use super::picture::{Picture, combat_value};
 use super::planner::{Approach, Goal, Key, Member, Planner, STILL_HEADED, Work};
-use super::{air, liking, route};
+use super::{air, giving, liking, route};
 use crate::{Command, Order, Piece, Shelled};
 
 /// How many times one think settles a goal: once, and once more if units
@@ -28,6 +28,8 @@ pub(super) struct Chosen {
     /// The region blocking the way to an attack, once for each unit kept
     /// off one by it.
     pub blocked: Vec<usize>,
+    /// Gifts to allies, sent apart from the orders.
+    pub gifts: Vec<Command>,
 }
 
 /// Shares the units out among `goals`, highest first, and carries out
@@ -186,7 +188,7 @@ impl<'a> Board<'a> {
     /// Whether unit `r` could serve goal `g` at all.
     fn serves(&self, g: usize, r: Member) -> bool {
         match &self.goals[g].work {
-            Work::Order(_) | Work::Orders(_) => false,
+            Work::Order(_) | Work::Orders(_) | Work::Gift { .. } => false,
             Work::Unit { organization, .. } | Work::Replace { organization, .. } => {
                 Member::Organization(*organization) == r
             }
@@ -227,7 +229,7 @@ impl<'a> Board<'a> {
         let goal = &self.goals[g];
         let ego = self.planner.ego();
         match &goal.work {
-            Work::Order(_) | Work::Orders(_) => goal.priority,
+            Work::Order(_) | Work::Orders(_) | Work::Gift { .. } => goal.priority,
             Work::Unit { organization, .. } | Work::Replace { organization, .. } => {
                 match set.contains(&Member::Organization(*organization)) {
                     true => goal.priority,
@@ -403,7 +405,7 @@ impl<'a> Board<'a> {
     /// Whether goal `g` wants more units than it has.
     fn wants_more(&self, g: usize) -> bool {
         match &self.goals[g].work {
-            Work::Order(_) | Work::Orders(_) => false,
+            Work::Order(_) | Work::Orders(_) | Work::Gift { .. } => false,
             Work::Unit { .. }
             | Work::Replace { .. }
             | Work::Explore { .. }
@@ -619,6 +621,8 @@ impl<'a> Board<'a> {
         match &goal.work {
             Work::Order(command) => given.push(command.clone()),
             Work::Orders(commands) => given.extend(commands.iter().cloned()),
+            // Sent apart, once what's left for it is known.
+            Work::Gift { .. } => {}
             Work::Unit { order, .. } => given.extend(order.iter().cloned()),
             Work::Replace {
                 organization,
@@ -742,8 +746,17 @@ impl<'a> Board<'a> {
         let mut serving = HashMap::new();
         let mut carried = Vec::new();
         let mut struck = Vec::new();
+        let mut gifts = Vec::new();
+        // What the goals carried out so far were paid, which a gift
+        // can't give away.
+        let mut paid = 0.0;
         for g in order {
             let goal = &self.goals[g];
+            if let Work::Gift { to, amount } = goal.work {
+                let left = picture.world.stockpile(picture.player) - paid;
+                gifts.extend(giving::gift(to, amount, left));
+            }
+            paid += goal.cost;
             for &r in &self.members[g] {
                 serving.insert(r, goal.key.clone());
             }
@@ -768,6 +781,7 @@ impl<'a> Board<'a> {
             carried,
             struck,
             blocked: self.blocked,
+            gifts,
         }
     }
 }
