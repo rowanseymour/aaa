@@ -1,7 +1,7 @@
 //! A computer player that plays by a profile: it keeps goals, weighs
 //! them each time it plans, and carries out those that come out best.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use tgdata::Id;
@@ -268,7 +268,33 @@ pub struct Planner {
     pub(super) operations: operations::Memory,
     pub(super) keeping: keeping::Memory,
     pub(super) learning: learning::Memory,
+    news: News,
     warned: bool,
+}
+
+/// What it watches for early in a match, to plan out of turn when it
+/// changes (computer-players#early-immediate-thinks).
+#[derive(Debug, Default)]
+struct News {
+    /// The ids of its buildings going up.
+    going_up: BTreeSet<u32>,
+    /// How many tiles it had explored.
+    explored: Option<usize>,
+}
+
+impl News {
+    /// Whether one of `player`'s buildings has been finished, or its units
+    /// have seen ground they hadn't, since it last looked.
+    fn came(&mut self, world: &World, player: u32) -> bool {
+        let mine = (world.buildings.iter()).filter(|b| b.owner == player && !b.gone());
+        let (going_up, up): (Vec<_>, Vec<_>) = mine.partition(|b| b.constructing);
+        let finished = up.iter().any(|b| self.going_up.contains(&b.id));
+        self.going_up = going_up.iter().map(|b| b.id).collect();
+        let explored = world.explored_tiles(player);
+        let seen = self.explored.is_some_and(|before| explored > before);
+        self.explored = Some(explored);
+        finished || seen
+    }
 }
 
 impl Planner {
@@ -299,6 +325,7 @@ impl Planner {
             operations: Default::default(),
             keeping: Default::default(),
             learning: Default::default(),
+            news: Default::default(),
             warned: false,
         }
     }
@@ -585,6 +612,25 @@ impl Planner {
         }
     }
 
+    /// Whether it's early enough in the match for `player` to plan out of
+    /// turn on news (computer-players#early-immediate-thinks): if not, it
+    /// forgets what it watched, so it starts afresh should that change.
+    /// `window` is the most settlements it may hold and the game time it
+    /// must be under.
+    fn early(&mut self, world: &World, player: u32, (most, until): (usize, f32)) -> bool {
+        // A settlement is held by whoever holds its centre now.
+        let held =
+            |id| (world.buildings.iter()).any(|b| b.id == id && b.owner == player && !b.gone());
+        let settlements = (world.settlements.iter())
+            .filter(|s| held(s.centre))
+            .count();
+        let early = settlements <= most && world.time < until;
+        if !early {
+            self.news = News::default();
+        }
+        early
+    }
+
     /// The period between plans, in game seconds.
     fn plan_period(&self) -> f32 {
         period(self.ego().goal_engine.general_settings.think_frequency)
@@ -620,18 +666,29 @@ impl ComputerPlayer for Planner {
         if let Some(ego) = ego {
             self.learning.watch(world, player, &ego.learning);
         }
+        let window = ego.map(|e| {
+            let settings = &e.goal_engine.general_settings;
+            let most = settings.immediate_think_on_build_max_settlements;
+            (most as usize, settings.immediate_think_on_build_max_time)
+        });
         // Switched off, it forgets nothing, and carries on once it's back.
         let lost = world.outcome(player) == crate::Outcome::Lost;
         let off = !world.computer_may_play(player) || (lost && self.profile.stops_when_lost);
         if off || self.profile.moods.is_empty() || world.regions.regions.is_empty() {
+            // What happens meanwhile isn't news once it's back.
+            self.news = News::default();
             return Vec::new();
         }
+        let news =
+            window.is_some_and(|w| self.early(world, player, w) && self.news.came(world, player));
         let now = world.time;
         let mut batches = Vec::new();
         let gap = self.profile.plan_gap;
         let first = self.planned == 0;
-        if now >= self.next_plan && turns.plans.may(player, self.next_plan, now, first, gap) {
-            turns.plans.came(player, now);
+        if news && !first {
+            turns.plans.hurry(player, now, gap);
+        }
+        if turns.plans.may(player, self.next_plan, now, first) {
             let (orders, gifts) = self.plan(world, player);
             // team-commands#gift-sent-at-once
             if !gifts.is_empty() {
@@ -644,21 +701,18 @@ impl ComputerPlayer for Planner {
             if first {
                 self.next_plan -= period * self.stagger;
             }
+            turns.plans.came(player, now, self.next_plan, gap);
             self.planned += 1;
         }
         let gap = self.profile.react_gap;
         let first = !self.reacted;
-        if now >= self.next_react
-            && turns
-                .reactions
-                .may(player, self.next_react, now, first, gap)
-        {
-            turns.reactions.came(player, now);
+        if turns.reactions.may(player, self.next_react, now, first) {
             let mut orders = fighting::react(self, world, player);
             orders.truncate(self.profile.max_rai_commands);
             let wait = self.ego().reactive_ai.reaction_time;
             batches.push(self.batch(orders, wait));
             self.next_react = now + self.react_period();
+            turns.reactions.came(player, now, self.next_react, gap);
             self.reacted = true;
         }
         batches

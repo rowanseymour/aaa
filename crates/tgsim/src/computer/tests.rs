@@ -208,9 +208,11 @@ fn a_plan_held_back_by_the_gap_moves_its_schedule_back() {
     assert!(plans(waits(&mut p, &w, 1, &mut turns)));
     w.time += crate::TICK;
     assert!(plans(waits(&mut q, &w, 2, &mut turns)));
-    // Both due again at 30 seconds, a tick apart; the second waits 2.
+    // Both next a period on, a tick apart; the second is held the gap
+    // after the first.
     w.time += 30.0 - crate::TICK;
     assert!(plans(waits(&mut p, &w, 1, &mut turns)));
+    assert!(!plans(waits(&mut q, &w, 2, &mut turns)));
     w.time += crate::TICK;
     assert!(!plans(waits(&mut q, &w, 2, &mut turns)));
     w.time += 2.0 - crate::TICK;
@@ -221,6 +223,75 @@ fn a_plan_held_back_by_the_gap_moves_its_schedule_back() {
     assert!(!plans(waits(&mut q, &w, 2, &mut turns)));
     w.time = held + 30.0;
     assert!(plans(waits(&mut q, &w, 2, &mut turns)));
+}
+
+/// Whether `p` plans for player 1 on `w`, `after` seconds on.
+fn plans_after(p: &mut Planner, w: &mut World, turns: &mut Turns, after: f32) -> bool {
+    w.time += after;
+    waits(p, w, 1, turns).contains(&1.0)
+}
+
+#[test]
+fn early_on_a_finished_building_brings_a_plan_the_gap_after() {
+    let mut w = base();
+    let mut turns = Turns::default();
+    let mut p = waiting_planner();
+    let b = (w.buildings.iter()).position(|b| b.owner == 1).unwrap();
+    w.buildings[b].constructing = true;
+    assert!(plans_after(&mut p, &mut w, &mut turns, 0.0));
+    assert!(!plans_after(&mut p, &mut w, &mut turns, 5.0));
+    w.buildings[b].constructing = false;
+    assert!(!plans_after(&mut p, &mut w, &mut turns, crate::TICK));
+    assert!(!plans_after(&mut p, &mut w, &mut turns, 2.0 - crate::TICK));
+    assert!(plans_after(&mut p, &mut w, &mut turns, crate::TICK));
+    // Its next is a period after that.
+    assert!(!plans_after(&mut p, &mut w, &mut turns, 30.0 - crate::TICK));
+    assert!(plans_after(&mut p, &mut w, &mut turns, crate::TICK));
+}
+
+#[test]
+fn early_on_new_ground_seen_brings_a_plan_the_gap_after() {
+    let mut w = base();
+    w.set_fog(tgdata::FogSetting::Full);
+    let mut turns = Turns::default();
+    let mut p = waiting_planner();
+    assert!(plans_after(&mut p, &mut w, &mut turns, 0.0));
+    assert!(!plans_after(&mut p, &mut w, &mut turns, 5.0));
+    let mut tiles = w.explored(1);
+    let unseen = tiles.iter().position(|&e| !e).unwrap();
+    tiles[unseen] = true;
+    w.explore_as_saved(&[(1, tiles)].into());
+    assert!(!plans_after(&mut p, &mut w, &mut turns, crate::TICK));
+    assert!(plans_after(&mut p, &mut w, &mut turns, 2.0));
+}
+
+#[test]
+fn late_or_with_more_settlements_a_finished_building_waits_for_its_plan() {
+    let finishing = |w: &mut World, time: f32| {
+        let mut turns = Turns::default();
+        let mut p = waiting_planner();
+        w.time = time;
+        let b = (w.buildings.iter()).position(|b| b.owner == 1).unwrap();
+        w.buildings[b].constructing = true;
+        assert!(plans_after(&mut p, w, &mut turns, 0.0));
+        w.buildings[b].constructing = false;
+        assert!(!plans_after(&mut p, w, &mut turns, crate::TICK));
+        plans_after(&mut p, w, &mut turns, 5.0)
+    };
+    assert!(finishing(&mut base(), 0.0));
+    // At the time the profile gives, it's too late.
+    assert!(!finishing(&mut base(), 600.0));
+    let mut w = base();
+    let centre = (w.buildings.iter()).find(|b| b.owner == 1).unwrap().id;
+    for id in 0..3 {
+        w.settlements.push(tgmap::Settlement {
+            id,
+            template: Id::from("settlement"),
+            owner: 1,
+            centre,
+        });
+    }
+    assert!(!finishing(&mut w, 0.0));
 }
 
 #[test]
