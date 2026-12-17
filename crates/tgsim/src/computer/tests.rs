@@ -1021,6 +1021,27 @@ fn it_air_attacks_a_damaged_target_with_its_escort_on() {
 }
 
 #[test]
+fn it_air_attacks_an_enemy_in_the_air() {
+    use crate::Piece;
+    let mut w = airfield(100.0);
+    let truck = testing::owned_truck(&mut w, 2, [80.0, 70.0]);
+    for u in w.survivors(truck).collect::<Vec<_>>() {
+        w.units[u].aloft = true;
+    }
+    let mut ego = mood();
+    likes(&mut ego, "truck", 500.0);
+    ego.goal_engine.combat.air_attacks.no_bonus_penalty = 1.0;
+    let orders = planner(vec![ego]).thought(&w, 1);
+    let on: Vec<_> = (air_attacks(&orders).into_iter())
+        .map(|c| match c {
+            Command::AirAttack { on, .. } => *on,
+            _ => unreachable!(),
+        })
+        .collect();
+    assert!(on.contains(&Some(Piece::Organization(truck))), "{orders:?}");
+}
+
+#[test]
 fn it_waits_before_air_attacking_the_same_target_again() {
     let mut w = airfield(60.0);
     let mut p = planner(vec![likes_houses()]);
