@@ -7,7 +7,9 @@ use tgdata::sai::Ego;
 
 use super::flares::{Asks, Heeded, mend_on, strongest};
 use super::liking::Parts;
-use super::picture::{Picture, combat_value, counted, health_share, morale_share, ours};
+use super::picture::{
+    self, Known, Picture, combat_value, counted, health_share, morale_share, ours,
+};
 use super::planner::{Approach, Goal, Key, Member, Planner, STILL_HEADED, Wanted, Work};
 use super::{learning, liking};
 use crate::{Command, Order, Piece, Relation, Seen, World};
@@ -22,6 +24,9 @@ pub(super) struct Memory {
     /// The organizations it's pulled back from a losing fight, each with
     /// the goal it left.
     retreating: HashMap<usize, Option<Key>>,
+    /// Each region's influence, its side's own and its enemies', as its
+    /// strength picture last had it.
+    strength: Vec<(f32, f32)>,
 }
 
 impl Memory {
@@ -34,6 +39,15 @@ impl Memory {
     /// Forgets the retreats of organizations not among `organizations`.
     pub fn keep_retreating(&mut self, organizations: &[usize]) {
         self.retreating.retain(|r, _| organizations.contains(r));
+    }
+
+    /// Keeps each region's influence, its side's own and its enemies',
+    /// mobile and static, for its reactions until the picture's next
+    /// refresh.
+    pub fn remember_strength(&mut self, picture: &Picture) {
+        self.strength = (0..picture.owned.len())
+            .map(|g| (picture.owned[g], picture.enemy[g] + picture.enemy_static[g]))
+            .collect();
     }
 
     /// The region explore goal `n` last chose.
@@ -160,7 +174,6 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             });
             Goal {
                 key: Key::Attack(region),
-                kind: "ATTACK_REGION",
                 priority: worth + strongest(near),
                 cost: 0.0,
                 work: Work::Force {
@@ -253,7 +266,6 @@ fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         };
         out.push(Goal {
             key: Key::Defend(region),
-            kind: "DEFEND_REGION",
             priority: priority + strongest(flares.iter().copied()),
             cost: 0.0,
             work: Work::Force {
@@ -351,7 +363,6 @@ fn attack_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         };
         out.push(Goal {
             key: Key::AttackThing(piece),
-            kind: "ATTACK_ACTOR",
             priority: strongest(flares.iter().copied()) + worth,
             cost: 0.0,
             work: Work::Force {
@@ -389,7 +400,6 @@ fn defend_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         };
         out.push(Goal {
             key: Key::DefendThing(piece),
-            kind: "DEFEND_ACTOR",
             priority: strongest(flares.iter().copied()) + defend_worth(ego, picture, piece),
             cost: 0.0,
             work: Work::Force {
@@ -435,7 +445,6 @@ fn recover(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let order = recover_order(planner, picture.world, picture.player, r);
         out.push(Goal {
             key: Key::Recover(r),
-            kind: "RECOVER",
             priority,
             cost: 0.0,
             work: Work::Unit {
@@ -651,7 +660,6 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         planner.fighting.exploring.insert(n, region);
         out.push(Goal {
             key: Key::Explore(n),
-            kind: "EXPLORE",
             priority,
             cost: 0.0,
             work: Work::Explore {
@@ -817,8 +825,9 @@ pub(super) fn side_centre(planner: &Planner, picture: &Picture) -> Option<[f32; 
     })
 }
 
-/// The reactions between plans: pulling back from losing fights and
-/// setting units on enemies near the fights they were sent to.
+/// The reactions between plans: pulling back from losing fights,
+/// setting units on enemies near the fights they were sent to and putting
+/// regiments in formation.
 pub(super) fn react(planner: &mut Planner, world: &World, player: u32) -> Vec<Command> {
     let mut fighting: Vec<usize> = (planner.serving_organizations())
         .filter(|&r| ours(world, player, r))
@@ -827,7 +836,80 @@ pub(super) fn react(planner: &mut Planner, world: &World, player: u32) -> Vec<Co
     let mut orders = retreats(planner, world, player, &fighting);
     returns(planner, world, player);
     orders.extend(pursuits(planner, world, player, &fighting));
+    orders.extend(formations(planner, world, player));
     orders
+}
+
+/// How a region stands for a side, for the formation its regiments there
+/// take.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Standing {
+    Unthreatened,
+    Threatened,
+    Combat,
+}
+
+/// Orders putting each of its regiments in the formation its goal has
+/// for how its region stands ([computer-players#formations]).
+///
+/// [computer-players#formations]: ../../../../docs/spec/computer-players.toml
+fn formations(planner: &Planner, world: &World, player: u32) -> Vec<Command> {
+    let reacting = &planner.ego().reactive_ai;
+    let known = picture::known(world, player, &world.sees_units(player), planner.known());
+    let mut standings: HashMap<usize, Standing> = HashMap::new();
+    let mut orders = Vec::new();
+    for r in (0..world.organizations.len()).filter(|&r| ours(world, player, r)) {
+        let Some(region) = world.regions.at(world.centre(r)) else {
+            continue;
+        };
+        let standing = *standings
+            .entry(region)
+            .or_insert_with(|| standing(planner, world, &known, region));
+        let kind = planner.serving_of(r).map(Key::kind);
+        let formations = reacting.formations(kind);
+        let wanted = match standing {
+            Standing::Combat => &formations.combat_formation,
+            Standing::Threatened => &formations.threatened_formation,
+            Standing::Unthreatened => &formations.unthreatened_formation,
+        };
+        let o = &world.organizations[r];
+        let Some(formation) = wanted.as_ref().and_then(|id| {
+            (o.formations.iter()).position(|f| !f.id.is_empty() && *id == f.id.as_str())
+        }) else {
+            continue;
+        };
+        let order = Command::Formation {
+            organization: r,
+            formation,
+        };
+        if formation != o.formation && world.check(player, &order).is_ok() {
+            orders.push(order);
+        }
+    }
+    orders
+}
+
+/// How `region` stands for its side ([computer-players#formation-threat]):
+/// in combat with an enemy thing with strength it knows of there or next
+/// door, else threatened or not by the enemies' share of its own
+/// influence there.
+///
+/// [computer-players#formation-threat]: ../../../../docs/spec/computer-players.toml
+fn standing(planner: &Planner, world: &World, known: &[Known], region: usize) -> Standing {
+    let neighbours = &world.regions.regions[region].neighbours;
+    let near = |g: usize| g == region || neighbours.iter().any(|&(n, _)| n == g);
+    let fighting = known.iter().any(|k| {
+        (world.regions.at(world.middle(k.piece))).is_some_and(near)
+            && combat_value(world, k.piece) > 0.0
+    });
+    if fighting {
+        return Standing::Combat;
+    }
+    let ratio = planner.ego().reactive_ai.threatened_region_influence_ratio;
+    match planner.fighting.strength.get(region) {
+        Some(&(own, enemy)) if own > 0.0 && enemy / own < ratio => Standing::Unthreatened,
+        _ => Standing::Threatened,
+    }
 }
 
 /// The region the fight a goal of `key` is about is in.

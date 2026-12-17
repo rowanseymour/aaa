@@ -709,10 +709,6 @@ fn fight(region: usize, attack: bool, priority: f32, w: &World) -> super::planne
             true => Key::Attack(region),
             false => Key::Defend(region),
         },
-        kind: match attack {
-            true => "ATTACK_REGION",
-            false => "DEFEND_REGION",
-        },
         priority,
         cost: 0.0,
         work: Work::Force {
@@ -1158,7 +1154,6 @@ fn shell_house(priority: f32) -> super::planner::Goal {
     use crate::Piece;
     Goal {
         key: Key::Bombard(Piece::Building(0)),
-        kind: "BOMBARD",
         priority,
         cost: 0.0,
         work: Work::Bombard {
@@ -2629,6 +2624,109 @@ fn reacting_leaves_a_unit_on_the_target_its_attack_sent_it_onto() {
     w.apply(1, onto).unwrap();
     assert!(w.organizations[0].task.onto_enemy);
     assert_eq!(super::fighting::react(&mut p, &w, 1), []);
+}
+
+/// A mood whose regiments line up unless an attack goal's are in combat,
+/// when they go wide, and on no goal go wide unless threatened.
+fn formations_mood() -> Ego {
+    use tgdata::sai::Formations;
+    let mut ego = mood();
+    let reacting = &mut ego.reactive_ai;
+    reacting.default_formation = Formations {
+        unthreatened_formation: Some(Id::from("wide")),
+        threatened_formation: Some(Id::from("line")),
+        combat_formation: Some(Id::from("line")),
+        ..Default::default()
+    };
+    reacting.goal_formation.push(Formations {
+        goal_ids: Some(Id::from("ATTACK_REGION")),
+        unthreatened_formation: Some(Id::from("line")),
+        threatened_formation: Some(Id::from("line")),
+        combat_formation: Some(Id::from("WIDE")),
+    });
+    ego
+}
+
+/// The formation orders among `orders`.
+fn formation_orders(orders: Vec<Command>) -> Vec<Command> {
+    (orders.into_iter())
+        .filter(|o| matches!(o, Command::Formation { .. }))
+        .collect()
+}
+
+#[test]
+fn reacting_puts_a_regiment_in_its_goals_combat_formation_near_an_enemy_it_sees() {
+    let mut w = testing::skirmish();
+    halves(&mut w);
+    rate(&mut w, "soldier", 50.0);
+    let mut p = planner(vec![formations_mood()]);
+    let orders = formation_orders(super::fighting::react(&mut p, &w, 1));
+    assert_eq!(orders, [], "on no goal it keeps to its line");
+    p.serve(Member::Organization(0), Key::Attack(0));
+    let wide = Command::Formation {
+        organization: 0,
+        formation: 1,
+    };
+    let orders = formation_orders(super::fighting::react(&mut p, &w, 1));
+    assert_eq!(orders, std::slice::from_ref(&wide));
+    w.apply(1, wide).unwrap();
+    let orders = formation_orders(super::fighting::react(&mut p, &w, 1));
+    assert_eq!(orders, [], "it's in it already");
+}
+
+#[test]
+fn reacting_puts_a_regiment_in_formation_by_its_regions_strength() {
+    let (w, _) = unseen_enemy();
+    let wide = Command::Formation {
+        organization: 0,
+        formation: 1,
+    };
+    let react = |ratio: f32, pictured: bool| {
+        let mut ego = formations_mood();
+        ego.reactive_ai.threatened_region_influence_ratio = ratio;
+        let mut p = planner(vec![ego]);
+        if pictured {
+            let picture = super::picture::Picture::new(&w, 1, &mut Vec::new());
+            p.fighting.remember_strength(&picture);
+        }
+        formation_orders(super::fighting::react(&mut p, &w, 1))
+    };
+    assert_eq!(react(f32::MAX, true), [wide], "unthreatened");
+    assert_eq!(react(0.0, true), [], "threatened");
+    assert_eq!(
+        react(f32::MAX, false),
+        [],
+        "threatened with no strength of its own"
+    );
+}
+
+#[test]
+fn reacting_counts_an_enemy_next_door_it_knows_of_as_combat() {
+    let mut w = testing::skirmish();
+    halves(&mut w);
+    let side = w.pathing.size();
+    testing::shift(&mut w, 1, [side * 3.0 / 4.0, 30.0]);
+    rate(&mut w, "soldier", 50.0);
+    assert_ne!(w.regions.at(w.centre(0)), w.regions.at(w.centre(1)));
+    let react = |w: &World| {
+        let mut p = planner(vec![formations_mood()]);
+        p.serve(Member::Organization(0), Key::Attack(0));
+        formation_orders(super::fighting::react(&mut p, w, 1))
+    };
+    let wide = Command::Formation {
+        organization: 0,
+        formation: 1,
+    };
+    assert_eq!(react(&w), [wide], "seen in the next region");
+    let sight = tgdata::Sight {
+        range: 5.0,
+        remote: 0.0,
+    };
+    w.rules.sights.insert(Id::from("squad"), sight);
+    w.set_fog(tgdata::FogSetting::Explored);
+    w.tick();
+    assert!(!w.sees_units(1)[1]);
+    assert_eq!(react(&w), [], "neither seen nor remembered");
 }
 
 /// A map of four regions in a row, `M1`, `M2` on the main land mass, a

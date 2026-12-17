@@ -210,7 +210,7 @@ impl<'a> Board<'a> {
     /// from what `base` makes of how it fits.
     fn best_single(&self, g: usize, set: &[Member], base: impl Fn(&Fit) -> f32) -> f32 {
         let ego = self.planner.ego();
-        let weights = ego.goal_engine.weights(self.goals[g].kind);
+        let weights = ego.goal_engine.weights(self.goals[g].key.kind());
         (set.iter())
             .map(|&r| {
                 let fit = self.fit(g, r);
@@ -277,7 +277,8 @@ impl<'a> Board<'a> {
                     once |= fit.preference.once;
                     seconds += fit.seconds;
                 }
-                multiplier *= liking::goal_multiplier(ego.goal_engine.weights(goal.kind), once);
+                multiplier *=
+                    liking::goal_multiplier(ego.goal_engine.weights(goal.key.kind()), once);
                 let travel = liking::travel_factor(ego, seconds / set.len() as f32);
                 let linked = self.linked_strength(g, set);
                 let curve = strength.factor(on + linked);
@@ -750,7 +751,7 @@ impl<'a> Board<'a> {
             log::debug!(
                 "{}: {} {:?} at {:.0}, costing {:.0}, units {:?}, {} orders",
                 picture.player,
-                goal.kind,
+                goal.key.kind(),
                 goal.key,
                 self.rank[g],
                 goal.cost,
@@ -801,7 +802,7 @@ fn fight_fit(planner: &Planner, picture: &Picture, goal: &Goal, region: usize, m
         return Fit::default();
     };
     let seconds = liking::travel_time(picture, r, region);
-    let preference = liking::preference(planner.ego(), picture.world, goal.kind, r);
+    let preference = liking::preference(planner.ego(), picture.world, goal.key.kind(), r);
     Fit {
         serves: picture.fights(r) && !planner.fighting.retreating(r) && seconds.is_finite(),
         seconds,
@@ -816,7 +817,7 @@ fn explore_fit(planner: &Planner, picture: &Picture, goal: &Goal, region: usize,
         return Fit::default();
     };
     let world = picture.world;
-    let preference = liking::preference(planner.ego(), world, goal.kind, r);
+    let preference = liking::preference(planner.ego(), world, goal.key.kind(), r);
     Fit {
         serves: world.explores(r) && world.organizations[r].unpacks.is_none(),
         seconds: liking::travel_time(picture, r, region),
@@ -970,7 +971,7 @@ fn repair_fit(
     if o.unpacks.is_some() || world.mend_target(r, piece).is_none() {
         return Fit::default();
     }
-    let preference = liking::preference(planner.ego(), world, goal.kind, r);
+    let preference = liking::preference(planner.ego(), world, goal.key.kind(), r);
     Fit {
         serves: true,
         seconds: crate::distance(world.centre(r), at) / o.speed.max(0.1),
@@ -1027,7 +1028,7 @@ fn bombard_fit(
     if !serves {
         return Fit::default();
     }
-    let preference = liking::preference(planner.ego(), world, goal.kind, r);
+    let preference = liking::preference(planner.ego(), world, goal.key.kind(), r);
     let speed = world.organizations[r].speed;
     let seconds = match speed > 0.0 {
         true => crate::distance(world.centre(r), at) / speed,

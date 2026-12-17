@@ -1146,6 +1146,34 @@ pub struct Reacting {
     pub min_attack_advantage: f32,
     #[default(1.5)]
     pub max_attack_advantage: f32,
+    /// The share of its side's strength in a region the enemies' must
+    /// reach for the region to count as threatened.
+    #[default(0.3)]
+    pub threatened_region_influence_ratio: f32,
+    pub default_formation: Formations,
+    pub goal_formation: Vec<Formations>,
+}
+
+/// The formations a regiment takes on a kind of goal, by how its region
+/// stands.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Formations {
+    /// The goal kind, or none for the default.
+    pub goal_ids: Option<Id>,
+    pub unthreatened_formation: Option<Id>,
+    pub threatened_formation: Option<Id>,
+    pub combat_formation: Option<Id>,
+}
+
+impl Reacting {
+    /// The formations a regiment on a goal of `kind`, or on none, takes.
+    pub fn formations(&self, kind: Option<&str>) -> &Formations {
+        let kind = kind.map(Id::from);
+        (self.goal_formation.iter().rev())
+            .find(|f| kind.is_some() && f.goal_ids == kind)
+            .unwrap_or(&self.default_formation)
+    }
 }
 
 impl GameData {
@@ -1228,7 +1256,11 @@ mod tests {
             \t\t[Recruiting]\n\t\t{\n\t\t\tnum_military_goals = 2\n\
             \t\t\t[SpecificRecruitRequest]\n\t\t\t{\n\t\t\t\tproperty_ids = oil\n\t\t\t}\n\t\t}\n\
             \t\t[Exploration]\n\t\t{\n\t\t\t[DeepGoals]\n\t\t\t{\n\t\t\t\tfog_search_depth = -1\n\t\t\t}\n\t\t}\n\
-            \t}\n}\n\
+            \t}\n\
+            \t[ReactiveAI]\n\t{\n\t\t[DefaultFormation]\n\t\t{\n\
+            \t\t\tunthreatened_formation = regiment_column\n\t\t\tcombat_formation = regiment_column\n\t\t}\n\
+            \t\t[GoalFormation]\n\t\t{\n\t\t\tgoal_IDS = DEFEND_REGION\n\
+            \t\t\tcombat_formation = regiment_aggressive\n\t\t}\n\t}\n}\n\
             [template Low template = Base]\n{\n\t[Filters]\n\t{\n\t\t[Item]\n\t\tstat = money_rate\n\
             \t\tmin = -100\n\t\tmax = 40\n\t}\n\t[GoalEngine]\n\t{\n\
             \t\t[GoalPriority]\n\t\t{\n\t\t\tgoal_IDS = RESEARCH\n\t\t\tfixed multiplier = 1.5\n\t\t}\n\
@@ -1307,5 +1339,21 @@ mod tests {
         assert_eq!(air.engaged_bonus, 2.0);
         assert_eq!(engine.exploration.deep_goals.fog_search_depth, -1);
         assert!(moods[1].filters.item.is_empty());
+        let reacting = &low.reactive_ai;
+        assert_eq!(reacting.threatened_region_influence_ratio, 0.3);
+        let defend = reacting.formations(Some("defend_region"));
+        assert_eq!(
+            defend.combat_formation,
+            Some(Id::from("regiment_aggressive"))
+        );
+        let other = reacting.formations(Some("EXPLORE"));
+        assert_eq!(
+            other.unthreatened_formation,
+            Some(Id::from("regiment_column"))
+        );
+        assert_eq!(
+            reacting.formations(None).combat_formation,
+            Some(Id::from("regiment_column"))
+        );
     }
 }

@@ -251,76 +251,9 @@ impl<'w> Picture<'w> {
     /// Brings `memory` up to date with what the side sees now, and takes
     /// what it knows from it.
     fn know(&mut self, memory: &mut Vec<Known>) {
-        let world = self.world;
-        let mut now = Vec::new();
-        for r in 0..world.organizations.len() {
-            if !counted(world, r) || !self.enemy_of(world.organizations[r].owner) {
-                continue;
-            }
-            if self.sees(r) {
-                now.push(Known {
-                    piece: Piece::Organization(r),
-                    at: world.centre(r),
-                    seen: true,
-                });
-            }
-        }
-        let sharing = world.sharing_sight(self.player);
-        for b in 0..world.buildings.len() {
-            let building = &world.buildings[b];
-            if !building.standing() || !self.enemy_of(building.owner) {
-                continue;
-            }
-            // One seen before is remembered below, as its side's map has
-            // it.
-            if world.sees_building_with(&sharing, b) {
-                now.push(Known {
-                    piece: Piece::Building(b),
-                    at: building.position,
-                    seen: true,
-                });
-            }
-        }
-        // What it saw before and doesn't now, while it's still there and
-        // still an enemy's.
-        for old in memory.iter() {
-            if now.iter().any(|k| k.piece == old.piece) || !self.still_enemy(old.piece) {
-                continue;
-            }
-            now.push(Known {
-                seen: false,
-                ..old.clone()
-            });
-        }
-        // Its side's pictures of buildings, such as a saved game gives
-        // back, count as seen before too.
-        for (b, building) in world.buildings.iter().enumerate() {
-            let piece = Piece::Building(b);
-            let pictured = building.pictured.contains_key(&self.player);
-            if !pictured || !self.still_enemy(piece) || now.iter().any(|k| k.piece == piece) {
-                continue;
-            }
-            now.push(Known {
-                piece,
-                at: building.position,
-                seen: false,
-            });
-        }
+        let now = known(self.world, self.player, &self.seen_units, memory);
         *memory = now.clone();
         self.known = now;
-    }
-
-    fn still_enemy(&self, piece: Piece) -> bool {
-        let world = self.world;
-        match piece {
-            Piece::Organization(r) => {
-                !world.destroyed(r) && self.enemy_of(world.organizations[r].owner)
-            }
-            Piece::Building(b) => {
-                let building = &world.buildings[b];
-                building.standing() && self.enemy_of(building.owner)
-            }
-        }
     }
 
     /// Travel from region `from` to each region.
@@ -382,11 +315,6 @@ impl<'w> Picture<'w> {
         morale_share(self.world, r)
     }
 
-    /// Whether the side sees any of the organization at `r`'s survivors.
-    pub fn sees(&self, r: usize) -> bool {
-        self.world.survivors(r).any(|u| self.seen_units[u])
-    }
-
     /// The side's net money a minute.
     pub fn money_rate(&self) -> f32 {
         let money = crate::economy::money(&self.world.rules.economy);
@@ -442,6 +370,81 @@ pub(super) fn ours(world: &World, player: u32, r: usize) -> bool {
 /// members can't move, or it's unpacking.
 pub(super) fn fixed(world: &World, r: usize) -> bool {
     world.unpacking(r) || world.survivors(r).any(|u| world.units[u].speed_max <= 0.0)
+}
+
+/// The enemy things `player`'s side knows of now, with `seen_units` the
+/// units it sees: those it sees, and of `memory`, what it saw before, as
+/// [`Known`] has them.
+pub(super) fn known(
+    world: &World,
+    player: u32,
+    seen_units: &[bool],
+    memory: &[Known],
+) -> Vec<Known> {
+    let enemy_of = |other: u32| world.sides.relation(player, other) == Relation::Enemy;
+    let sees = |r: usize| world.survivors(r).any(|u| seen_units[u]);
+    let still_enemy = |piece: Piece| match piece {
+        Piece::Organization(r) => !world.destroyed(r) && enemy_of(world.organizations[r].owner),
+        Piece::Building(b) => {
+            let building = &world.buildings[b];
+            building.standing() && enemy_of(building.owner)
+        }
+    };
+    let mut now = Vec::new();
+    for r in 0..world.organizations.len() {
+        if !counted(world, r) || !enemy_of(world.organizations[r].owner) {
+            continue;
+        }
+        if sees(r) {
+            now.push(Known {
+                piece: Piece::Organization(r),
+                at: world.centre(r),
+                seen: true,
+            });
+        }
+    }
+    let sharing = world.sharing_sight(player);
+    for b in 0..world.buildings.len() {
+        let building = &world.buildings[b];
+        if !building.standing() || !enemy_of(building.owner) {
+            continue;
+        }
+        // One seen before is remembered below, as its side's map has
+        // it.
+        if world.sees_building_with(&sharing, b) {
+            now.push(Known {
+                piece: Piece::Building(b),
+                at: building.position,
+                seen: true,
+            });
+        }
+    }
+    // What it saw before and doesn't now, while it's still there and
+    // still an enemy's.
+    for old in memory.iter() {
+        if now.iter().any(|k| k.piece == old.piece) || !still_enemy(old.piece) {
+            continue;
+        }
+        now.push(Known {
+            seen: false,
+            ..old.clone()
+        });
+    }
+    // Its side's pictures of buildings, such as a saved game gives
+    // back, count as seen before too.
+    for (b, building) in world.buildings.iter().enumerate() {
+        let piece = Piece::Building(b);
+        let pictured = building.pictured.contains_key(&player);
+        if !pictured || !still_enemy(piece) || now.iter().any(|k| k.piece == piece) {
+            continue;
+        }
+        now.push(Known {
+            piece,
+            at: building.position,
+            seen: false,
+        });
+    }
+    now
 }
 
 /// A thing's combat value as a computer player weighs it: as it stands,

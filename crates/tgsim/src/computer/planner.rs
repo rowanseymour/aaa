@@ -49,6 +49,29 @@ pub(super) enum Key {
 }
 
 impl Key {
+    /// The goal id its mood goes by, such as `RECRUIT`.
+    pub(super) fn kind(&self) -> &'static str {
+        match self {
+            Key::Recruit(..) => "RECRUIT",
+            Key::Research(_) => "RESEARCH",
+            Key::Unpack(_) => "UNPACK",
+            Key::Attach(_) => "ATTACH",
+            Key::Construct(_) => "CONSTRUCT",
+            Key::Attack(_) => "ATTACK_REGION",
+            Key::Defend(_) => "DEFEND_REGION",
+            Key::AttackThing(_) => "ATTACK_ACTOR",
+            Key::DefendThing(_) => "DEFEND_ACTOR",
+            Key::Explore(_) => "EXPLORE",
+            Key::Recover(_) => "RECOVER",
+            Key::AirAttack(_) => "AIR_ATTACK",
+            Key::Bombard(_) => "BOMBARD",
+            Key::GeneralPower => "GENERAL_POWER",
+            Key::Repair(_) => "REPAIR",
+            Key::Pack(_) => "PACK",
+            Key::Destroy(_) => "DESTROY",
+        }
+    }
+
     /// Whether a goal carried out last think keeps its random amount and
     /// gets the inertia: all but a destroy goal, weighed afresh each
     /// think.
@@ -69,8 +92,6 @@ pub(super) enum Member {
 #[derive(Debug, Clone)]
 pub(super) struct Goal {
     pub key: Key,
-    /// The goal id its mood's weights go by, such as `RECRUIT`.
-    pub kind: &'static str,
     pub priority: f32,
     /// The money it takes.
     pub cost: f32,
@@ -257,6 +278,11 @@ impl Planner {
         self.serving.get(&m)
     }
 
+    /// The enemy things it knew of at its last planning think.
+    pub(super) fn known(&self) -> &[Known] {
+        &self.known
+    }
+
     /// The goal the organization at `r` served last think.
     pub(super) fn serving_of(&self, r: usize) -> Option<&Key> {
         self.served(Member::Organization(r))
@@ -386,6 +412,7 @@ impl Planner {
         let obey = self.ego().goal_engine.team_commands.obey_flare_priority;
         self.flares.heed(&picture, since, obey);
         self.fighting.keep_retreating(&picture.organizations);
+        self.fighting.remember_strength(&picture);
         log::debug!(
             "{player}: plans in {:?}, with {:.0} and {:.0} a minute",
             self.mood(),
@@ -414,7 +441,7 @@ impl Planner {
         let (engine, settings) = (&ego.goal_engine, &ego.goal_engine.general_settings);
         goals.retain(|g| g.priority > 0.0);
         for goal in goals.iter_mut() {
-            let weights = engine.weights(goal.kind);
+            let weights = engine.weights(goal.key.kind());
             let (mut fuzziness, mut inertia) = (settings.fuzziness, settings.goal_inertia);
             if let Some(w) = weights {
                 goal.priority = goal.priority * w.multiplier + w.bonus;

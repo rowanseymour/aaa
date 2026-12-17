@@ -165,7 +165,6 @@ fn repair(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             + mend_on(planner.flares.heeded(), piece);
         out.push(Goal {
             key: Key::Repair(b),
-            kind: "REPAIR",
             priority,
             cost: 0.0,
             work: Work::Repair {
@@ -199,7 +198,6 @@ fn pack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         }
         out.push(Goal {
             key: Key::Pack(b),
-            kind: "PACK",
             priority,
             cost: 0.0,
             work: Work::Order(Command::Pack { building: b }),
@@ -269,7 +267,6 @@ fn destroy(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         };
         out.push(Goal {
             key: Key::Destroy(piece),
-            kind: "DESTROY",
             priority,
             cost: 0.0,
             work,

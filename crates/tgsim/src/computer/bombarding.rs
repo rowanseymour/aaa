@@ -37,7 +37,6 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         }
         out.push(Goal {
             key: Key::Bombard(known.piece),
-            kind: "BOMBARD",
             priority,
             cost: 0.0,
             work: Work::Bombard {

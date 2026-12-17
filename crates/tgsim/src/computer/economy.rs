@@ -276,7 +276,6 @@ fn recruit(planner: &mut Planner, picture: &Picture, wanted: &[Id]) -> Vec<Goal>
             made.push(Made {
                 goal: Goal {
                     key,
-                    kind: "RECRUIT",
                     priority: (priority + worth) * risk,
                     cost: chosen.cost,
                     work: Work::Order(command),
@@ -546,7 +545,6 @@ fn research(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             }
             out.push(Goal {
                 key,
-                kind: "RESEARCH",
                 priority: ego.goal_engine.research.priority(&item.technology),
                 cost: world.research_cost(item),
                 work: Work::Order(Command::Research {
@@ -638,7 +636,6 @@ fn unpack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         });
         out.push(Goal {
             key: Key::Unpack(r),
-            kind: "UNPACK",
             priority: priority.max(0.001),
             cost: 0.0,
             work: Work::Unit {
@@ -744,7 +741,6 @@ fn attach(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             + liking::priority(ego, picture, &templates, true);
         out.push(Goal {
             key: Key::Attach(r),
-            kind: "ATTACH",
             priority,
             cost: 0.0,
             work: Work::Unit {
@@ -820,7 +816,6 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
             };
             out.push(Goal {
                 key: Key::Construct(region),
-                kind: "CONSTRUCT",
                 priority: priority + c.construct_in_progress_bonus,
                 cost: 0.0,
                 work: Work::Unit {
@@ -871,7 +866,6 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
             .filter(|f| f.asks == Asks::Build && f.on.is_none() && f.region == Some(region));
         out.push(Goal {
             key: Key::Construct(region),
-            kind: "CONSTRUCT",
             priority: weight + strongest(flared),
             cost: world.site_cost(template),
             work: Work::Unit {

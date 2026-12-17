@@ -85,7 +85,6 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         priority += attack_on(planner.flares.heeded(), known.piece);
         out.push(Goal {
             key: Key::AirAttack(known.piece),
-            kind: "AIR_ATTACK",
             priority,
             cost: 0.0,
             work: Work::AirAttack {
