@@ -69,12 +69,34 @@ text = '''The computer player starts in its profile's first mood, the `initial_e
 [[topic.rule]]
 id = "mood-filters"
 tags = ["code"]
-text = '''At the start of each planning think it checks its current mood's `[Filters]`: every item's `stat` must lie between its `min` and `max` (inclusive). While they hold it keeps the mood. Only when they fail does it choose again, among the profile's moods whose filters hold: each scores its `priority` + a random fraction of the profile's `ego_fuzziness`, and the highest wins. If no mood's filters hold it takes the first mood, and posts once the line "No ego matches game state for SAI profile (%s)."'''
+text = '''At the start of each planning think it checks its current mood's `[Filters]`: every item's `stat` must lie between its `min` and `max` (inclusive). While they hold it keeps the mood. Only when they fail does it choose again, among the profile's moods whose filters hold: each scores its `priority` + a random fraction of the profile's `ego_fuzziness`, and the highest wins. If no mood's filters hold it takes the first mood ([no-mood-line](#no-mood-line)).'''
+
+[[topic.rule]]
+id = "no-mood-line"
+tags = ["code", "data"]
+text = '''The first time a computer player finds no mood whose filters hold, it posts "No ego matches game state for SAI profile (%s).  Message will not repeat." (two spaces after the first full stop), with %s the profile's `name` as displayed (Kesselring's "Kesselring AI"). The text is fixed, not from the string tables. Its kind is `GENERIC_WARNING` ([message kinds](messages.toml#message-kind)), which no filter setting hides. It goes only into the message log of the machine the computer player thinks on ([own-machine-only](#own-machine-only)), whoever plays there, and is never sent to other machines. Once means once for that machine until the program is restarted: no later spell without a mood, no other computer player on it, and no later match posts it again; the fallback to the first mood still happens every time.'''
 
 [[topic.rule]]
 id = "filter-stat"
 tags = ["code", "data"]
-text = '''A filter's `stat` is one of the scoring statistics (`Game/Scoring.tgi`). AA's moods all use `money_rate`, the side's net money per minute, the same figure the resource bar shows.'''
+text = '''
+A filter's `stat` is any statistic `Scoring/Scoring.tgi` defines, by its `ids`, and what the filter compares is the computer player's own side's value of it, as of that moment:
+- `ResourceRateStatistic` (`money_rate`, `oil_rate`, `unit_limit_production` and the rest): its resource's production (capped, as the resource bar counts it) less its upkeep, per minute. For `money_rate` that's the side's net income, the figure the resource bar shows. AA's moods use only `money_rate`.
+- `ResourceProductionStatistic`: the total of its resource the side has produced since play began (capped production, before upkeep), growing with game time.
+- `ScoreStatistic`: see [filter-score-stat](#filter-score-stat).
+- The plain `Statistic` counts (all the `*_OWNED` ones: `SETTLEMENTS_OWNED`, `CITIES_OWNED`, `BUILDINGS_OWNED` ...) are how many the side holds now, rising and falling as things join and leave it. Every other count (`SETTLEMENTS_SURRENDERED`, `UNITS_KILLED`, `EXPERIENCE_GAINED` ...) is a running total since play began, which never falls (the `*_MAX` ones are the highest reached instead).
+- `FavoriteStatistic` (`FAVORITE_UNIT` ...) has no number: the filter sees −1, and an error is written to the log each time.
+'''
+
+[[topic.rule]]
+id = "filter-score-stat"
+tags = ["code", "data"]
+text = '''A `ScoreStatistic` in a filter is the sum of each listed statistic's value × its `factor`, as last recorded for the score graph, which records at the start of play and then once a minute of game time. So a score in a filter lags by up to a minute. In that record the counts and production totals are as [filter-stat](#filter-stat) gives them, but a rate is reckoned by its resource's kind: a limit provided (one something is `limited_by`) counts its production alone, a limit consumed counts the amount used (a positive number), and any other resource its production less its upkeep.'''
+
+[[topic.rule]]
+id = "filter-unknown-stat"
+tags = ["code"]
+text = '''A filter item whose `stat` is empty, or names no statistic, is a load error, raised once all the data has loaded and its names are matched up; that item is never added to its filter.'''
 
 [[topic.rule]]
 id = "aa-mood-bands"
@@ -1957,5 +1979,10 @@ asked = 2026-12-16
 
 [[open]]
 q = '''What else ends the mark of [retreat-mark](#retreat-mark): whether an attack goal's own orders at a planning think, or reacting's targets for a thing's goals, replace it for a marked unit, hasn't been traced. Unless one does, a unit sent back to a region's defend goal stays without orders until it's made up to strength or another goal takes it.'''
+by = "analysis"
+asked = 2026-12-17
+
+[[open]]
+q = '''What follows the load error of [filter-unknown-stat](#filter-unknown-stat): whether the game still starts, and with which of the data matched up after it, hasn't been traced.'''
 by = "analysis"
 asked = 2026-12-17
