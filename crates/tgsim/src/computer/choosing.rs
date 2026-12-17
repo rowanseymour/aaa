@@ -30,6 +30,8 @@ pub(super) struct Chosen {
     pub blocked: Vec<usize>,
     /// Gifts to allies, sent apart from the orders.
     pub gifts: Vec<Command>,
+    /// What each goal carried out set its units to.
+    pub works: HashMap<Key, Work>,
     /// The region each explore goal carried out chose.
     pub explored: HashMap<Key, usize>,
 }
@@ -653,34 +655,16 @@ impl<'a> Board<'a> {
                 });
                 given.push(recruit.clone());
             }
-            Work::Force { to, approach, .. } => {
-                for (m, r) in organizations(&self.members[g]) {
-                    let organization = &world.organizations[r];
-                    let headed = match *approach {
-                        Approach::Onto(piece) => {
-                            organization.order == Order::Pursue(piece)
-                                || organization.task.follow == Some(piece)
-                        }
-                        _ => crate::within(world.destination(r), *to, STILL_HEADED),
-                    };
-                    if headed && self.planner.served(m) == Some(&goal.key) {
-                        continue;
-                    }
-                    given.push(match *approach {
-                        Approach::Attack => Command::Attack {
-                            organization: r,
-                            to: *to,
-                        },
-                        Approach::Move => Command::Move {
-                            organization: r,
-                            to: *to,
-                            facing: None,
-                        },
-                        Approach::Onto(piece) => Command::MoveOnto {
-                            organization: r,
-                            piece,
-                        },
-                    });
+            Work::Force { .. } | Work::Bombard { .. } | Work::Repair { .. } => {
+                for (_, r) in organizations(&self.members[g]) {
+                    given.extend(unit_orders(
+                        self.planner,
+                        world,
+                        &goal.key,
+                        &goal.work,
+                        r,
+                        None,
+                    ));
                 }
             }
             Work::Explore { .. } => {
@@ -699,43 +683,16 @@ impl<'a> Board<'a> {
                         given.push(Command::AirRecon { base, at: *to });
                     }
                 }
-                for (m, r) in organizations(&self.members[g]) {
-                    let again = self.planner.served(m) == Some(&goal.key)
-                        && crate::within(world.destination(r), *to, STILL_HEADED * 4.0);
-                    if !again {
-                        given.push(Command::Explore {
-                            organization: r,
-                            to: *to,
-                        });
-                    }
-                }
-            }
-            Work::Bombard { target, at, seen } => {
-                let target = shelled(*target, *at, *seen);
-                // A building on it would refuse the order, as it refuses a
-                // person's, so it's left unordered and only holds the goal
-                // ([computer-players#building-bombard-refused]).
-                //
-                // [computer-players#building-bombard-refused]: ../../../../docs/spec/computer-players.toml
                 for (_, r) in organizations(&self.members[g]) {
-                    let already = world.organizations[r].task.bombard;
-                    if already.is_some_and(|b| b.target == target) {
-                        continue;
-                    }
-                    given.push(Command::Bombard {
-                        organization: r,
-                        target,
-                    });
-                }
-            }
-            Work::Repair { piece, .. } => {
-                for (_, r) in organizations(&self.members[g]) {
-                    if world.organizations[r].task.mending != Some(*piece) {
-                        given.push(Command::Repair {
-                            organization: r,
-                            piece: *piece,
-                        });
-                    }
+                    let to = Some(*to);
+                    given.extend(unit_orders(
+                        self.planner,
+                        world,
+                        &goal.key,
+                        &goal.work,
+                        r,
+                        to,
+                    ));
                 }
             }
             Work::AirAttack { target, at, seen } => {
@@ -788,6 +745,7 @@ impl<'a> Board<'a> {
         let mut struck = Vec::new();
         let mut gifts = Vec::new();
         let mut explored = HashMap::new();
+        let mut works = HashMap::new();
         // What the goals carried out so far were paid, which a gift
         // can't give away.
         let mut paid = 0.0;
@@ -841,6 +799,7 @@ impl<'a> Board<'a> {
                 given.len()
             );
             carried.push(goal.key.clone());
+            works.insert(goal.key.clone(), goal.work.clone());
             orders.extend(given);
             struck.extend(sent_at.map(|p| (p, orders.len())));
         }
@@ -851,6 +810,7 @@ impl<'a> Board<'a> {
             struck,
             blocked: self.blocked,
             gifts,
+            works,
             explored,
         }
     }
@@ -872,6 +832,88 @@ fn queue_at(goal: &Goal) -> Option<usize> {
     }
 }
 
+/// The orders goal `key`, set to `work`, gives the organization at `r`
+/// among its units, an explore goal's sending it to `explore` or else
+/// stopping it. A region's defend goal gives one marked as retreating
+/// none ([computer-players#retreat-mark]).
+///
+/// [computer-players#retreat-mark]: ../../../../docs/spec/computer-players.toml
+pub(super) fn unit_orders(
+    planner: &Planner,
+    world: &crate::World,
+    key: &Key,
+    work: &Work,
+    r: usize,
+    explore: Option<[f32; 2]>,
+) -> Vec<Command> {
+    let organization = &world.organizations[r];
+    let served = planner.served(Member::Organization(r)) == Some(key);
+    let order = match work {
+        Work::Unit {
+            organization: o,
+            order,
+        } if *o == r => order.clone(),
+        Work::Force { to, approach, .. } => {
+            if matches!(key, Key::Defend(_)) && planner.fighting.retreating(r) {
+                return Vec::new();
+            }
+            let headed = match *approach {
+                Approach::Onto(piece) => {
+                    organization.order == Order::Pursue(piece)
+                        || organization.task.follow == Some(piece)
+                }
+                _ => crate::within(world.destination(r), *to, STILL_HEADED),
+            };
+            (!(headed && served)).then_some(match *approach {
+                Approach::Attack => Command::Attack {
+                    organization: r,
+                    to: *to,
+                },
+                Approach::Move => Command::Move {
+                    organization: r,
+                    to: *to,
+                    facing: None,
+                },
+                Approach::Onto(piece) => Command::MoveOnto {
+                    organization: r,
+                    piece,
+                },
+            })
+        }
+        Work::Explore { .. } => match explore {
+            Some(to) => {
+                let again = served && crate::within(world.destination(r), to, STILL_HEADED * 4.0);
+                (!again).then_some(Command::Explore {
+                    organization: r,
+                    to,
+                })
+            }
+            None => Some(Command::Stop { organization: r }),
+        },
+        Work::Bombard { target, at, seen } => {
+            let target = shelled(*target, *at, *seen);
+            // A building on it would refuse the order, as it refuses a
+            // person's, so it's left unordered and only holds the goal
+            // ([computer-players#building-bombard-refused]).
+            //
+            // [computer-players#building-bombard-refused]: ../../../../docs/spec/computer-players.toml
+            let already = organization.task.bombard;
+            (!already.is_some_and(|b| b.target == target)).then_some(Command::Bombard {
+                organization: r,
+                target,
+            })
+        }
+        Work::Repair { piece, .. } => {
+            (organization.task.mending != Some(*piece)).then_some(Command::Repair {
+                organization: r,
+                piece: *piece,
+            })
+        }
+        _ => None,
+    };
+    order.into_iter().collect()
+}
+
 /// The organizations among `members`, each with it as a member.
 fn organizations(members: &[Member]) -> impl Iterator<Item = (Member, usize)> + '_ {
     members.iter().filter_map(|&m| match m {
@@ -888,7 +930,7 @@ fn fight_fit(planner: &Planner, picture: &Picture, goal: &Goal, region: usize, m
     let seconds = liking::travel_time(picture, r, region);
     let preference = liking::preference(planner.ego(), picture.world, goal.key.kind(), r);
     Fit {
-        serves: picture.fights(r) && !planner.fighting.retreating(r) && seconds.is_finite(),
+        serves: picture.fights(r) && seconds.is_finite(),
         seconds,
         preference,
         combat: 0.0,
@@ -1180,9 +1222,8 @@ fn bombard_fit(
     let kind = goal.key.kind();
     match m {
         Member::Organization(r) => {
-            let serves = crate::within(world.centre(r), at, reach)
-                && !planner.fighting.retreating(r)
-                && world.bombards_from_here(r, target);
+            let serves =
+                crate::within(world.centre(r), at, reach) && world.bombards_from_here(r, target);
             if !serves {
                 return Fit::default();
             }
