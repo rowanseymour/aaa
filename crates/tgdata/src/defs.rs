@@ -1754,6 +1754,7 @@ pub struct SVars {
     pub static_map_min_region_size: Option<u32>,
     pub static_map_min_region_width: Option<u32>,
     pub static_map_max_region_size_for_expansion: Option<u32>,
+    pub static_map_bottleneck_detection_depth: Option<u32>,
     /// How near the end of a leg a unit taking it up has to be to pass it.
     #[serde(rename = "TAIReachedDestinationThreshold")]
     pub reached_destination_threshold: Option<f32>,

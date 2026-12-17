@@ -54,6 +54,9 @@ pub struct AreaRules {
     pub least_width: u32,
     /// The most tiles an area may have for a small piece to join it.
     pub most_joined: u32,
+    /// The most region steps around a region its neighbours may need to
+    /// reach each other before it counts as a bottleneck.
+    pub bottleneck_depth: u32,
 }
 
 impl Default for AreaRules {
@@ -67,6 +70,7 @@ impl Default for AreaRules {
             least_tiles: 9,
             least_width: 3,
             most_joined: 1000,
+            bottleneck_depth: 5,
         }
     }
 }
@@ -126,6 +130,10 @@ impl GameData {
             most_joined: self.svar_or(
                 |v| v.static_map_max_region_size_for_expansion,
                 d.most_joined,
+            ),
+            bottleneck_depth: self.svar_or(
+                |v| v.static_map_bottleneck_detection_depth,
+                d.bottleneck_depth,
             ),
         }
     }
