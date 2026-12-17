@@ -43,7 +43,7 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let Some(region) = picture.region(known.at) else {
             continue;
         };
-        if planner.air.struck.contains_key(&known.piece) || aloft(world, known.piece) {
+        if planner.air.struck.contains_key(&known.piece) {
             continue;
         }
         // What it can't see, it weighs as it last saw it: in no fight, whole.
@@ -95,14 +95,6 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         });
     }
     out
-}
-
-/// Whether a thing is in the air, out of a bomber's reach.
-fn aloft(world: &World, piece: Piece) -> bool {
-    match piece {
-        Piece::Organization(r) => world.survivors(r).any(|u| world.units[u].in_air()),
-        Piece::Building(_) => false,
-    }
 }
 
 /// Whether a thing is in a fight: an organization engaging or engaged, a
