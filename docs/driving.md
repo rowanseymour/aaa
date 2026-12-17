@@ -76,6 +76,16 @@ expects. It's for checking a map can still be played through, and how long that 
 files are in [`tools/playthroughs`](../tools/playthroughs), one folder per game; the script's
 own help says how they're written.
 
+### Recording one
+
+A file can start from a match played by hand: the game's `--record` option writes what's pressed
+as the lines that press it again, each button by its id and each click on the map by what it was
+on, with a wait for the game time between. A box dragged to select comes back as a click where
+it began. Runs differ, so a recording plays back as it was only so far; going over it makes it
+play surely. A wait that stood for something to come about, such as a regiment coming out, wants
+to wait on that instead (money needn't, as a click that buys waits for it), and a thing made in
+play is named by id only when nothing else finds it, which another run gives another id.
+
 ### When one fails
 
 A failed run lists what it left to look into it with: a screenshot and a save of the moment,

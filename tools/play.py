@@ -32,16 +32,20 @@ A playthrough file is lines of these, with # starting a comment:
                                   moving
     until <s> still camera        ... until the map's script isn't moving
                                   the view
+    until <s> money <n>           ... until the played kingdom has n money
+    until <s> experience <n>      ... or n experience, for special operations
     until <s> over                ... until the match is over
     expect <kingdom> won|lost     fails unless the kingdom, by name, has
 
 Actions are limited to what a player could do and to reading the match:
 verbs that change the match outright, give orders without the press a
 player makes, or change how time passes are refused, since the file
-couldn't then show the map can be played. Point at things by id or
-template where they move or appear in play (`lookat` and `pointer` take
-either), rather than at places. Waits look again every --poll real
-seconds, so a run takes as long as the match does.
+couldn't then show the map can be played. A click on a button that buys
+something waits first, as a player hovering it would, until the money's
+there. Point at things by id or template where they move or appear in
+play (`lookat` and `pointer` take either), rather than at places. Waits
+look again every --poll real seconds, so a run takes as long as the match
+does.
 """
 
 import argparse
@@ -64,7 +68,7 @@ ALLOWED = {
     "ui", "click", "drag", "slide", "hover", "pointer", "mouse", "press", "ask",
     "skipcutscene", "lookat", "camera", "zoom", "yaw", "pitch", "defaultangles",
     "screenshot", "echo",
-    "outcome", "objectives", "heroes", "settlements", "triggers", "objects",
+    "outcome", "objectives", "resources", "heroes", "settlements", "triggers", "objects",
     "perf", "record", "save", "time", "trace", "stuck",
 }
 
@@ -78,6 +82,9 @@ LOG_SHOWN = 20
 
 # Real seconds the game is given to answer a line before it's taken as hung.
 ANSWER_WAIT = 180
+# How long a click on a button that buys something waits for the money,
+# in game seconds.
+BUY_WAIT = 600
 
 
 class Failed(Exception):
@@ -155,6 +162,23 @@ def still(console, what):
     return lines != ["nothing on the map"] and not any(l.endswith(", moving") for l in lines)
 
 
+def affordable(console):
+    """Whether what the hovered button buys leaves money; None if it buys
+    nothing."""
+    for line in console.say("resources").splitlines():
+        if line.startswith("after money "):
+            return float(line.split()[2]) >= 0
+    return None
+
+
+def resource(console, name):
+    """How much money or experience the played kingdom has."""
+    for line in console.say("resources").splitlines():
+        if line.startswith(f"{name} "):
+            return float(line.split()[1])
+    return 0.0
+
+
 def over(console):
     return console.say("outcome").startswith("match over")
 
@@ -195,6 +219,8 @@ class Run:
                 "exists": lambda w: len(w) > 3,
                 "gone": lambda w: len(w) > 3,
                 "still": lambda w: len(w) > 3,
+                "money": lambda w: len(w) == 4 and is_number(w[3]),
+                "experience": lambda w: len(w) == 4 and is_number(w[3]),
                 "over": lambda w: len(w) == 3,
             }
             ok = (len(words) >= 3 and is_number(words[1])
@@ -247,6 +273,16 @@ class Run:
                         self.expect(console, words)
                     elif words[0] == "wait":
                         self.wait(console, float(words[1]))
+                    elif words[0] == "click" and len(words) == 2:
+                        buys = self.afford(console, words[1])
+                        before = resource(console, "money")
+                        answer = console.say(line)
+                        console.ask("hover")
+                        # Spent at the next step, so the next buy doesn't
+                        # count this one's money.
+                        if buys:
+                            self.until(console, [None, "5", None], quiet=True,
+                                       met=lambda: resource(console, "money") < before)
                     else:
                         answer = console.say(line)
                         if self.args.verbose and answer:
@@ -343,6 +379,8 @@ class Run:
         elif kind == "objective":
             name, state = words[3], words[4]
             met = lambda: objective(console, name) == state
+        elif kind in ("money", "experience"):
+            met = lambda: resource(console, kind) >= float(words[3])
         elif kind == "exists":
             met = lambda: listed(console, words[3:])
         elif kind == "gone":
@@ -368,6 +406,15 @@ class Run:
             if stuck != "nothing stuck":
                 raise Failed("stuck:\n    " + stuck.replace("\n", "\n    "))
             self.keep_earlier(console)
+
+    def afford(self, console, button):
+        """Waits, as a player would, until what the button buys is
+        affordable: hovering it, until the preview of what it leaves
+        isn't short. Says whether it buys anything."""
+        if console.ask(f"hover {button}").startswith("hover: "):
+            return False
+        self.until(console, [None, str(BUY_WAIT), None], met=lambda: affordable(console) is not False)
+        return affordable(console) is not None
 
     def expect(self, console, words):
         kingdom, wanted = words[1], words[2]

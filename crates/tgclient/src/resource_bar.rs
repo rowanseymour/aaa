@@ -15,6 +15,29 @@ use crate::{Loaded, Local, Sim};
 #[derive(Resource, Default)]
 pub struct Preview(pub Option<Previewed>);
 
+impl Preview {
+    /// `player`'s stockpile and balance after the order, while it still
+    /// applies.
+    pub(crate) fn after(&self, sim: &tgsim::World, player: u32) -> Option<(f32, Balance)> {
+        let change = match self.0.as_ref()? {
+            Previewed::Commission(at @ tgsim::Target::Building(b), r)
+                if *b < sim.buildings.len() =>
+            {
+                Change::Commission(*at, r)
+            }
+            Previewed::Commission(at @ tgsim::Target::Unit(u), r) if *u < sim.units.len() => {
+                Change::Commission(*at, r)
+            }
+            Previewed::Commission(..) => return None,
+            Previewed::Research(r) => Change::Research(r),
+            Previewed::Unpack(r) if *r < sim.organizations.len() => Change::Unpack(*r),
+            Previewed::Unpack(_) => return None,
+            Previewed::Build(t) => Change::Build(t),
+        };
+        Some(sim.preview(player, change))
+    }
+}
+
 #[derive(Clone)]
 pub enum Previewed {
     /// Commissioning this organization by this recruiter, a building or a
@@ -160,24 +183,7 @@ pub fn show(
     }
     let sim = &sim.0;
     let now = (sim.stockpile(player), sim.balance(player));
-    let previewed = preview.0.as_ref().and_then(|p| {
-        let change = match p {
-            Previewed::Commission(at @ tgsim::Target::Building(b), r)
-                if *b < sim.buildings.len() =>
-            {
-                Change::Commission(*at, r)
-            }
-            Previewed::Commission(at @ tgsim::Target::Unit(u), r) if *u < sim.units.len() => {
-                Change::Commission(*at, r)
-            }
-            Previewed::Commission(..) => return None,
-            Previewed::Research(r) => Change::Research(r),
-            Previewed::Unpack(r) if *r < sim.organizations.len() => Change::Unpack(*r),
-            Previewed::Unpack(_) => return None,
-            Previewed::Build(t) => Change::Build(t),
-        };
-        Some(sim.preview(player, change))
-    });
+    let previewed = preview.after(sim, player);
     if previewing.0 != previewed.is_some() {
         previewing.0 = previewed.is_some();
     }
