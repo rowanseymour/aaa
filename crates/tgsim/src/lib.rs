@@ -34,6 +34,7 @@ mod flares;
 mod fog;
 mod follow;
 mod geometry;
+mod giving;
 mod groups;
 mod guard;
 mod hash;
@@ -1814,6 +1815,10 @@ pub enum Command {
     /// Takes away the flare with this [`Flare::id`]. Refused for one
     /// that isn't its own.
     CancelFlare { flare: u32 },
+    /// Gives the ally `to` up to `amount` money, cut to what the side has
+    /// when it's carried out. Refused for a side that isn't an ally or
+    /// has lost, and for nothing to give.
+    GiveResources { to: u32, amount: f32 },
     /// As [`Command::MoveOnto`] on the flare with this id: onto the thing
     /// it's on, or to its spot, until the flare goes. Refused for one the
     /// player doesn't see.

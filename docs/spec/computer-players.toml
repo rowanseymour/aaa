@@ -169,12 +169,12 @@ Nothing else stops it: its side being defeated, or computer control being switch
 [[topic.rule]]
 id = "orders-per-think-cap"
 tags = ["code", "data"]
-text = '''A think gives at most `max_ge_commands` (100) orders when planning and `max_rai_commands` (40) when reacting; the rest are dropped, not kept for later.'''
+text = '''A think gives at most `max_ge_commands` (100) orders when planning and `max_rai_commands` (40) when reacting; the rest are dropped, not kept for later. Gifts to allies are sent apart from these ([team commands](team-commands.toml#gift-sent-at-once)).'''
 
 [[topic.rule]]
 id = "orders-as-person"
 tags = ["code"]
-text = '''Each order is sent as a person's would be: it selects the things (with group movement switched on when there are several), then gives the order. Planning gives moves, explore and recon orders, recruit and research, unpack and pack, building and repair, attaching, air attacks, bombardment, special operations and gifts; reacting gives attacks (kill), stop, formation changes and sally forth and recall for garrisons.'''
+text = '''Each order is sent as a person's would be: it selects the things (with group movement switched on when there are several), then gives the order. Planning gives moves, explore and recon orders, recruit and research, unpack and pack, building and repair, attaching, air attacks, bombardment, and special operations; reacting gives attacks (kill), stop, formation changes and sally forth and recall for garrisons.'''
 
 [[topic]]
 title = "Regions and strength"
@@ -375,7 +375,7 @@ Each planning think, for every goal:
 
 1. The goal works out its own priority from the situation (each kind's rules are below). At 0 or less it's idle and nothing further applies.
 2. The mood's `[GoalPriority]` entry for its kind changes it: × its `multiplier`, + its `bonus`, and to 0 if that's below its `minimum` (defaults 1, 0, 0).
-3. A goal not carried out last think gets a random amount from 0 to the fuzziness, drawn afresh each think. A goal carried out last think keeps the random amount it had and gets the inertia on top. The fuzziness and inertia are the entry's `fuzziness` and `inertia` where they're 0 or more, else the mood's `[GeneralSettings]` `fuzziness` (200) and `goal_inertia` (250). Gifts don't take part in this ([team commands](team-commands.toml#computer-allies-giving)).
+3. A goal not carried out last think gets a random amount from 0 to the fuzziness, drawn afresh each think. A goal carried out last think keeps the random amount it had and gets the inertia on top. The fuzziness and inertia are the entry's `fuzziness` and `inertia` where they're 0 or more, else the mood's `[GeneralSettings]` `fuzziness` (200) and `goal_inertia` (250). A money gift goal that has had its turn counts as not carried out ([team commands](team-commands.toml#no-goal-inertia)).
 4. For a goal that uses units, the units are then chosen ([Choosing](#choosing)), and its worth with a set of units is
 
    travel factor × (V + S) × M

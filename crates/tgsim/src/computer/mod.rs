@@ -7,6 +7,7 @@ mod delivering;
 mod economy;
 mod fighting;
 mod flares;
+mod giving;
 mod keeping;
 mod learning;
 mod liking;

@@ -120,7 +120,9 @@ impl World {
         }
     }
 
-    fn is_ally(&self, player: u32, other: u32) -> bool {
+    /// Whether `other` is a side of the match `player` counts as an
+    /// ally, not an independent one.
+    pub(crate) fn is_ally(&self, player: u32, other: u32) -> bool {
         self.sides.player(other).is_some_and(|p| !p.independent)
             && self.sides.relation(player, other) == Relation::Ally
     }

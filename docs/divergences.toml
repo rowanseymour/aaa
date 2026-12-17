@@ -76,6 +76,15 @@ text = '''Alt with a digit puts the selection in that formation. The digits alon
 see = []
 
 [[group.divergence]]
+id = "gift-lines"
+title = "Gift lines"
+kind = "presentation"
+plays-out = "same"
+rules = ["team-commands#give-resources"]
+text = '''The lines telling a side money was given or received show the amount without money's glyph after it, as our message lines draw no glyphs.'''
+see = ["crates/tgclient/src/messages/told.rs"]
+
+[[group.divergence]]
 id = "formation-picker"
 title = "Formation picker"
 kind = "control"

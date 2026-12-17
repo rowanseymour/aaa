@@ -337,14 +337,14 @@ title = "Computer allies giving"
 
 [[topic.rule]]
 id = "give-goals"
-tags = ["guess"]
-text = '''A computer player decides by giving each of its possible goals a priority and taking those that come out best; giving is one such goal. The weights are the `[Give]` block of its AI data (`Templates/template_sai.tgi`; no shipped AI file overrides them). In what follows "stockpile" and "income" are of money, and income is money produced less money spent on upkeep. How a gift is weighed against its other goals is in [computer players](computer-players.toml#weighing-goals).'''
+tags = ["code", "data"]
+text = '''A computer player decides by giving each of its possible goals a priority every planning think and carrying out those that come out best ([computer players](computer-players.toml#goals)); giving is one such goal. The weights are the `[Give]` block of its AI data (`Templates/template_sai.tgi`; no shipped AI file overrides them). In what follows "stockpile" and "income" are of money. Income is the money rate the resource bar shows ([economy](economy.toml#bar-net-rates)): production less upkeep, per minute. Money spent on recruiting, research or building isn't part of it, since that comes out of the stockpile when it's spent. Both sides' figures are the true ones, as they stand at the moment: when the goal is weighed for its priority, and when it's carried out for the amount. The computer needs no report to know an ally's.'''
 
 [[topic.rule]]
 id = "money-goal-priority"
 tags = ["code", "data"]
 text = '''
-Money: from the start of the match a computer player has a goal to give money to every other side that isn't independent. Its priority is 0 unless that side counts the computer's side as an ally; otherwise it is
+Money: from the start of the match a computer player has a goal to give money to every other side in the match that the map doesn't flag `independent` ([outcome](outcome.toml#independent-sides)). Its priority is 0 unless that side counts the computer's side as an ally; otherwise it is
 
 `resource_without_request_base_priority` (−200)
 + my stockpile × `resource_without_request_my_stockpile_mult` (1)
@@ -353,12 +353,14 @@ Money: from the start of the match a computer player has a goal to give money to
 + their income × `resource_without_request_their_income_mult` (−5).
 
 So unasked, it only comes out above 0 when the computer has well over 200 more money than the ally, or earns more.
+
+That one-way alliance is the only test: an ally a computer plays gets gifts as a person's does, and so does an ally that has lost, though its gift is then refused as anyone's is ([give-resources](#give-resources)).
 '''
 
 [[topic.rule]]
 id = "unasked-gift-amount"
 tags = ["code", "data"]
-text = '''Taken unasked, it gives (my stockpile − their stockpile) × (`resource_without_request_give_amount_base_mult` (0.1) + a random fraction of `resource_without_request_give_amount_fuzzy_factor` (0.2)), rounded, never below 0.'''
+text = '''Taken unasked, it gives (my stockpile − their stockpile) × (`resource_without_request_give_amount_base_mult` (0.1) + a random fraction of `resource_without_request_give_amount_fuzzy_factor` (0.2)), rounded up, never below 0.'''
 
 [[topic.rule]]
 id = "requested-money-priority"
@@ -368,7 +370,37 @@ text = '''Asked for an amount, the base becomes `resource_with_request_base_prio
 [[topic.rule]]
 id = "requested-gift-amount"
 tags = ["code"]
-text = '''Taken after a request, it gives exactly the amount asked. Either way the gift is cut to the computer's own money, rounded down, and nothing is sent when that leaves 0 or the computer has no money. A gift goes out as a Give Resources of its own, with the same lines and checks.'''
+text = '''Taken after a request, it gives exactly the amount asked. Either way the gift is cut to the money left when its turn comes ([gift-payment](#gift-payment)), rounded down. A gift goes out as a Give Resources of its own, with the same lines and checks.'''
+
+[[topic.rule]]
+id = "gift-weighing"
+tags = ["code", "data"]
+text = '''The priority above then goes through the same weighing as any goal's ([computer players](computer-players.toml#goal-weighing)): the mood's `[GoalPriority]` entry for `GIVE_RESOURCES` (AA's moods have none, so × 1, + 0, minimum 0), then, if above 0, a random amount from 0 to the mood's fuzziness (200 in AA). Inertia is as [no-goal-inertia](#no-goal-inertia) says. The goal has no units, so its worth is that priority, and it's carried out when that is above 0.'''
+
+[[topic.rule]]
+id = "gift-payment"
+tags = ["code"]
+text = '''
+A gift goal is carried out in its place among the goals carried out that think, by priority. It costs nothing as goals are paid for ([computer players](computer-players.toml#goal-payment)): it's always affordable, goes ahead while the computer is saving for a goal above it, and what it gives isn't set against the money left for the goals below it. Instead the gift is limited by that money:
+- the money left is the stockpile less what the goals above it in that think were paid (a goal being saved for isn't paid, so its money isn't held back);
+- if the money left, rounded down, is above 0, the gift is the amount (unasked or asked) cut to it;
+- otherwise nothing is given; an unasked gift is simply skipped, and a request is held over ([gift-requests](#gift-requests)).
+'''
+
+[[topic.rule]]
+id = "gift-sent-at-once"
+tags = ["code"]
+text = '''A gift is sent the moment its goal is carried out, the way a person's Give Resources is sent, and then goes through the host's step like any order ([host-orders](#host-orders)). It isn't one of the think's spaced-out orders: it isn't delayed by them ([order-spacing](computer-players.toml#order-spacing)) and doesn't count towards `max_ge_commands` ([orders-per-think-cap](computer-players.toml#orders-per-think-cap)). It's cut to the computer's stockpile again when carried out ([give-resources](#give-resources)), since orders sent earlier may have spent some.'''
+
+[[topic.rule]]
+id = "gift-frequency"
+tags = ["code", "data"]
+text = '''Each side's goal gives at most once per planning think (every 30 seconds in AA, [think-schedules](computer-players.toml#think-schedules)), and can give again at the very next one: there's no wait after a gift beyond that.'''
+
+[[topic.rule]]
+id = "gift-requests"
+tags = ["code"]
+text = '''A request is noted against the asking side's goal; a later request from the same side before the computer's next planning think replaces it. That think weighs the goal with the request, and then the request is forgotten whether or not anything was given, and the goal is weighed unasked again. The one exception: when the goal is carried out with no money left ([gift-payment](#gift-payment)), the request is kept for the next planning think, and that think counts the goal as carried out last time.'''
 
 [[topic.rule]]
 id = "building-goal"
@@ -382,8 +414,8 @@ text = '''Taken, it gives the building as Give Building does, if the building st
 
 [[topic.rule]]
 id = "no-goal-inertia"
-tags = ["data"]
-text = '''Goal inertia (the bonus an AI goal gets for being under way) never applies to a give goal (the data's note).'''
+tags = ["code", "data"]
+text = '''A money gift goal never counts as carried out last think once it has had its turn, whether it gave or not: the next think draws its random amount afresh and gives it no inertia (the data's note says inertia never applies to a give goal). The exception is a request held over for lack of money ([gift-requests](#gift-requests)): then it keeps its random amount and gets the mood's inertia (250 in AA) on top. A building gift goal is weighed as any goal is, inertia included.'''
 
 [[topic]]
 title = "Chat and Report"

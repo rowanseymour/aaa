@@ -284,6 +284,26 @@ mod tests {
     }
 
     #[test]
+    fn money_given_is_told_to_the_giver_and_the_ally_alone() {
+        let sim = allied_sides();
+        let (look, leaders) = (look(&[]), Leaders::default());
+        let given = Notice::Given {
+            player: 1,
+            to: 2,
+            amount: 90.0,
+        };
+        let told = |local| told(&sim, Some(local), &leaders, &look, given.clone());
+        let event = |told| match told {
+            Some(Told::Event(event, with, None)) => (event, with[0].clone()),
+            _ => panic!("a gift is an event"),
+        };
+        let amount = Fill::from("90".to_string());
+        assert_eq!(event(told(1)), ("resources_given", amount.clone()));
+        assert_eq!(event(told(2)), ("resources_received", amount));
+        assert!(told(3).is_none());
+    }
+
+    #[test]
     fn a_side_taken_over_names_the_computer_player_then_its_profile() {
         let mut sim = allied_sides();
         sim.sides.computers.insert(1, "Bob AI".into());

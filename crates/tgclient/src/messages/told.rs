@@ -693,6 +693,15 @@ pub(crate) fn told(
             let with = vec![look.building(sim, building).into()];
             Told::Event("actor_captured", with, at(About::Building(building)))
         }
+        // Money's glyph is left out (divergences: gift-lines).
+        Notice::Given { player, to, amount } if ours(player) || ours(to) => {
+            let (event, other) = match ours(player) {
+                true => ("resources_given", to),
+                false => ("resources_received", player),
+            };
+            let with = vec![amount.to_string().into(), String::new().into(), side(other)];
+            Told::Event(event, with, None)
+        }
         Notice::Sold {
             player,
             building,
