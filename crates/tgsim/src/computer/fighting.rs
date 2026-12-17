@@ -600,15 +600,12 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         return Vec::new();
     }
     let mut out = explore_kind(planner, picture, &island, false);
-    // With no airfield to send it, an air recon goal never has an explorer.
-    if !super::air::recon_fields(picture).is_empty() {
-        out.extend(explore_kind(planner, picture, &island, true));
-    }
+    out.extend(explore_kind(planner, picture, &island, true));
     out
 }
 
 /// The mood's settings for explore goals by air or by land.
-fn explore_settings(ego: &Ego, by_air: bool) -> &tgdata::sai::Explore {
+pub(super) fn explore_settings(ego: &Ego, by_air: bool) -> &tgdata::sai::Explore {
     let exploration = &ego.goal_engine.exploration;
     match by_air {
         true => &exploration.air_recon_goals,

@@ -1132,9 +1132,15 @@ fn air_recon_mood() -> Ego {
     ego
 }
 
-/// [`airfield`] under full fog, each side seeing what it does.
+/// [`airfield`] under full fog, each side seeing what it does, its
+/// fighters seeing 18 around them.
 fn fogged_airfield() -> World {
     let mut w = airfield(100.0);
+    let sight = tgdata::Sight {
+        range: 18.0,
+        remote: 0.0,
+    };
+    w.rules.sights.insert(Id::from("fighter"), sight);
     w.set_fog(tgdata::FogSetting::Full);
     w.tick();
     w
@@ -1152,6 +1158,32 @@ fn it_sends_air_recon_from_its_airfield_to_explore() {
         at: w.regions.regions[region].centre,
     };
     assert_eq!(air_recons(&orders), [&recon], "{orders:?}");
+}
+
+#[test]
+fn each_recon_plane_explores_for_a_goal_of_its_own() {
+    use crate::airfields::tests::BASE;
+    let w = fogged_airfield();
+    let mut ego = air_recon_mood();
+    ego.goal_engine.exploration.air_recon_goals.num_goals = 2;
+    let mut p = planner(vec![ego]);
+    let orders = p.thought(&w, 1);
+    assert_eq!(air_recons(&orders).len(), 2, "{orders:?}");
+    // The stock's two fighters, one on each.
+    let mut on: Vec<_> = [2, 3]
+        .map(|berth| p.served(Member::Plane { base: BASE, berth }).cloned())
+        .to_vec();
+    on.sort();
+    assert_eq!(on, [Some(Key::AirRecon(0)), Some(Key::AirRecon(1))]);
+}
+
+#[test]
+fn a_plane_that_cant_see_doesnt_explore() {
+    let mut w = fogged_airfield();
+    w.rules.sights.remove(&Id::from("fighter"));
+    let mut p = planner(vec![air_recon_mood()]);
+    assert!(air_recons(&p.thought(&w, 1)).is_empty());
+    assert!(!p.carried_out(&Key::AirRecon(0)));
 }
 
 #[test]
@@ -1814,28 +1846,39 @@ fn explores(orders: &[Command]) -> bool {
 }
 
 #[test]
-fn an_explore_goal_takes_only_an_explorer_its_preferences_favour() {
-    let w = fogged_allies();
-    let mut ego = exploring_mood();
-    // With none, it has nowhere to go and gives no orders.
+fn an_explore_goal_takes_a_unit_that_moves_and_sees() {
+    let ego = exploring_mood();
+    let mut p = planner(vec![ego.clone()]);
+    assert!(explores(&p.thought(&fogged_allies(), 1)));
+    assert_eq!(p.fighting.exploring(Key::Explore(0)), Some(1));
+    assert_eq!(p.served(Member::Organization(0)), Some(&Key::Explore(0)));
+    // Seeing nothing, it's worth nothing to the goal, which has nowhere
+    // to go.
+    let mut w = fogged_allies();
+    w.rules.sights.remove(&Id::from("squad"));
     let mut p = planner(vec![ego.clone()]);
     assert!(!explores(&p.thought(&w, 1)));
     assert_eq!(p.fighting.exploring(Key::Explore(0)), None);
     assert!(!p.carried_out(&Key::Explore(0)));
-    scouts(&mut ego, "squad", 500.0);
-    let mut p = planner(vec![ego]);
-    assert!(explores(&p.thought(&w, 1)));
-    assert_eq!(p.fighting.exploring(Key::Explore(0)), Some(1));
-    assert_eq!(p.served(Member::Organization(0)), Some(&Key::Explore(0)));
+    // Nor is one its preferences are set against.
+    let mut against = ego;
+    scouts(&mut against, "squad", -5000.0);
+    let mut p = planner(vec![against]);
+    assert!(!explores(&p.thought(&fogged_allies(), 1)));
 }
 
 #[test]
 fn a_change_of_mood_lets_its_explorers_go() {
     let w = fogged_allies();
-    // Its new mood doesn't favour the rifleman, so only keeping it from
-    // last think would have it explore.
+    // Its new mood counts nothing of the rifleman, and its preferences take
+    // off the goal's priority, so only keeping it from last think would
+    // have it explore.
     let mut kept = exploring_mood();
     kept.ids = Some(Id::from("kept"));
+    let deep = &mut kept.goal_engine.exploration.deep_goals;
+    (deep.move_rate_mult, deep.sight_mult, deep.cv_mult) = (0.0, 0.0, 0.0);
+    let priority = deep.base_priority;
+    scouts(&mut kept, "squad", -priority);
     let held = |moods: Vec<Ego>| {
         let mut p = planner(moods);
         p.serve(Member::Organization(0), Key::Explore(0));

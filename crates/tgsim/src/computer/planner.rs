@@ -102,8 +102,11 @@ pub(super) enum Member {
     Building(usize),
     /// The attack group of the building at this index.
     AttackGroup(usize),
-    /// The recon group of the building at this index.
-    ReconGroup(usize),
+    /// The plane in this place in the stock of this airfield or carrier.
+    Plane {
+        base: crate::Target,
+        berth: usize,
+    },
 }
 
 /// A goal as one planning think weighs it.
@@ -316,7 +319,7 @@ impl Planner {
     pub(super) fn serving_organizations(&self) -> impl Iterator<Item = usize> + '_ {
         self.serving.keys().filter_map(|m| match *m {
             Member::Organization(r) => Some(r),
-            Member::Building(_) | Member::AttackGroup(_) | Member::ReconGroup(_) => None,
+            Member::Building(_) | Member::AttackGroup(_) | Member::Plane { .. } => None,
         })
     }
 

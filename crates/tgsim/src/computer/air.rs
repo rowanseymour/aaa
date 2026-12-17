@@ -1,5 +1,5 @@
 //! Air attack goals: one on each enemy thing it knows of, carried out by
-//! an airfield's attack group; and what's known of its airfields.
+//! an airfield's attack group; and what's known of its airfields' planes.
 
 use std::collections::HashMap;
 
@@ -141,12 +141,6 @@ pub(super) fn airfields(picture: &Picture) -> Vec<(usize, f32)> {
     with_group(picture, AirJob::Offensive)
 }
 
-/// The buildings of its side that can send air recon, each with its recon
-/// group's speed.
-pub(super) fn recon_fields(picture: &Picture) -> Vec<(usize, f32)> {
-    with_group(picture, AirJob::Recon)
-}
-
 /// The buildings of its side with a group for `job`, each with the speed
 /// of its slowest planes.
 fn with_group(picture: &Picture, job: AirJob) -> Vec<(usize, f32)> {
@@ -173,12 +167,65 @@ pub(super) fn attack_out(world: &World, b: usize) -> bool {
     })
 }
 
-/// Whether the building at `b`'s air recon is still out, its planes not
-/// all home.
-pub(super) fn recon_out(world: &World, b: usize) -> bool {
-    (world.sorties.iter()).any(|s| {
-        s.airfield == crate::Target::Building(b)
-            && matches!(s.job, crate::Job::Recon(_))
-            && !s.stage.over()
-    })
+/// The planes its recon groups fly, in the stocks of its side's airfields
+/// and carriers, each by its base and its place there
+/// ([computer-players#air-recon-explorers]).
+///
+/// [computer-players#air-recon-explorers]: ../../../../docs/spec/computer-players.toml
+pub(super) fn recon_planes(picture: &Picture) -> Vec<(Target, usize)> {
+    let world = picture.world;
+    let carriers = (picture.organizations.iter()).flat_map(|&r| world.survivors(r));
+    let bases =
+        (picture.buildings.iter().map(|&b| Target::Building(b))).chain(carriers.map(Target::Unit));
+    let mut out = Vec::new();
+    for base in bases {
+        let Some(group) = world.airfield(base).and_then(|a| a.group(AirJob::Recon)) else {
+            continue;
+        };
+        let hangar = &world.airbase(base).hangar;
+        out.extend(
+            (hangar.iter().enumerate())
+                .filter(|(_, berth)| berth.health > 0.0 || berth.out.is_some())
+                .filter(|(_, berth)| group.templates.contains(&berth.template))
+                .map(|(i, _)| (base, i)),
+        );
+    }
+    out
+}
+
+/// The unit a plane is while it's out, its place in its base's stock
+/// taken up by a sortie.
+fn flying(world: &World, base: Target, berth: usize) -> Option<usize> {
+    let s = world.airbase(base).hangar.get(berth)?.out?;
+    world.sorties.get(s)?.plane
+}
+
+/// Whether a plane is out, away from its base's stock.
+pub(super) fn plane_out(world: &World, base: Target, berth: usize) -> bool {
+    (world.airbase(base).hangar.get(berth)).is_some_and(|b| b.out.is_some())
+}
+
+/// Where a plane is: its own place while it flies, else its base's.
+pub(super) fn plane_at(world: &World, base: Target, berth: usize) -> [f32; 2] {
+    match (flying(world, base, berth), base) {
+        (Some(u), _) | (None, Target::Unit(u)) => world.units[u].position,
+        (None, Target::Building(b)) => world.buildings[b].position,
+    }
+}
+
+/// A plane's speed, sight radius and combat value: its own while it
+/// flies, else its kind's.
+pub(super) fn plane_scout(world: &World, base: Target, berth: usize) -> [f32; 3] {
+    let template = &world.airbase(base).hangar[berth].template;
+    let sight = world.rules.sights.get(template).map_or(0.0, |s| s.range);
+    match flying(world, base, berth) {
+        Some(u) => [world.units[u].speed_max, sight, world.unit_value(u)],
+        None => {
+            let speeds = (world.rules.raisable.get(template).into_iter())
+                .flat_map(|o| o.members.iter().map(|m| m.speed));
+            let speed = speeds.fold(f32::INFINITY, f32::min);
+            let speed = if speed.is_finite() { speed } else { 0.0 };
+            [speed, sight, world.template_value(template)]
+        }
+    }
 }
