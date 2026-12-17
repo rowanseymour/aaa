@@ -28,6 +28,9 @@ pub struct Profile {
     /// players one machine runs are kept apart by.
     pub plan_gap: f32,
     pub react_gap: f32,
+    /// Seconds of play between refreshes of the picture of strength the
+    /// computer players one machine runs have, which come all at once.
+    pub strength_refresh: f32,
     pub moods: Vec<Ego>,
     /// Whether it sends air attacks, which the game decides for every
     /// profile.
@@ -1237,6 +1240,7 @@ impl GameData {
         let explored_share = self.svar_or(|v| v.reset_white_fog_timer_percent, 0.1);
         let plan_gap = self.svar_or(|v| v.goal_engine_think_frequency_min_offset, 2.0);
         let react_gap = self.svar_or(|v| v.rai_think_frequency_min_offset, 0.2);
+        let strength_refresh = self.svar_or(|v| v.dynamic_map_analysis_think_frequency, 10.0);
         let blocks: Vec<SaiBlock> = files.iter().flat_map(|f| f.read("SAI")).collect();
         let egos: Vec<Ego> = files.iter().flat_map(|f| f.read("Ego")).collect();
         ids.into_iter()
@@ -1251,6 +1255,7 @@ impl GameData {
                     command_max_total_delay: block.command_max_total_delay,
                     plan_gap,
                     react_gap,
+                    strength_refresh,
                     moods: moods(block, &egos, id),
                     sends_air_attacks,
                     stops_when_lost,

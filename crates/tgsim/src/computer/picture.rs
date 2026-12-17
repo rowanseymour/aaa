@@ -24,11 +24,52 @@ pub(super) struct Known {
     pub seen: bool,
 }
 
+/// How strong each side is in each region, as `player` weighs it: what
+/// [`Picture`] holds of it, kept between refreshes.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct Strength {
+    friendly: Vec<f32>,
+    enemy: Vec<f32>,
+    friendly_static: Vec<f32>,
+    enemy_static: Vec<f32>,
+    enemy_border: Vec<f32>,
+    owned: Vec<f32>,
+    owned_static: Vec<f32>,
+    allied: Vec<f32>,
+    allied_static: Vec<f32>,
+}
+
+impl Strength {
+    /// Each region's strength as `player` sees it now, weighed by
+    /// `analysis`, each enemy thing's multiplied by what `learnt` gives for
+    /// it.
+    pub fn weigh(
+        world: &World,
+        player: u32,
+        analysis: MapAnalysis,
+        learnt: &dyn Fn(Piece) -> f32,
+    ) -> Strength {
+        let mut picture = Picture::blank(world, player, analysis);
+        picture.weigh(learnt);
+        Strength {
+            friendly: picture.friendly,
+            enemy: picture.enemy,
+            friendly_static: picture.friendly_static,
+            enemy_static: picture.enemy_static,
+            enemy_border: picture.enemy_border,
+            owned: picture.owned,
+            owned_static: picture.owned_static,
+            allied: picture.allied,
+            allied_static: picture.allied_static,
+        }
+    }
+}
+
 /// One planning think's view of the match for side `player`.
 pub(super) struct Picture<'w> {
     pub world: &'w World,
     pub player: u32,
-    /// How far its mood weighs strength as felt.
+    /// How far its mood weighs strength as felt, while weighing it.
     analysis: MapAnalysis,
     /// Its own organizations still in the match that it may order.
     pub organizations: Vec<usize>,
@@ -36,7 +77,8 @@ pub(super) struct Picture<'w> {
     pub buildings: Vec<usize>,
     /// The enemy things it knows of.
     pub known: Vec<Known>,
-    /// Each region's strength, of its side and allies, and of its enemies:
+    /// Each region's strength as last refreshed, of its side and allies,
+    /// and of its enemies:
     /// that of units, and of buildings.
     pub friendly: Vec<f32>,
     pub enemy: Vec<f32>,
@@ -79,6 +121,7 @@ impl<'w> Picture<'w> {
     /// The match as [`Picture::new`] has it, with strength weighed by
     /// `analysis` and each enemy thing's multiplied by what `learnt` gives
     /// for it.
+    #[cfg(test)]
     pub fn learnt(
         world: &'w World,
         player: u32,
@@ -86,6 +129,47 @@ impl<'w> Picture<'w> {
         analysis: MapAnalysis,
         learnt: &dyn Fn(Piece) -> f32,
     ) -> Picture<'w> {
+        let strength = Strength::weigh(world, player, analysis, learnt);
+        Picture::with(world, player, memory, strength)
+    }
+
+    /// The match as `player` sees it, with `memory` the enemy things it saw
+    /// before, which this brings up to date, and `strength` as it was last
+    /// weighed.
+    pub fn with(
+        world: &'w World,
+        player: u32,
+        memory: &mut Vec<Known>,
+        strength: Strength,
+    ) -> Picture<'w> {
+        let mut picture = Picture::blank(world, player, MapAnalysis::default());
+        let Strength {
+            friendly,
+            enemy,
+            friendly_static,
+            enemy_static,
+            enemy_border,
+            owned,
+            owned_static,
+            allied,
+            allied_static,
+        } = strength;
+        picture.friendly = friendly;
+        picture.enemy = enemy;
+        picture.friendly_static = friendly_static;
+        picture.enemy_static = enemy_static;
+        picture.enemy_border = enemy_border;
+        picture.owned = owned;
+        picture.owned_static = owned_static;
+        picture.allied = allied;
+        picture.allied_static = allied_static;
+        picture.know(memory);
+        picture
+    }
+
+    /// `player`'s picture with no strength weighed and no enemy things
+    /// known.
+    fn blank(world: &'w World, player: u32, analysis: MapAnalysis) -> Picture<'w> {
         let organizations: Vec<usize> = (0..world.organizations.len())
             .filter(|&r| ours(world, player, r))
             .collect();
@@ -96,7 +180,7 @@ impl<'w> Picture<'w> {
             })
             .collect();
         let regions = world.regions.regions.len();
-        let mut picture = Picture {
+        let picture = Picture {
             world,
             player,
             analysis,
@@ -120,9 +204,7 @@ impl<'w> Picture<'w> {
             balances: Default::default(),
         };
         let own = picture.balance.clone().into();
-        picture.balances.get_mut().insert(player, own);
-        picture.weigh(learnt);
-        picture.know(memory);
+        picture.balances.borrow_mut().insert(player, own);
         picture
     }
 

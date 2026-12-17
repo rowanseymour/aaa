@@ -98,7 +98,9 @@ impl Gap {
     fn put(&mut self, player: u32, at: f32, now: f32, every: f32) {
         self.next.insert(player, (at, now));
         let mut order: Vec<(f32, u32)> = (self.next.iter()).map(|(&p, &(at, _))| (at, p)).collect();
-        order.sort_by(|(a, p), (b, q)| a.total_cmp(b).then(p.cmp(q)));
+        // On a tie, one already waiting stays ahead of the one put.
+        let key = |p: &u32| (*p == player, *p);
+        order.sort_by(|(a, p), (b, q)| a.total_cmp(b).then(key(p).cmp(&key(q))));
         let mut soonest = now + every;
         for (at, p) in order {
             let at = at.max(soonest);
@@ -110,11 +112,39 @@ impl Gap {
     }
 }
 
-/// The thinks of each kind.
+/// The thinks of each kind, and the refreshes of every computer player's
+/// picture of strength, which come all at once.
 #[derive(Debug, Default)]
 pub struct Turns {
     pub plans: Gap,
     pub reactions: Gap,
+    /// The game time the next refresh is due at, once there's been one.
+    next_refresh: Option<f32>,
+    refreshes: u64,
+}
+
+/// Who a refresh of strength is in [`Turns::plans`], which holds it apart
+/// from plans like one of them.
+const REFRESH: u32 = u32::MAX;
+
+impl Turns {
+    /// How many refreshes of strength there have been by game time `now`:
+    /// the first at once, the rest `every` seconds after the one before,
+    /// held apart from plans like a plan by `gap`.
+    // computer-players#strength-refresh, computer-players#think-gap
+    pub fn refreshes(&mut self, now: f32, every: f32, gap: f32) -> u64 {
+        match self.next_refresh {
+            // Its first doesn't hold back the first plans on its step.
+            None => self.plans.put(REFRESH, now + every, now, gap),
+            Some(due) if self.plans.may(REFRESH, due, now, false) => {
+                self.plans.came(REFRESH, now, now + every, gap);
+            }
+            Some(_) => return self.refreshes,
+        }
+        self.next_refresh = Some(now + every);
+        self.refreshes += 1;
+        self.refreshes
+    }
 }
 
 /// An order waiting to go.
@@ -245,6 +275,31 @@ mod tests {
         assert_eq!((at(&gap, 3), at(&gap, 2)), (17.0, 27.0));
         // Back, it's put on at its own time.
         assert!(gap.may(1, 9.0, 9.0, false));
+    }
+
+    #[test]
+    fn strength_is_refreshed_on_its_own_turns_held_apart_from_plans() {
+        let mut turns = Turns::default();
+        assert_eq!(turns.refreshes(0.0, 10.0, 2.0), 1);
+        // The first doesn't hold the first plans back.
+        assert!(turns.plans.may(1, 0.0, 0.0, true));
+        // A plan put on at 9 holds the refresh due at 10 the gap after.
+        turns.plans.came(1, 0.0, 9.0, 2.0);
+        assert!(turns.plans.may(1, 9.0, 9.0, false));
+        assert_eq!(turns.refreshes(9.0, 10.0, 2.0), 1);
+        turns.plans.came(1, 9.0, 30.0, 2.0);
+        assert_eq!(turns.refreshes(10.0, 10.0, 2.0), 1);
+        assert!(!turns.plans.may(1, 30.0, 10.0, false));
+        assert_eq!(turns.refreshes(11.0, 10.0, 2.0), 2);
+        assert!(!turns.plans.may(1, 30.0, 11.0, false));
+        // The next is due 10 seconds after it came, and put back by an
+        // out-of-turn plan.
+        assert_eq!(at(&turns.plans, REFRESH), 21.0);
+        turns.plans.hurry(1, 20.0, 2.0);
+        assert_eq!(
+            (at(&turns.plans, 1), at(&turns.plans, REFRESH)),
+            (22.0, 24.0)
+        );
     }
 
     #[test]
