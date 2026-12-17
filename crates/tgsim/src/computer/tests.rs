@@ -2600,6 +2600,82 @@ fn a_regiment_with_a_member_that_cant_move_counts_as_static_strength() {
     assert!(enemy_static[0] > 0.0);
 }
 
+/// Player 1's static strength in each half, with a house of its own in
+/// each place `houses` names, changed by `change`.
+fn statically_pictured(houses: &[[f32; 2]], change: impl Fn(&mut World)) -> Vec<f32> {
+    let houses: Vec<_> = (houses.iter().enumerate())
+        .map(|(i, &at)| testing::building(90 + i as u32, 1, at))
+        .collect();
+    let mut w = testing::with_buildings(testing::open_ground(), &houses);
+    halves(&mut w);
+    rate(&mut w, "house", 50.0);
+    change(&mut w);
+    super::picture::Picture::new(&w, 1, &mut Vec::new()).friendly_static
+}
+
+#[test]
+fn a_building_spreads_its_strength_as_far_as_its_defence_controls() {
+    let left = [[10.0, 40.0]];
+    let alone = statically_pictured(&left, |_| {});
+    assert!(alone[0] > 0.0);
+    assert_eq!(alone[1], 0.0);
+    // Its defence's control range reaches the other half, however short
+    // its guard zone.
+    let defended = statically_pictured(&left, |w| {
+        w.buildings[0].fighter.notice = Some(1000.0);
+        w.rules.guard_zones.insert(Id::from("house"), 1.0);
+    });
+    assert!(defended[1] > 0.0);
+    // With no defence, its guard zone reaches as far.
+    let guarded = statically_pictured(&left, |w| {
+        w.rules.guard_zones.insert(Id::from("house"), 1000.0);
+    });
+    assert_eq!(guarded, defended);
+    // One a regiment unpacked into spreads by its regiment's, one a lone
+    // truck unpacked into by its own.
+    let unpacked = |lone: bool| {
+        statically_pictured(&left, |w| {
+            w.buildings[0].fighter.notice = Some(1000.0);
+            let truck = w.add_organization(&testing::truck());
+            w.organizations[truck].unpacked_into = Some(0);
+            w.buildings[0].unpacked_from = Some(truck);
+            w.organizations[truck].control_range = 0.0;
+            if !lone {
+                w.organizations[truck].template = Id::from("regiment");
+            }
+            assert_eq!(w.lone(truck), lone);
+        })
+    };
+    assert_eq!(unpacked(false)[1], 0.0);
+    assert_eq!(unpacked(true), defended);
+}
+
+#[test]
+fn a_regiment_whose_building_is_packing_up_stands_as_a_building_does() {
+    let mut w = testing::with_buildings(
+        testing::open_ground(),
+        &[testing::building(9, 1, [10.0, 40.0])],
+    );
+    let truck = w.add_organization(&testing::truck());
+    w.organizations[truck].unpacked_into = Some(0);
+    assert!(!super::picture::fixed(&w, truck));
+    w.buildings[0].packing = Some((0.0, 5.0));
+    assert!(super::picture::fixed(&w, truck));
+}
+
+#[test]
+fn a_citys_buildings_spread_their_strength_from_its_centre() {
+    let (left, right) = ([10.0, 40.0], [70.0, 40.0]);
+    let apart = statically_pictured(&[left, right], |_| {});
+    assert!(apart[0] > 0.0 && apart[1] > 0.0);
+    let city = statically_pictured(&[left, right], |w| {
+        w.buildings[0].zone = Some(10.0);
+        w.buildings[0].members = vec![w.buildings[1].id];
+    });
+    assert!((city[0] - apart[0] - apart[1]).abs() < 1e-3, "{city:?}");
+    assert_eq!(city[1], 0.0);
+}
+
 #[test]
 fn an_enemy_regiment_that_cant_move_blocks_the_way_as_a_building_does() {
     let blocks = |fixed: bool| {
