@@ -585,12 +585,12 @@ impl World {
         let offset = |p: usize| organization.offset_of(p);
         let nearest = self.recruiter(r);
         // Out of a building it comes as a recruit does: made at one point
-        // and by way of another.
+        // and walking out by way of another.
         let points = nearest.and_then(|b| {
             let point = |offset| deploy_point(b.position, b.facing, offset);
-            Some((point(b.deploy?.creation), point(b.deploy?.deployment)))
+            Some((b.id, point(b.deploy?.creation), point(b.deploy?.deployment)))
         });
-        let out = points.map(|(creation, _)| creation);
+        let out = points.map(|(_, creation, _)| creation);
         let mut u = organization.units[p];
         // Its own place in the formation round the regiment's position, or
         // the nearest spot round it with room to stand.
@@ -643,16 +643,17 @@ impl World {
         unit.health = full;
         unit.stand_at(stand, facing);
         match points {
-            Some((creation, deployment)) => {
-                // Straight out to the deployment point, then by a way
-                // found from there.
-                self.units[u].position = deployment;
-                let mut way = (self.plan(u, place, true, true)).map_or(Vec::new(), |r| r.points);
-                way.push(deployment);
+            Some((out_of, creation, deployment)) => {
+                // Untested to the deployment point, and only from there to
+                // its place ([supply#replacement-appears]).
                 let unit = &mut self.units[u];
-                unit.position = creation;
-                unit.take(way, true);
+                unit.take(vec![deployment], true);
                 unit.end_facing = facing;
+                (unit.walking_out, unit.walked_out_of, unit.rejoins) = (true, Some(out_of), true);
+                (unit.stepped_from, unit.walk_out_checks) = (Some((creation, facing)), 0);
+                if let Some(b) = self.buildings.iter_mut().find(|b| b.id == out_of) {
+                    b.walkers.sent(1);
+                }
             }
             None => self.take_place(u, place, facing, true),
         }
@@ -1142,13 +1143,14 @@ mod tests {
     #[test]
     fn replacements_leave_a_building_by_its_deployment_point() {
         let mut w = division();
-        // The house recruits its kind, 6 to its left, within its reach.
+        // The house recruits its kind, within its reach, its deployment point
+        // short of the member's place.
         w.rules
             .recruit_lists
             .insert(Id::from("house"), vec![Id::from("company")]);
         w.buildings[0].deploy = Some(DeployPoints {
             creation: [0.0, 0.0],
-            deployment: [-6.0, 0.0],
+            deployment: [-6.0, -4.0],
         });
         let lost = w.organizations[1].units[2];
         let id = w.units[lost].id;
@@ -1158,12 +1160,56 @@ mod tests {
             w.tick();
         }
         let b = &w.buildings[0];
-        let out = deploy_point(b.position, b.facing, [-6.0, 0.0]);
+        let out = deploy_point(b.position, b.facing, [-6.0, -4.0]);
         assert!(near(w.units[lost].position, b.position));
-        assert_eq!(w.units[lost].course.path.last(), Some(&out));
-        assert!(w.units[lost].course.path.len() > 1);
+        // It walks out, as a recruit does, to the deployment point alone,
+        // the building unloading meanwhile.
+        assert_eq!(w.units[lost].course.path, vec![out]);
+        assert!(w.units[lost].walking_out);
+        assert_eq!(w.units[lost].walked_out_of, Some(w.buildings[0].id));
+        let unloading = 38;
+        let house = crate::targets::Thing::Building(0);
+        assert!(w.in_trigger_state(house, unloading));
         // A new thing, not the dead one.
         assert_ne!(w.units[lost].id, id);
+        // Only from there does it go to its place.
+        run_until(&mut w, 30.0, |w| !w.units[lost].walking_out);
+        assert!(w.units[lost].alive());
+        let place = w.organizations[1].place_of(2);
+        assert!(near(w.units[lost].position, out) && !near(out, place));
+        assert_eq!(w.units[lost].course.goal, Some(place));
+        run(&mut w, 1.0);
+        assert!(!w.in_trigger_state(house, unloading));
+    }
+
+    #[test]
+    fn a_replacement_walked_out_goes_after_its_regiment_on_the_move() {
+        let mut w = division();
+        w.rules
+            .recruit_lists
+            .insert(Id::from("house"), vec![Id::from("company")]);
+        w.buildings[0].deploy = Some(DeployPoints {
+            creation: [0.0, 0.0],
+            deployment: [-6.0, -4.0],
+        });
+        let lost = w.organizations[1].units[2];
+        w.units[lost].die(0.0);
+        w.apply(1, Command::Attach { organization: 1 }).unwrap();
+        let to = w.organizations[1].position;
+        w.order_move(1, [to[0], to[1] + 40.0], None);
+        while !w.units[lost].alive() {
+            w.tick();
+        }
+        assert!(w.units[lost].walking_out);
+        // The regiment going on its way doesn't cut its walk short.
+        run_until(&mut w, 30.0, |w| !w.units[lost].walking_out);
+        let b = &w.buildings[0];
+        assert!(near(
+            w.units[lost].position,
+            deploy_point(b.position, b.facing, [-6.0, -4.0])
+        ));
+        assert!(w.underway(1));
+        assert_eq!(w.units[lost].errand, Some(crate::astray::Errand::Rejoin));
     }
 
     #[test]

@@ -315,7 +315,7 @@ impl Unit {
     pub(crate) fn take(&mut self, path: Vec<[f32; 2]>, exact: bool) {
         // Being sent somewhere is a new order, which bombarding gives way to.
         self.shelling = None;
-        (self.walking_out, self.walked_out_of) = (false, None);
+        (self.walking_out, self.walked_out_of, self.rejoins) = (false, None, false);
         // Setting off cuts short what it's using, rather than waiting on it.
         if !path.is_empty() {
             self.drop_use();
@@ -343,9 +343,10 @@ impl Unit {
         let same = self.course.goal == Some(goal);
         let (walking_out, kept_up) = (self.walking_out && same, self.kept_up.filter(|_| same));
         let walked_out_of = self.walked_out_of.filter(|_| same);
+        let rejoins = self.rejoins && same;
         self.take(route.points, exact);
         (self.walking_out, self.kept_up) = (walking_out, kept_up);
-        self.walked_out_of = walked_out_of;
+        (self.walked_out_of, self.rejoins) = (walked_out_of, rejoins);
         self.course.goal = Some(goal);
         (self.course.stage, self.course.straight) = (route.stage, route.straight);
         self.course.stage_area = route.area;
@@ -1177,7 +1178,9 @@ impl World {
             let route = self.organizations[r].route.clone();
             for (u, place) in self.destination_places(r) {
                 let unit = &self.units[u];
-                if u == l || !unit.alive() || unit.astray.is_some() {
+                // Only an order cuts short a member's walk out, not the
+                // regiment going on its way.
+                if u == l || !unit.alive() || unit.astray.is_some() || unit.walking_out {
                     continue;
                 }
                 let inside = zone.holds(unit.position);
