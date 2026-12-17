@@ -27,10 +27,7 @@ enum Why {
 /// with why they differ. The first that a path holds is the one it's put
 /// down to, so those naming templates go first.
 const KNOWN: &[(&str, Why)] = &[
-    ("things[gbr_transport_air]", Why::Issue(975)),
-    ("things[rocket_projectile]", Why::Issue(975)),
-    ("things[grenade0", Why::Issue(975)),
-    ("things[mortar0", Why::Issue(975)),
+    ("things[gbr_transport_air]", Why::Issue(1168)),
     ("placement.remembered", Why::Issue(974)),
     ("placement.seen_by", Why::Issue(974)),
     (

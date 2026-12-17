@@ -185,6 +185,9 @@ pub struct Projectile {
     pub fired: f32,
     /// Whether it was fired as bombardment.
     bombard: bool,
+    /// The thing id of the saved shell it carries on from, if it does: a
+    /// save writes it back over that shell's record, under the same id.
+    pub saved_as: Option<u32>,
 }
 
 impl Projectile {
@@ -2377,7 +2380,7 @@ digest!(told::Told {
     at
 });
 
-digest!(Projectile { from, by, weapon, damage, target, regiment, set_off, at, lands, fired, bombard } skip {
+digest!(Projectile { from, by, weapon, damage, target, regiment, set_off, at, lands, fired, bombard, saved_as } skip {
     // Its firer's template's.
     shot,
 });
