@@ -255,6 +255,13 @@ impl<'w> Picture<'w> {
                 spread(&mut self.allied, &travel, value, reach, reach, exponent);
             }
         }
+        // A city's buildings spread from its centre.
+        let mut centres = HashMap::new();
+        for (c, centre) in world.buildings.iter().enumerate() {
+            if centre.zone.is_some() && !centre.gone() {
+                centres.extend(centre.members.iter().map(|&id| (id, c)));
+            }
+        }
         for b in 0..world.buildings.len() {
             let building = &world.buildings[b];
             if !building.standing() {
@@ -265,14 +272,13 @@ impl<'w> Picture<'w> {
             if self.enemy_of(owner) {
                 value *= learnt(Piece::Building(b));
             }
-            let region = world.regions.at(building.position);
+            let from = centres.get(&building.id).copied().unwrap_or(b);
+            let region = world.regions.at(world.buildings[from].position);
             let sided = self.friend_of(owner) || self.enemy_of(owner);
             let (Some(region), true, true) = (region, sided, value > 0.0) else {
                 continue;
             };
-            let range = (world.rules.guard_zones.get(&building.template))
-                .copied()
-                .unwrap_or(0.0);
+            let range = static_reach(world, b);
             let travel = self.land_travel(region);
             self.spread_static(owner, &travel, value, range);
         }
@@ -468,9 +474,24 @@ pub(super) fn ours(world: &World, player: u32, r: usize) -> bool {
 }
 
 /// Whether the organization at `r` stands as a building does: one of its
-/// members can't move, or it's unpacking.
+/// members can't move, or it's unpacking or packing up.
 pub(super) fn fixed(world: &World, r: usize) -> bool {
-    world.unpacking(r) || world.survivors(r).any(|u| world.units[u].speed_max <= 0.0)
+    let packing = (world.organizations[r].unpacked_into)
+        .is_some_and(|b| world.buildings[b].packing.is_some());
+    world.unpacking(r) || packing || world.survivors(r).any(|u| world.units[u].speed_max <= 0.0)
+}
+
+/// How far the building at `b` spreads its static strength: its
+/// defence's control range, its regiment's if it stands as one, else its
+/// guard zone's (`computer-players#influence-reach`).
+fn static_reach(world: &World, b: usize) -> f32 {
+    let building = &world.buildings[b];
+    (world
+        .stood_as(b)
+        .map(|r| world.organizations[r].control_range))
+    .or(building.fighter.notice)
+    .or_else(|| world.rules.guard_zones.get(&building.template).copied())
+    .unwrap_or(0.0)
 }
 
 /// The enemy things `player`'s side knows of now, with `seen_units` the
