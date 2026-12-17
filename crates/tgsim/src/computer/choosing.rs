@@ -133,6 +133,7 @@ impl<'a> Board<'a> {
             .collect();
         let linked = linked_goals(&goals, &steps, combat);
         let airfields = air::airfields(picture);
+        let recon_fields = air::recon_fields(picture);
         let reaches = bombard_reaches(picture);
         let all: Vec<Member> = (picture.organizations.iter())
             .map(|&r| Member::Organization(r))
@@ -141,10 +142,15 @@ impl<'a> Board<'a> {
                     .filter(|m| reaches.contains_key(m)),
             )
             .chain(airfields.iter().map(|&(b, _)| Member::AttackGroup(b)))
+            .chain(recon_fields.iter().map(|&(b, _)| Member::ReconGroup(b)))
             .collect();
         let units = member_facts(picture, combat, &all);
         let slot = (all.iter().enumerate()).map(|(i, &m)| (m, i)).collect();
-        let fits = goal_fits(planner, picture, &goals, &all, &airfields, &reaches);
+        let fields = Fields {
+            attack: &airfields,
+            recon: &recon_fields,
+        };
+        let fits = goal_fits(planner, picture, &goals, &all, fields, &reaches);
         let mut board = Board {
             planner,
             picture,
@@ -667,7 +673,17 @@ impl<'a> Board<'a> {
                     });
                 }
             }
-            Work::Explore { to } => {
+            Work::Explore { to, .. } => {
+                // Recon still out is left to come home before it's sent again.
+                for &m in &self.members[g] {
+                    let Member::ReconGroup(b) = m else { continue };
+                    if !air::recon_out(world, b) {
+                        given.push(Command::AirRecon {
+                            base: crate::Target::Building(b),
+                            at: *to,
+                        });
+                    }
+                }
                 for (m, r) in organizations(&self.members[g]) {
                     let again = self.planner.served(m) == Some(&goal.key)
                         && crate::within(world.destination(r), *to, STILL_HEADED * 4.0);
@@ -815,7 +831,7 @@ fn queue_at(goal: &Goal) -> Option<usize> {
 fn organizations(members: &[Member]) -> impl Iterator<Item = (Member, usize)> + '_ {
     members.iter().filter_map(|&m| match m {
         Member::Organization(r) => Some((m, r)),
-        Member::Building(_) | Member::AttackGroup(_) => None,
+        Member::Building(_) | Member::AttackGroup(_) | Member::ReconGroup(_) => None,
     })
 }
 
@@ -834,7 +850,8 @@ fn fight_fit(planner: &Planner, picture: &Picture, goal: &Goal, region: usize, m
     }
 }
 
-/// How unit `m` fits explore `goal` in `region`.
+/// How unit `m` fits explore `goal` in `region`: an organization that
+/// explores, by how long it takes to get there.
 fn explore_fit(planner: &Planner, picture: &Picture, goal: &Goal, region: usize, m: Member) -> Fit {
     let Member::Organization(r) = m else {
         return Fit::default();
@@ -845,6 +862,31 @@ fn explore_fit(planner: &Planner, picture: &Picture, goal: &Goal, region: usize,
         serves: world.explores(r) && world.organizations[r].unpacks.is_none(),
         seconds: liking::travel_time(picture, r, region),
         preference,
+        combat: 0.0,
+    }
+}
+
+/// How unit `m` fits air recon `goal` at `to`: an airfield's recon group,
+/// by how long its planes take to fly there. One whose recon is still out
+/// stays with the goal it went for.
+fn recon_fit(
+    planner: &Planner,
+    picture: &Picture,
+    goal: &Goal,
+    to: [f32; 2],
+    fields: &[(usize, f32)],
+    m: Member,
+) -> Fit {
+    let Member::ReconGroup(b) = m else {
+        return Fit::default();
+    };
+    let world = picture.world;
+    let speed = (fields.iter().find(|&&(a, _)| a == b)).map_or(0.0, |&(_, s)| s);
+    let out = air::recon_out(world, b) && planner.served(m) != Some(&goal.key);
+    Fit {
+        serves: !out,
+        seconds: crate::distance(world.buildings[b].position, to) / speed.max(f32::MIN_POSITIVE),
+        preference: liking::Preference::default(),
         combat: 0.0,
     }
 }
@@ -929,7 +971,7 @@ fn member_facts(picture: &Picture, combat: &tgdata::sai::Combat, all: &[Member])
                     at: world.centre(r),
                 }
             }
-            Member::Building(b) | Member::AttackGroup(b) => Facts {
+            Member::Building(b) | Member::AttackGroup(b) | Member::ReconGroup(b) => Facts {
                 strength: 0.0,
                 builder: false,
                 region: picture.region(world.buildings[b].position),
@@ -939,13 +981,21 @@ fn member_facts(picture: &Picture, combat: &tgdata::sai::Combat, all: &[Member])
         .collect()
 }
 
+/// Its side's airfields with an attack group and with a recon group, each
+/// with that group's speed.
+#[derive(Clone, Copy)]
+struct Fields<'a> {
+    attack: &'a [(usize, f32)],
+    recon: &'a [(usize, f32)],
+}
+
 /// How well each of `all` fits each goal.
 fn goal_fits(
     planner: &Planner,
     picture: &Picture,
     goals: &[Goal],
     all: &[Member],
-    airfields: &[(usize, f32)],
+    fields: Fields,
     reaches: &HashMap<Member, f32>,
 ) -> Vec<Vec<Fit>> {
     (goals.iter())
@@ -953,14 +1003,17 @@ fn goal_fits(
             Work::Force { region, .. } => (all.iter())
                 .map(|&m| fight_fit(planner, picture, goal, *region, m))
                 .collect(),
-            Work::Explore { to } => match picture.region(*to) {
+            Work::Explore { to, by_air: true } => (all.iter())
+                .map(|&m| recon_fit(planner, picture, goal, *to, fields.recon, m))
+                .collect(),
+            Work::Explore { to, by_air: false } => match picture.region(*to) {
                 Some(region) => (all.iter())
                     .map(|&m| explore_fit(planner, picture, goal, region, m))
                     .collect(),
                 None => vec![Fit::default(); all.len()],
             },
             Work::AirAttack { at, .. } => (all.iter())
-                .map(|&m| air_fit(planner, picture, goal, *at, airfields, m))
+                .map(|&m| air_fit(planner, picture, goal, *at, fields.attack, m))
                 .collect(),
             Work::Bombard { target, at, seen } => (all.iter())
                 .map(|&m| bombard_fit(planner, picture, goal, (*target, *at, *seen), reaches, m))
@@ -1105,6 +1158,6 @@ fn bombard_fit(
                 combat: combat_value(world, Piece::Building(b)),
             }
         }
-        Member::AttackGroup(_) => Fit::default(),
+        Member::AttackGroup(_) | Member::ReconGroup(_) => Fit::default(),
     }
 }

@@ -39,6 +39,8 @@ pub(super) enum Key {
     /// Defending a unit an ally flared.
     DefendThing(Piece),
     Explore(u32),
+    /// The nth air recon goal.
+    AirRecon(u32),
     Recover(usize),
     AirAttack(Piece),
     Bombard(Piece),
@@ -63,7 +65,7 @@ impl Key {
             Key::Defend(_) => "DEFEND_REGION",
             Key::AttackThing(_) => "ATTACK_ACTOR",
             Key::DefendThing(_) => "DEFEND_ACTOR",
-            Key::Explore(_) => "EXPLORE",
+            Key::Explore(_) | Key::AirRecon(_) => "EXPLORE",
             Key::Recover(_) => "RECOVER",
             Key::AirAttack(_) => "AIR_ATTACK",
             Key::Bombard(_) => "BOMBARD",
@@ -92,6 +94,8 @@ pub(super) enum Member {
     Building(usize),
     /// The attack group of the building at this index.
     AttackGroup(usize),
+    /// The recon group of the building at this index.
+    ReconGroup(usize),
 }
 
 /// A goal as one planning think weighs it.
@@ -146,8 +150,8 @@ pub(super) enum Work {
     /// the goals above it are paid for.
     Gift { to: u32, amount: f32 },
     /// The organization that likes exploring best, sent to explore at
-    /// `to`.
-    Explore { to: [f32; 2] },
+    /// `to`; or, `by_air`, an airfield's recon group sent there.
+    Explore { to: [f32; 2], by_air: bool },
     /// An airfield's attack group, sent at `target`, aimed at `at`: the
     /// target itself when it's seen, else where it was last.
     AirAttack {
@@ -301,7 +305,7 @@ impl Planner {
     pub(super) fn serving_organizations(&self) -> impl Iterator<Item = usize> + '_ {
         self.serving.keys().filter_map(|m| match *m {
             Member::Organization(r) => Some(r),
-            Member::Building(_) | Member::AttackGroup(_) => None,
+            Member::Building(_) | Member::AttackGroup(_) | Member::ReconGroup(_) => None,
         })
     }
 

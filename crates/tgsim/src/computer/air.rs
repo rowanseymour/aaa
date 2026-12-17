@@ -1,5 +1,5 @@
 //! Air attack goals: one on each enemy thing it knows of, carried out by
-//! an airfield's attack group.
+//! an airfield's attack group; and what's known of its airfields.
 
 use std::collections::HashMap;
 
@@ -138,12 +138,22 @@ fn resupplying(picture: &Picture, piece: Piece) -> bool {
 /// The buildings of its side that can send air attacks, each with its
 /// attack group's speed.
 pub(super) fn airfields(picture: &Picture) -> Vec<(usize, f32)> {
+    with_group(picture, AirJob::Offensive)
+}
+
+/// The buildings of its side that can send air recon, each with its recon
+/// group's speed.
+pub(super) fn recon_fields(picture: &Picture) -> Vec<(usize, f32)> {
+    with_group(picture, AirJob::Recon)
+}
+
+/// The buildings of its side with a group for `job`, each with the speed
+/// of its slowest planes.
+fn with_group(picture: &Picture, job: AirJob) -> Vec<(usize, f32)> {
     let world = picture.world;
     (picture.buildings.iter().copied())
         .filter_map(|b| {
-            let group = world
-                .airfield(crate::Target::Building(b))?
-                .group(AirJob::Offensive)?;
+            let group = world.airfield(crate::Target::Building(b))?.group(job)?;
             let speeds = (group.templates.iter())
                 .filter_map(|t| world.rules.raisable.get(t))
                 .flat_map(|o| o.members.iter().map(|m| m.speed));
@@ -159,6 +169,16 @@ pub(super) fn attack_out(world: &World, b: usize) -> bool {
     (world.sorties.iter()).any(|s| {
         s.airfield == crate::Target::Building(b)
             && matches!(s.job, crate::Job::Attack(_))
+            && !s.stage.over()
+    })
+}
+
+/// Whether the building at `b`'s air recon is still out, its planes not
+/// all home.
+pub(super) fn recon_out(world: &World, b: usize) -> bool {
+    (world.sorties.iter()).any(|s| {
+        s.airfield == crate::Target::Building(b)
+            && matches!(s.job, crate::Job::Recon(_))
             && !s.stage.over()
     })
 }

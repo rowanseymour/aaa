@@ -32,6 +32,7 @@ fn mood() -> Ego {
     ego.goal_engine.recruiting.candidate_fuzziness = 0.0;
     ego.goal_engine.unpacking.fuzzy_factor = 0.0;
     ego.goal_engine.exploration.deep_goals.fuzzy_factor = 0.0;
+    ego.goal_engine.exploration.air_recon_goals.fuzzy_factor = 0.0;
     // However little it earns.
     ego.goal_engine.recruiting.insufficient_income_level = f32::MIN;
     // Its worlds have no supply, which isn't to raise its attacks.
@@ -1103,6 +1104,81 @@ fn an_air_attack_cut_from_its_orders_doesnt_count_as_sent() {
     assert_eq!(air_attacks(&q.thought(&w, 1)).len(), 1);
 }
 
+fn air_recons(orders: &[Command]) -> Vec<&Command> {
+    (orders.iter())
+        .filter(|c| matches!(c, Command::AirRecon { .. }))
+        .collect()
+}
+
+/// A mood with one air recon goal and no deep explore goals.
+fn air_recon_mood() -> Ego {
+    let mut ego = mood();
+    let exploration = &mut ego.goal_engine.exploration;
+    exploration.deep_goals.num_goals = 0;
+    exploration.air_recon_goals.num_goals = 1;
+    ego
+}
+
+/// [`airfield`] under full fog, each side seeing what it does.
+fn fogged_airfield() -> World {
+    let mut w = airfield(100.0);
+    w.set_fog(tgdata::FogSetting::Full);
+    w.tick();
+    w
+}
+
+#[test]
+fn it_sends_air_recon_from_its_airfield_to_explore() {
+    use crate::airfields::tests::BASE;
+    let w = fogged_airfield();
+    let mut p = planner(vec![air_recon_mood()]);
+    let orders = p.thought(&w, 1);
+    let region = p.fighting.exploring(Key::AirRecon(0)).expect("a region");
+    let recon = Command::AirRecon {
+        base: BASE,
+        at: w.regions.regions[region].centre,
+    };
+    assert_eq!(air_recons(&orders), [&recon], "{orders:?}");
+}
+
+#[test]
+fn a_side_with_no_recon_group_makes_no_air_recon_goal() {
+    let mut w = fogged_airfield();
+    for field in w.rules.airfields.values_mut() {
+        (field.groups).retain(|g| !g.jobs.contains(&tgdata::AirJob::Recon));
+    }
+    let mut p = planner(vec![air_recon_mood()]);
+    assert!(air_recons(&p.thought(&w, 1)).is_empty());
+    assert_eq!(p.fighting.exploring(Key::AirRecon(0)), None);
+}
+
+#[test]
+fn an_airfield_sends_no_more_recon_while_its_recon_is_out() {
+    let mut w = fogged_airfield();
+    let mut p = planner(vec![air_recon_mood()]);
+    let orders = p.thought(&w, 1);
+    assert_eq!(air_recons(&orders).len(), 1);
+    for order in orders {
+        w.apply(1, order).unwrap();
+    }
+    assert!(w.sorties.iter().any(|s| matches!(s.job, crate::Job::Recon(_))));
+    w.time += 30.0;
+    assert!(air_recons(&p.thought(&w, 1)).is_empty());
+}
+
+#[test]
+fn a_ground_explore_goal_takes_no_aircraft() {
+    let w = fogged_airfield();
+    let mut ego = air_recon_mood();
+    let exploration = &mut ego.goal_engine.exploration;
+    (
+        exploration.deep_goals.num_goals,
+        exploration.air_recon_goals.num_goals,
+    ) = (1, 0);
+    let mut p = planner(vec![ego]);
+    assert!(air_recons(&p.thought(&w, 1)).is_empty());
+}
+
 /// Player 1's mortarman at 10,10 worth 50, its mortar reaching `range`, and
 /// player 2's house at 10,30, in two halves of the map.
 fn mortar_and_house(range: f32) -> World {
@@ -1634,7 +1710,7 @@ fn it_explores_where_an_enemy_building_it_has_never_seen_stands() {
     ) = (200.0, true);
     let mut p = planner(vec![ego.clone()]);
     p.thought(&w, 1);
-    assert_eq!(p.fighting.exploring(0), Some(1));
+    assert_eq!(p.fighting.exploring(Key::Explore(0)), Some(1));
     // Counting none of it, it has nowhere to go.
     ego.goal_engine
         .exploration
@@ -1642,7 +1718,7 @@ fn it_explores_where_an_enemy_building_it_has_never_seen_stands() {
         .intuition_count_other_buildings = false;
     let mut p = planner(vec![ego]);
     p.thought(&w, 1);
-    assert_eq!(p.fighting.exploring(0), None);
+    assert_eq!(p.fighting.exploring(Key::Explore(0)), None);
 }
 
 #[test]
@@ -1673,13 +1749,13 @@ fn an_explore_flare_draws_its_explorer() {
     // Without it, the unexplored half draws it.
     let mut p = planner(vec![ego.clone()]);
     p.thought(&w, 1);
-    assert_eq!(p.fighting.exploring(0), Some(1));
+    assert_eq!(p.fighting.exploring(Key::Explore(0)), Some(1));
     let here = w.centre(0);
     w.apply(3, flare("team_explore", None, crate::FlareAim::Place(here)))
         .unwrap();
     let mut p = planner(vec![ego]);
     p.thought(&w, 1);
-    assert_eq!(p.fighting.exploring(0), Some(0));
+    assert_eq!(p.fighting.exploring(Key::Explore(0)), Some(0));
 }
 
 /// Whether player 1's rifleman is sent to the building at [60, 60].
