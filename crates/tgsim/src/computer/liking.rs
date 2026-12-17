@@ -456,18 +456,29 @@ impl Default for Preference {
 
 /// What goal kind `kind`'s preferences make of the organization at `r`.
 pub(super) fn preference(ego: &Ego, world: &World, kind: &str, r: usize) -> Preference {
-    let mut out = Preference::default();
-    let Some(weights) = ego.goal_engine.weights(kind) else {
-        return out;
-    };
-    let o = &world.organizations[r];
     let members: Vec<&Id> = world
         .survivors(r)
         .map(|u| &world.units[u].template)
         .collect();
+    preference_of(ego, world, kind, &world.organizations[r].template, &members)
+}
+
+/// What goal kind `kind`'s preferences make of the building at `b`, which
+/// they match as they would a company with no members.
+pub(super) fn building_preference(ego: &Ego, world: &World, kind: &str, b: usize) -> Preference {
+    preference_of(ego, world, kind, &world.buildings[b].template, &[])
+}
+
+/// What goal kind `kind`'s preferences make of a thing of template `own`
+/// with `members`.
+fn preference_of(ego: &Ego, world: &World, kind: &str, own: &Id, members: &[&Id]) -> Preference {
+    let mut out = Preference::default();
+    let Some(weights) = ego.goal_engine.weights(kind) else {
+        return out;
+    };
     for (i, p) in weights.actor_preference.iter().enumerate() {
         let fits = |t: &Id| matches(world, &[t], p.actor_ids.as_ref(), p.property_ids.as_ref());
-        let own = fits(&o.template);
+        let own = fits(own);
         let count = members.iter().filter(|t| fits(t)).count();
         if !own && count == 0 {
             continue;

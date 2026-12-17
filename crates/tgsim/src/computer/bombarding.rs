@@ -2,6 +2,7 @@
 //! shelling, carried out by a bombarder already in reach of it.
 
 use super::air::fighting;
+use super::choosing::building_bombard_reach;
 use super::fighting::piece_worth;
 use super::flares::attack_on;
 use super::liking::Parts;
@@ -11,7 +12,9 @@ use super::planner::{Goal, Key, Planner, Work};
 pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let world = picture.world;
     // Nothing to look for without anything that bombards.
-    if !(picture.organizations.iter()).any(|&r| world.bombards_at_all(r)) {
+    if !(picture.organizations.iter()).any(|&r| world.bombards_at_all(r))
+        && !(picture.buildings.iter()).any(|&b| building_bombard_reach(world, b).is_some())
+    {
         return Vec::new();
     }
     let ego = planner.ego();
