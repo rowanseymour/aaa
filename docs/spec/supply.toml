@@ -510,6 +510,15 @@ The regiment remembers who bombarded it: the attacker's regiment when the attack
 '''
 
 [[topic.rule]]
+id = "bombarded-buildings"
+tags = ["code", "data"]
+text = '''
+Buildings are remembered by the same rule, with the same lengths:
+- a Division HQ's building, unpacked, packing or unpacking, is its regiment's member and leader, so always standing with it: a hit on it is remembered against the regiment, as a hit on the truck is, never against the building. The regiment counts as bombarded ([computer players](computer-players.toml#answering-bombardment)), but it keeps nothing out of supply: a Division HQ regiment is never judged for supply ([supply-used](#supply-used)), and the building's own supply is judged as a building's;
+- any other building (a Corps HQ, a depot, a bunker, a factory) belongs to no regiment and is remembered against itself. That puts it under siege for as long ([buildings](buildings.toml#under-siege-conditions)) and makes the computer player answer it, but never touches its supply: a building's supply is decided only as [building-in-supply](#building-in-supply) and [unpacking-building-in-supply](#unpacking-building-in-supply) say.
+'''
+
+[[topic.rule]]
 id = "bombarder-forgotten"
 tags = ["code"]
 text = '''A bombarder is forgotten once its time plus its length has passed, or when it no longer exists. Forgetting happens at the bombarder's next once-a-second think, and the regiment is judged in supply again at its own next once-a-second supply check after that: so it's back in supply between 0 and about 2 seconds after the length has run out, not on the instant.'''
