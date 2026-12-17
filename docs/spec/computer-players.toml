@@ -1244,7 +1244,23 @@ text = '''Bombarded: it flares the bombarders for attack, and a garrisoned build
 [[topic.rule]]
 id = "formations"
 tags = ["code", "data"]
-text = '''Formations: each regiment takes its goal's `[GoalFormation]` (or `[DefaultFormation]`): `combat_formation` when an enemy is fighting it in its region, `threatened_formation` when the enemy is at least `threatened_region_influence_ratio` (0.3) of its own strength there, else `unthreatened_formation`; it's changed only when different. AA: column by default, defensive on attack and defend goals, aggressive in combat.'''
+text = '''Formations: at each reacting think, every regiment of its side that it may order ([thing-control-off](#thing-control-off)) takes a formation from the `[GoalFormation]` entry whose `goal_IDS` is the goal it serves, else from `[DefaultFormation]` (a regiment on no goal, or on a goal with no entry, such as a retreating regiment on its recover goal): its `combat_formation`, `threatened_formation` or `unthreatened_formation`, by how its region stands for the side ([formation-threat](#formation-threat)). Only regiments: a lone unit never gets one, and in AA no ship or aircraft is a regiment. The order is given, as a person's would be ([orders-as-person](#orders-as-person)), only when that formation differs from the regiment's current one and its layout has it; otherwise nothing is sent. `stopped_formation` is null in both games' data, so it plays no part (the template says it would take over for a regiment that isn't moving).'''
+
+[[topic.rule]]
+id = "formations-aa"
+tags = ["data"]
+text = '''AA's data: `[DefaultFormation]` is `regiment_column` in all three cases; `DEFEND_REGION`, `DEFEND_ACTOR`, `ATTACK_REGION` and `ATTACK_ACTOR` have `regiment_defensive` when unthreatened or threatened and `regiment_aggressive` in combat. So in AA only combat or not matters, and a regiment on any other goal, or on none, marches in column whatever is around it.'''
+
+[[topic.rule]]
+id = "formation-threat"
+tags = ["code", "data"]
+text = '''
+How the region a regiment is in stands for its side, worked out at each reacting think:
+- combat, when a thing of a side at war with it (a unit, regiment or building) with combat value above 0 ([weighed-by-current-value](#weighed-by-current-value)), which the side sees or remembers, stands in that region or in any neighbouring region. Nobody needs to be fighting, and it needn't concern the regiment: a remembered enemy building with combat value in the next region is enough. Which things stand where, whether they're seen and their combat value are as they are at that think;
+- otherwise unthreatened, when its side's own influence in the region (mobile and static, not border; allies not counted) is above 0 and the enemies' (every side at war with it, mobile and static, not border) ÷ its own is below `threatened_region_influence_ratio` (0.3);
+- otherwise threatened: when that ratio is 0.3 or more, or when its side has no influence there, even with no enemy about.
+Both influences are its strength picture as last refreshed ([strength-refresh](#strength-refresh)), enemy things scaled by what it has learnt of them ([friendly-enemy-influence](#friendly-enemy-influence)); the regiment's own combat value doesn't come into it except as part of its side's influence.
+'''
 
 [[topic]]
 title = "Recovering"
