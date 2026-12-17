@@ -80,7 +80,6 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     }
     vec![Goal {
         key: Key::GeneralPower,
-        kind: "GENERAL_POWER",
         priority,
         cost: 0.0,
         work: Work::Orders(orders),
