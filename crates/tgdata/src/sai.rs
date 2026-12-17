@@ -673,6 +673,27 @@ pub struct Explore {
     pub time_since_last_scouted_exp: f32,
     #[default(200.0)]
     pub fuzzy_factor: f32,
+    /// What an explorer's speed, sight radius and combat value add to the
+    /// goal's worth: each × its `_mult`, to the power of its `_exp`.
+    #[default(20.0)]
+    pub move_rate_mult: f32,
+    #[default(1.0)]
+    pub move_rate_exp: f32,
+    #[default(5.0)]
+    pub sight_mult: f32,
+    #[default(1.0)]
+    pub sight_exp: f32,
+    /// Whether its combat value takes away from the worth, rather than
+    /// adds to it.
+    #[default(true)]
+    pub subtract_cv: bool,
+    #[default(1.0)]
+    pub cv_mult: f32,
+    #[default(1.0)]
+    pub cv_exp: f32,
+    /// What keeping last think's explorer adds to the goal's worth.
+    #[default(20.0)]
+    pub unit_inertia: f32,
 }
 
 /// How a distance scales a region's worth as a place to explore.

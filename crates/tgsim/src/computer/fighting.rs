@@ -21,7 +21,7 @@ pub(super) struct Memory {
     /// Where each organization it's sent to recover is headed.
     recovering_at: HashMap<usize, [f32; 2]>,
     /// The region each explore goal last chose.
-    exploring: HashMap<u32, usize>,
+    exploring: HashMap<Key, usize>,
     /// The organizations it's pulled back from a losing fight, each with
     /// the goal it left.
     retreating: HashMap<usize, Option<Key>>,
@@ -53,7 +53,7 @@ impl Memory {
 
     /// Keeps the region each explore goal carried out this think chose,
     /// forgetting those of the rest.
-    pub fn explored(&mut self, chosen: HashMap<u32, usize>) {
+    pub fn explored(&mut self, chosen: HashMap<Key, usize>) {
         self.exploring = chosen;
     }
 
@@ -71,10 +71,10 @@ impl Memory {
         }
     }
 
-    /// The region explore goal `n` last chose.
+    /// The region explore goal `key` last chose.
     #[cfg(test)]
-    pub fn exploring(&self, n: u32) -> Option<usize> {
-        self.exploring.get(&n).copied()
+    pub fn exploring(&self, key: Key) -> Option<usize> {
+        self.exploring.get(&key).copied()
     }
 }
 
@@ -584,8 +584,8 @@ fn critical(planner: &Planner, world: &World, r: usize) -> bool {
     morale_share(world, r) < planner.ego().goal_engine.recover.critical_morale
 }
 
-/// The mood's deep explore goals, each with the regions it has a reason
-/// to explore. Its explorer is chosen first, like any goal's units
+/// The mood's deep and air recon explore goals, each with the regions it
+/// has a reason to explore. Its explorer is chosen first, like any goal's units
 /// ([computer-players#explorer-choice]), and the region from these once
 /// it has one ([`explore_region`]).
 ///
@@ -595,17 +595,39 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     if world.fog.setting == tgdata::FogSetting::None {
         return Vec::new();
     }
-    let ego = planner.held_ego();
-    let kind = &ego.goal_engine.exploration.deep_goals;
     let island = world.regions.main_island().to_vec();
     if island.is_empty() {
         return Vec::new();
     }
+    let mut out = explore_kind(planner, picture, &island, false);
+    out.extend(explore_kind(planner, picture, &island, true));
+    out
+}
+
+/// The mood's settings for explore goals by air or by land.
+pub(super) fn explore_settings(ego: &Ego, by_air: bool) -> &tgdata::sai::Explore {
+    let exploration = &ego.goal_engine.exploration;
+    match by_air {
+        true => &exploration.air_recon_goals,
+        false => &exploration.deep_goals,
+    }
+}
+
+/// The explore goals carried out by air, each by a plane its side's recon
+/// groups fly, or else by an organization.
+fn explore_kind(
+    planner: &mut Planner,
+    picture: &Picture,
+    island: &[usize],
+    by_air: bool,
+) -> Vec<Goal> {
+    let ego = planner.held_ego();
+    let kind = explore_settings(&ego, by_air);
     let explore_flares = || (planner.flares.heeded().iter()).filter(|f| f.asks == Asks::Explore);
     let flare = strongest(explore_flares());
     let flared: Vec<usize> = explore_flares().filter_map(|f| f.region).collect();
     let share = kind.percent_to_count_region_explored;
-    let explored = explored_shares(picture, &island);
+    let explored = explored_shares(picture, island);
     let unexplored: Arc<Vec<bool>> = Arc::new(
         explored
             .iter()
@@ -621,6 +643,10 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let hidden = hidden(picture, kind);
     let mut out = Vec::new();
     for n in 0..kind.num_goals {
+        let key = match by_air {
+            true => Key::AirRecon(n),
+            false => Key::Explore(n),
+        };
         let priority = slid(kind, n, counted) + flare;
         // Each candidate with the largest of its reasons' bonuses.
         let mut bonuses: BTreeMap<usize, f32> = BTreeMap::new();
@@ -628,14 +654,14 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             let b = bonuses.entry(region).or_insert(f32::MIN);
             *b = b.max(bonus);
         };
-        if let Some(&r) = planner.fighting.exploring.get(&n) {
+        if let Some(&r) = planner.fighting.exploring.get(&key) {
             offer(r, kind.current_region_bonus);
         }
         for &r in &flared {
             offer(r, kind.flare_region_bonus);
         }
         for _ in 0..kind.num_random_candidates {
-            let r = *crate::pick(&island, planner.chance()).expect("not empty");
+            let r = *crate::pick(island, planner.chance()).expect("not empty");
             offer(r, kind.random_candidate_bonus);
         }
         for (&r, &count) in &hidden {
@@ -658,10 +684,10 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             unexplored: unexplored.clone(),
         };
         out.push(Goal {
-            key: Key::Explore(n),
+            key,
             priority,
             cost: 0.0,
-            work: Work::Explore { n, places },
+            work: Work::Explore { by_air, places },
         });
     }
     out
@@ -680,7 +706,8 @@ pub(super) struct Places {
     unexplored: Arc<Vec<bool>>,
 }
 
-/// Where explore goal `n` sends `explorer`: the candidate that scores
+/// Where explore goal `key` sends its explorer, which is at `explorer` (a
+/// plane at its own place while it flies, else at its base): the candidate that scores
 /// best above 0, or none, as always with no explorer
 /// ([computer-players#explore-region-score], [computer-players#explore-no-region]).
 ///
@@ -689,16 +716,17 @@ pub(super) struct Places {
 pub(super) fn explore_region(
     planner: &Planner,
     picture: &Picture,
-    n: u32,
+    key: &Key,
+    by_air: bool,
     places: &Places,
-    explorer: Option<usize>,
+    explorer: Option<[f32; 2]>,
 ) -> Option<usize> {
     let world = picture.world;
     let explorer = explorer?;
-    let kind = &planner.ego().goal_engine.exploration.deep_goals;
+    let kind = explore_settings(planner.ego(), by_air);
     let island = world.regions.main_island();
     let mut candidates = places.candidates.clone();
-    if let Some(r) = picture.region_of(explorer) {
+    if let Some(r) = picture.region(explorer) {
         let c = candidates.entry(r).or_insert((f32::MIN, places.spare_fuzz));
         c.0 = c.0.max(kind.actor_region_bonus);
     }
@@ -706,9 +734,9 @@ pub(super) fn explore_region(
     let last = planner
         .fighting
         .exploring
-        .get(&n)
+        .get(key)
         .map(|&r| picture.centre(r));
-    let actor = Some(world.centre(explorer));
+    let actor = Some(explorer);
     let mut best: Option<(f32, usize)> = None;
     for (region, (bonus, fuzz)) in candidates {
         if bonus <= 0.0 || !island.contains(&region) {

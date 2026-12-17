@@ -380,7 +380,7 @@ Each planning think, for every goal:
 
    travel factor × (V + S) × M
 
-   - V is the priority from steps 1 to 3 as it applies to those units: for fighting goals, and construct and unpack goals in contested regions ([construct-escorts](#construct-escorts)), how well they match the strength wanted ([How much strength it sends](#how-much-strength-it-sends)); for other goals the priority itself.
+   - V is the priority from steps 1 to 3 as it applies to those units: for fighting goals, and construct and unpack goals in contested regions ([construct-escorts](#construct-escorts)), how well they match the strength wanted ([How much strength it sends](#how-much-strength-it-sends)); for explore goals their own reckoning of the explorer ([explore-worth](#explore-worth)); for other goals the priority itself.
    - S and M come from the `[ActorPreference]` entries of the kind's `[GoalPriority]`. For each entry, a company matches if it or any of its members has the entry's `property_IDS` or is its `actor_IDS`. Its `value` is added to S once for a matching company with `count_value_once_per_company` (the default), else once for the company if it matches plus once for each matching member. Its `multiplier` multiplies M once for the whole goal with `count_multiplier_once_per_goal` (the default), else once per matching company with `count_multiplier_once_per_company`, else once per matching company and member. S is added even when V is 0.
    - The travel factor is (max(0.2, 1 − 0.8 × t ÷ `max_travel_time`))^`travel_time_exponent`, t being the average travel time to the goal (distance ÷ speed) of its units that can move (300 seconds and 2 in stock data). With no such unit t is 0 and the factor 1.
 5. A goal it can't afford ([Money](#money)) is worth 0.
@@ -408,7 +408,7 @@ text = '''Goals are taken in order of priority, highest first, after the random 
 [[topic.rule]]
 id = "one-goal-per-unit"
 tags = ["code"]
-text = '''A unit serves one goal at a time. Which goals a thing can serve depends on what it is (a repair goal takes only builders, a bombard goal only bombarders, and so on), and each of an airfield's groups of planes ([airfields](airfields.toml#stock-and-groups)) counts as a unit of its own: its attack group serves air attack goals, its recon group air recon. So one thing can be on the list for several kinds, and taking it for one takes it from the others.'''
+text = '''A unit serves one goal at a time. Which goals a thing can serve depends on what it is (a repair goal takes only builders, a bombard goal only bombarders, and so on), and each plane in an airfield's or carrier's stock ([airfields](airfields.toml#stock-and-groups)) counts as a unit of its own, serving the goals its groups fly: a plane its attack group flies serves air attack goals, one its recon group flies air recon. So one thing can be on the list for several kinds, and taking it for one takes it from the others.'''
 
 [[topic.rule]]
 id = "goal-worth"
@@ -438,7 +438,7 @@ text = '''As each goal is settled, its place in the order moves to suit its new 
 [[topic.rule]]
 id = "carried-out-goals"
 tags = ["code"]
-text = '''A goal whose worth comes out above 0 is carried out this think: it gives its orders, and what it costs is set against the money left ([Money](#money)). The rest go back to waiting. Units aren't needed for this: a goal settled with none on it is carried out all the same if its worth is above 0, with nobody to order, and so has the inertia next think ([goal-weighing](#goal-weighing)), except an explore goal that finds no region ([explore-no-region](#explore-no-region)). A fighting goal with no units has a worth above 0 whenever its priority is ([strength-worth-curve](#strength-worth-curve)), so an attack or defend goal with a priority above 0 is carried out even when no unit joins it.'''
+text = '''A goal whose worth comes out above 0 is carried out this think: it gives its orders, and what it costs is set against the money left ([Money](#money)). The rest go back to waiting. Units aren't needed for this: a goal settled with none on it is carried out all the same if its worth is above 0, with nobody to order, and so has the inertia next think ([goal-weighing](#goal-weighing)). An explore goal is the exception: with no explorer it's worth 0 ([explore-worth](#explore-worth)), and with one it can still find no region ([explore-no-region](#explore-no-region)). A fighting goal with no units has a worth above 0 whenever its priority is ([strength-worth-curve](#strength-worth-curve)), so an attack or defend goal with a priority above 0 is carried out even when no unit joins it.'''
 
 [[topic.rule]]
 id = "orders-by-goal"
@@ -1219,7 +1219,7 @@ text = '''Every reacting think it decides retreats, sends recovered units back, 
 [[topic.rule]]
 id = "retreat"
 tags = ["code"]
-text = '''Retreat: a regiment that is fighting, not already retreating, below `unit_retreat_max_health` (0.3) average health and able to recover (morale below `critical_morale`, or supply to go to) looks at the fight around it: itself and those fighting it, out to `unit_retreat_depth` (1) steps of who fights whom, own side against theirs by combat value. If the enemy has any and the ratio is below `unit_retreat_cv_ratio` (0.9), it retreats with chance `unit_retreat_probability` (1), which means it goes over to its recover goal. There's no retreat of a whole region and no halting a retreat: those template fields aren't in AA.'''
+text = '''Retreat: a regiment that is fighting, not marked as retreating ([retreat-mark](#retreat-mark)), below `unit_retreat_max_health` (0.3) average health and able to recover (morale below `critical_morale`, or supply to go to) looks at the fight around it: itself and those fighting it, out to `unit_retreat_depth` (1) steps of who fights whom, own side against theirs by combat value. If the enemy has any and the ratio is below `unit_retreat_cv_ratio` (0.9), it retreats with chance `unit_retreat_probability` (1), which means it goes over to its recover goal. There's no retreat of a whole region and no halting a retreat: those template fields aren't in AA.'''
 
 [[topic.rule]]
 id = "return-to-fight"
@@ -1227,9 +1227,26 @@ tags = ["code"]
 text = '''
 At each reacting think a unit on its recover goal is looked at again by the supply provider its place was chosen round:
 - none (it stayed where it stood) or the provider is gone: its recover orders are given again, choosing afresh ([recover-place](#recover-place));
-- the provider has no supply zone in place (it has packed up, say): it goes back to the fight (to the goal of the region it stands in) when its morale isn't critical and its health is at least `unit_retreat_max_health` (0.3), or when recovering has become impossible; otherwise its recover orders are given again;
+- the provider has no supply zone in place (it has packed up, say): it goes back to the fight ([rejoin-defend-goal](#rejoin-defend-goal)) when its morale isn't critical and its health is above `unit_retreat_max_health` (0.3), or when recovering has become impossible; otherwise its recover orders are given again;
 - the provider still gives supply: nothing, unless it has come to a stop exactly on its chosen spot, or its spot is off the map, when its orders are given again.
 So while its provider stands, a reacting think never sends it back: it leaves its recover goal by planning, when that goal's priority falls ([recover-priority](#recover-priority)) and another goal takes it ([Choosing](#choosing)). A unit that is routing is left alone.
+'''
+
+[[topic.rule]]
+id = "rejoin-defend-goal"
+tags = ["code"]
+text = '''Going back to the fight ([return-to-fight](#return-to-fight)), a unit joins its side's defend goal for the region it stands in, which every region has ([goal-kinds](#goal-kinds)): always that one goal, never the region's attack goal or an explore goal. If that defend goal wasn't being carried out, it is from then on: its region's targets are picked later in the same reacting think ([reaction-targets](#reaction-targets)), and it has the inertia of a goal carried out at the next planning think ([goal-weighing](#goal-weighing)). The unit itself is given no order: it goes on with its last recover order, still marked as retreating ([retreat-mark](#retreat-mark)), so that think's targets leave it out, and so do the defend goal's own orders at the next planning think.'''
+
+[[topic.rule]]
+id = "retreat-mark"
+tags = ["code"]
+text = '''
+Each time a unit is given its recover orders it's marked as retreating, and leaving its recover goal doesn't clear the mark: going back to the fight ([return-to-fight](#return-to-fight)) or taken by another goal at a planning think, it keeps it. While marked:
+- it isn't sent to recover by a losing fight or by bombardment ([retreat](#retreat), [bombarded-cant-move](#bombarded-cant-move));
+- reacting doesn't pick it to attack a region's targets or move it to the region ([reaction-targets](#reaction-targets));
+- a region's defend goal gives it no orders, though it can still send it to recover ([recover-before-defence](#recover-before-defence)). An explore goal gives its explorer its orders all the same.
+
+The mark ends when a new member joins its regiment (a replacement, say) and every member then has full health (its average health is 1), while it's on a goal other than its recover goal. On an attack goal (a region's or a thing's), a construct goal or an unpack goal, that's all. On any other goal, such as a defend or explore goal, the goal gives it its orders there and then, as it would at a planning think: so this is how a unit is sent back to its explore goal between planning thinks ([explore-no-region](#explore-no-region)), when a recovering explorer was taken onto that goal at a planning think and is then made up to strength.
 '''
 
 [[topic.rule]]
@@ -1254,7 +1271,7 @@ text = '''
 A bombarded thing that can't move goes over to its recover goal, as a losing regiment does ([retreat](#retreat)), when at that think:
 - it, or one of its members, is packing, unpacking or unpacked: in AA, a Division HQ regiment whose HQ stands unpacked or is packing or unpacking, or a truck unpacking on its spot. What shells it, how far off, and whether it could reach or hit it play no part;
 - it isn't moving or engaged, and has no order from it still waiting to go out ([order-spacing](#order-spacing)), as one given earlier in the same reacting think would be;
-- it has a recover goal ([who-recovers](#who-recovers)), may be ordered ([thing-control-off](#thing-control-off)), and isn't already retreating or on that goal.
+- it has a recover goal ([who-recovers](#who-recovers)), may be ordered ([thing-control-off](#thing-control-off)), isn't marked as retreating ([retreat-mark](#retreat-mark)) and isn't on that goal.
 Health, morale and chance don't come into it. It's taken off whatever goal it serves, whatever that's worth, and given its recover orders at once ([recover-orders](#recover-orders)); packing or unpacking it has no commands, so they're dropped ([commands](commands.toml#packing-unpacking-no-commands)), and unpacked it can't move. So all that's seen is its old goal losing it. A Division HQ that packs up then goes where its recover orders send it when they're next given. The shelling stopping doesn't end it: it leaves the goal as any recovering unit does ([return-to-fight](#return-to-fight)), and if it's on another goal while still bombarded and unable to move, the next reacting think sends it back.
 '''
 
@@ -1356,14 +1373,30 @@ tags = ["code", "data"]
 text = '''A region counts as explored once its side has explored at least `percent_to_count_region_explored` (0.8 in every profile) of its tiles. Only the main island's regions count, in the share and in the total, and the main island is all land; regions elsewhere count neither way. It's the side's own explored ground, not what it has from allies ([allies-share-sight](fog.toml#allies-share-sight)), and ground made unexplored again ([fog-restored-in-area](fog.toml#fog-restored-in-area)) stops counting. Ground already explored when the computer players start (or when a side is made later, at that moment), or when a save is loaded, counts: under the Explored fog setting every region counts from the start, so a goal whose p is above its minimum begins at the minimum.'''
 
 [[topic.rule]]
+id = "explore-worth"
+tags = ["code", "data"]
+text = '''
+An explore goal's V ([goal-weighing](#goal-weighing)) isn't its priority but a reckoning of its explorer, from its own kind's numbers (`[Exploration]`): with no explorer it's 0; with one it's
+
+P + `unit_inertia` (if it held this explorer at the end of the last think) + (speed × `move_rate_mult`)^`move_rate_exp` + (sight × `sight_mult`)^`sight_exp` ± (combat value × `cv_mult`)^`cv_exp`
+
+P being its priority (steps 1 to 3), the combat value taken away when `subtract_cv` is set and added when it isn't. Speed is how fast the explorer can move now; sight is the radius of the disc it sees just now ([fog](fog.toml#sight-disc)), as modifiers leave it: for a regiment its own disc, which stands for its units ([fog](fog.toml)), and none (so V is 0) for a thing that isn't seeing, such as one carried in a transport; combat value is its value at full health ([combat](combat.toml#regiment-values): a regiment's full value). When its speed or its sight is 0 or less, V is 0 whatever P is. The `EXPLORE` preferences then apply as for any goal, and travel doesn't count (a factor of 1: the goal has no place while units are chosen). AA leaves the template's numbers for all three kinds: `move_rate_mult` 20, `sight_mult` 5, `cv_mult` 1, every exponent 1, `subtract_cv` true, `unit_inertia` 20; its `EXPLORE` preferences are values only, recon units +500, engineers and trucks −5000.
+'''
+
+[[topic.rule]]
 id = "explorer-choice"
 tags = ["code", "data"]
-text = '''An explore goal's explorer is chosen by the ordinary [goal-filling](#goal-filling), before its region: the goal has no place while units are chosen, so travel doesn't count (the travel factor is 1), and a unit's gain is just what the `EXPLORE` preferences' values and multipliers make of it (AA has values only: recon units +500, engineers and trucks −5000). So only a unit they favour is taken: the first such free one, else one from a goal ranked below, else one from a goal above whose loss there is less, with no ranking by distance or anything else. The goal wants one unit: once it has one it takes no more, so it keeps last think's explorer for as long as no other goal takes it away. The template's actor scores by speed, sight and combat value aren't used.'''
+text = '''An explore goal's explorer is chosen by the ordinary [goal-filling](#goal-filling), before its region. A unit's gain is its whole worth to the goal ([explore-worth](#explore-worth)), since a goal with no explorer is worth 0. So the explorer is the first free unit worth more than 0 to it, else one from a goal ranked below, else one from a goal above whose loss there is less, with no ranking by distance or anything else. With AA's numbers that's nearly any regiment or unit that moves and sees: speed and sight add to the priority and only its combat value takes away, while engineers' and trucks' −5000 keeps them out; a recon unit's +500 matters only when it's taken from a goal above. The goal wants one unit: once it has one it takes no more, so it keeps last think's explorer, with its `unit_inertia` on top, for as long as no other goal takes it away.'''
+
+[[topic.rule]]
+id = "air-recon-explorers"
+tags = ["code", "data"]
+text = '''An air recon goal's explorer is a plane: one in the stock of an airfield or carrier of its side whose kind its recon group (`AIR_RECON`) flies, each plane a unit of its own ([one-goal-per-unit](#one-goal-per-unit)); in AA that's each of the stock's fighters (4 at an airfield). Ground explore goals never take one, and air recon goals take nothing else. It's chosen as any explorer is ([explorer-choice](#explorer-choice)), so the first free plane that gains anything, wherever its airfield is. A plane's speed, sight and combat value are its own while it's out, and its kind's (`speed_max`, `detection_range` and combat value at full health) while it's in the stock. No preference matches a plane, so the `EXPLORE` ones add nothing. In AA a fighter's speed and sight alone add 20 × 11 + 5 × 18 = 310 to the goal's priority, so the first free fighter is taken. While a plane is out it stays with the goal it's on and no other goal can take it. With no such plane, an air recon goal is still there, made from the mood's numbers like any explore goal ([explore-goal-kinds](#explore-goal-kinds)), but it's worth 0, so it's never carried out and gives no orders.'''
 
 [[topic.rule]]
 id = "explore-region-candidates"
 tags = ["code"]
-text = '''Which region: it's picked afresh each planning think when the goal gives its orders, after its explorer has been chosen ([explorer-choice](#explorer-choice)). Candidates are the explorer's region (`actor_region_bonus`), the one it explored last (`current_region_bonus`; that's the region picked at the previous planning think, so there's none when that think picked none or the goal wasn't carried out), for close goals each region with its buildings (`building_region_bonus`), each explore flare's region (`flare_region_bonus`, explored or not: in AA 1000 for deep goals, far above their other bonuses, and 200 for air recon), `num_random_candidates` random regions (`random_candidate_bonus`), and each region of the main island with chance `intuition_probability` (within `intuition_distance` regions of its buildings when that's 0 or more), scored `intuition_region_bonus` × (the mines, settlement spots, settlements and enemy buildings it has no picture of there, as the `intuition_count_*` flags say)^`intuition_region_exponent`. A region takes the largest of its bonuses, not their sum, and a bonus of 0 or less doesn't make it a candidate. "No picture of" means its side neither sees nor remembers it: intuition counts the markers and enemy buildings in a region that are hidden from it, so it's drawn towards enemy buildings it has never seen.'''
+text = '''Which region: it's picked afresh each planning think when the goal gives its orders, after its explorer has been chosen ([explorer-choice](#explorer-choice)). Candidates are the explorer's region (`actor_region_bonus`; for a plane, its own while it's out, else its airfield's or carrier's), the one it explored last (`current_region_bonus`; that's the region picked at the previous planning think, so there's none when that think picked none or the goal wasn't carried out), for close goals each region with its buildings (`building_region_bonus`), each explore flare's region (`flare_region_bonus`, explored or not: in AA 1000 for deep goals, far above their other bonuses, and 200 for air recon), `num_random_candidates` random regions (`random_candidate_bonus`), and each region of the main island with chance `intuition_probability` (within `intuition_distance` regions of its buildings when that's 0 or more), scored `intuition_region_bonus` × (the mines, settlement spots, settlements and enemy buildings it has no picture of there, as the `intuition_count_*` flags say)^`intuition_region_exponent`. A region takes the largest of its bonuses, not their sum, and a bonus of 0 or less doesn't make it a candidate. "No picture of" means its side neither sees nor remembers it: intuition counts the markers and enemy buildings in a region that are hidden from it, so it's drawn towards enemy buildings it has never seen.'''
 
 [[topic.rule]]
 id = "explore-region-score"
@@ -1372,7 +1405,7 @@ text = '''
 Each candidate is scored; a region off the main island scores 0, and so does every region while the goal has no explorer.
 
 1. **Fog.** The bonus + a fog score. Looking out from the region through its neighbours, up to `fog_search_depth` steps, d is the number of steps to the nearest region of the main island its side hasn't explored, that is one not counted as explored by [explore-regions-counted](#explore-regions-counted), except that a region at exactly `percent_to_count_region_explored` counts as unexplored here (the region itself being 0 steps), and n = depth + 1; d = n when there's none in reach. The fog score is `black_fog_priority` − (`black_fog_priority` − `grey_fog_priority`) × d ÷ n. A negative depth looks at nothing, not even the region itself: n = d = 1, so every candidate gets `grey_fog_priority`. (AA's styles set −1 with black and grey equal, so it's a flat 200 for deep goals, 100 or 250 for air recon.)
-2. **Distance.** × a factor for each distance whose `consider_distance_to_…` flag is set: from its side's centre ([side-centre](#side-centre)), from the region it explored last (once there is one), and from the explorer, each measured to the region's centre. With x = min(distance, `_max`) ÷ `_max`, or 1 − that when `_prefer_close`, the factor is `_floor` + (`_ceil` − `_floor`) × x^`_exp`. A region farther than `_cap` scores 0 outright; a cap of 0 or less is no cap. Stock values: from the centre max 400, floor 0.7 and no cap; from the last region and the explorer max 100 and cap 100, floor 0.7 and 0.5; ceil 1 and exp 1 for all.
+2. **Distance.** × a factor for each distance whose `consider_distance_to_…` flag is set: from its side's centre ([side-centre](#side-centre)), from the region it explored last (once there is one), and from the explorer, each measured to the region's centre. A plane has no position for the last: AA's air recon goals don't measure it (`consider_distance_to_actor` false), and a mood that set it for them would ask for one. With x = min(distance, `_max`) ÷ `_max`, or 1 − that when `_prefer_close`, the factor is `_floor` + (`_ceil` − `_floor`) × x^`_exp`. A region farther than `_cap` scores 0 outright; a cap of 0 or less is no cap. Stock values: from the centre max 400, floor 0.7 and no cap; from the last region and the explorer max 100 and cap 100, floor 0.7 and 0.5; ceil 1 and exp 1 for all.
 3. **Time since scouted**, when `use_time_since_last_scouted` ([below](#explore-time-since-scouted)).
 4. **Fuzz.** + a random amount from 0 up to `fuzzy_factor` (200), not scaled by the above.
 
@@ -1382,7 +1415,7 @@ The highest score above 0 wins, the first in the map's order of regions on a tie
 [[topic.rule]]
 id = "explore-no-region"
 tags = ["code"]
-text = '''A goal is weighed and carried out whether or not it has an explorer: with none it's worth its priority alone ([empty-goal-worth](#empty-goal-worth)). But when it comes to give its orders and no region scores above 0 (always so with no explorer), it gives none: its explorer, if any, is let go, free from the next think, and the goal counts as not carried out, so it gets no inertia next think. The region of a think before isn't kept for this. A unit sent back to its explore goal between planning thinks (returning from recovering, say) is sent to the goal's region; should the goal have none just then, a region is picked for it as above, failing that its own region, and failing that it stops.'''
+text = '''A goal with no explorer is worth 0 and isn't carried out ([explore-worth](#explore-worth)). One with an explorer is, but when it comes to give its orders and no region scores above 0, it gives none: its explorer is let go, free from the next think, and the goal counts as not carried out, so it gets no inertia next think. The region of a think before isn't kept for this. A unit sent back to its explore goal between planning thinks, which happens only when it's made up to strength still marked as retreating ([retreat-mark](#retreat-mark)), is sent to the region the goal picked at the last planning think; should the goal have none just then, a region is picked for it as above, failing that its own region, and failing that it stops. A region found this way becomes the goal's region until the next planning think.'''
 
 [[topic.rule]]
 id = "explore-time-since-scouted"
@@ -1392,7 +1425,12 @@ text = '''The time-since-scouted factor of [a region's score](#explore-region-sc
 [[topic.rule]]
 id = "explore-orders"
 tags = ["code"]
-text = '''Ground explorers get the Explore order to the region's centre, aircraft air recon there ([airfields](airfields.toml)).'''
+text = '''At each planning think in which the goal is carried out, it orders its explorer to the region's centre: a ground explorer gets the Explore order, an air recon goal's plane is sent as below.'''
+
+[[topic.rule]]
+id = "air-recon-orders"
+tags = ["code"]
+text = '''For an air recon goal the order goes to the explorer's airfield or carrier, and only while that plane isn't out: Air Recon on the region's centre when the airfield's Air Recon is available, that is when its recon group's fewest planes are ready ([airfields](airfields.toml#air-recon)); otherwise the Explore order, which neither an airfield nor a carrier has ([commands](commands.toml)), so nothing goes out. The airfield then sends whichever planes its recon group takes, which needn't include the explorer, and pays `[AirReconCost]` or refuses for want of money as it would for a person. The goal sets nothing aside for it ([Money](#money)). So recon goes out at every planning think in which the goal is carried out, the explorer is at home and the group is ready: once the explorer is the one sent, not again until it's back; if another plane went instead, again at the next think.'''
 
 [[topic]]
 title = "From the air"
@@ -1418,7 +1456,7 @@ Priority: the target's attack worth, exactly as a region's attack goal values it
 [[topic.rule]]
 id = "airfield-attack-group"
 tags = ["code", "guess"]
-text = '''What carries it out is an airfield: each airfield's attack group (its `AIR_OFFENSIVE` group, [airfields](airfields.toml#stock-and-groups)) is one unit for this, and an air attack goal takes one, never more. It chooses as any goal does ([Choosing](#choosing)): the first free airfield that gains anything, else one taken from another air attack goal. An airfield whose attack is still out (its planes not yet home) stays with the goal it went for and can't be taken by another. Whether the group's planes are ready isn't looked at; an airfield that can't send, or whose side can't pay `[AirAttackCost]`, refuses the order as it would a person's ([airfields](airfields.toml#air-attack)).'''
+text = '''What carries it out is an airfield: each plane in its stock whose kind its attack group (its `AIR_OFFENSIVE` group, [airfields](airfields.toml#stock-and-groups)) flies is one unit for this (in AA each of the 2 bombers), and an air attack goal takes one, never more; the order goes to that plane's airfield. It chooses as any goal does ([Choosing](#choosing)): the first free plane that gains anything, else one taken from another air attack goal, so two goals can take planes of one airfield. A plane that's out stays with the goal it's on and can't be taken by another. Whether the group's planes are ready isn't looked at; an airfield that can't send, or whose side can't pay `[AirAttackCost]`, refuses the order as it would a person's ([airfields](airfields.toml#air-attack)).'''
 
 [[topic.rule]]
 id = "air-attack-worth"
@@ -1874,7 +1912,6 @@ tags = ["code"]
 text = '''
 Loaded but never read, so they change nothing:
 - `attack_allied_influence_cv_multiplier`, `defend_allied_influence_cv_multiplier`, `max_defense_depth`, `static_defensive_cv_mult`, `unit_retreat_cycles_til_reconsider`;
-- the explore actor scores `move_rate_*`, `sight_*`, `subtract_cv`, `cv_mult`, `cv_exp`, `unit_inertia`;
 - the special operations' `[GeneralRequirements]`. Not loaded at all: `region_retreat_*`, `halt_retreat_cv_ratio` and the special operations' `[ActorEconomy]`.
 '''
 
@@ -1917,3 +1954,8 @@ asked = 2026-12-15
 q = '''A mood's combined-arms settings scale a fighting goal's own strength by the mix of units on it before the worth curve ([allies-strength-counted](#allies-strength-counted)). AA's data lists no entries, so the scale is 1 there; how the entries work, and what Kohan II's data sets, hasn't been traced.'''
 by = "analysis"
 asked = 2026-12-16
+
+[[open]]
+q = '''What else ends the mark of [retreat-mark](#retreat-mark): whether an attack goal's own orders at a planning think, or reacting's targets for a thing's goals, replace it for a marked unit, hasn't been traced. Unless one does, a unit sent back to a region's defend goal stays without orders until it's made up to strength or another goal takes it.'''
+by = "analysis"
+asked = 2026-12-17

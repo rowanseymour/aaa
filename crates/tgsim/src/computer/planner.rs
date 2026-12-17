@@ -39,6 +39,8 @@ pub(super) enum Key {
     /// Defending a unit an ally flared.
     DefendThing(Piece),
     Explore(u32),
+    /// The nth air recon goal.
+    AirRecon(u32),
     Recover(usize),
     AirAttack(Piece),
     Bombard(Piece),
@@ -63,7 +65,7 @@ impl Key {
             Key::Defend(_) => "DEFEND_REGION",
             Key::AttackThing(_) => "ATTACK_ACTOR",
             Key::DefendThing(_) => "DEFEND_ACTOR",
-            Key::Explore(_) => "EXPLORE",
+            Key::Explore(_) | Key::AirRecon(_) => "EXPLORE",
             Key::Recover(_) => "RECOVER",
             Key::AirAttack(_) => "AIR_ATTACK",
             Key::Bombard(_) => "BOMBARD",
@@ -87,7 +89,7 @@ impl Key {
     ///
     /// [computer-players#mood-change]: ../../../../docs/spec/computer-players.toml
     fn remade_by_mood(&self) -> bool {
-        matches!(self, Key::Explore(_) | Key::GeneralPower)
+        matches!(self, Key::Explore(_) | Key::AirRecon(_) | Key::GeneralPower)
     }
 }
 
@@ -100,6 +102,11 @@ pub(super) enum Member {
     Building(usize),
     /// The attack group of the building at this index.
     AttackGroup(usize),
+    /// The plane in this place in the stock of this airfield or carrier.
+    Plane {
+        base: crate::Target,
+        berth: usize,
+    },
 }
 
 /// A goal as one planning think weighs it.
@@ -153,9 +160,12 @@ pub(super) enum Work {
     /// Money given to the ally `to`: `amount`, as much as is left once
     /// the goals above it are paid for.
     Gift { to: u32, amount: f32 },
-    /// Explore goal `n`'s explorer, sent to explore the best of `places`
-    /// for it.
-    Explore { n: u32, places: fighting::Places },
+    /// The explore goal's explorer, sent to explore the best of `places`
+    /// for it: an organization, or `by_air` a plane its recon groups fly.
+    Explore {
+        by_air: bool,
+        places: fighting::Places,
+    },
     /// An airfield's attack group, sent at `target`, aimed at `at`: the
     /// target itself when it's seen, else where it was last.
     AirAttack {
@@ -309,7 +319,7 @@ impl Planner {
     pub(super) fn serving_organizations(&self) -> impl Iterator<Item = usize> + '_ {
         self.serving.keys().filter_map(|m| match *m {
             Member::Organization(r) => Some(r),
-            Member::Building(_) | Member::AttackGroup(_) => None,
+            Member::Building(_) | Member::AttackGroup(_) | Member::Plane { .. } => None,
         })
     }
 
