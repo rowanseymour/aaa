@@ -1219,7 +1219,7 @@ text = '''Every reacting think it decides retreats, sends recovered units back, 
 [[topic.rule]]
 id = "retreat"
 tags = ["code"]
-text = '''Retreat: a regiment that is fighting, not already retreating, below `unit_retreat_max_health` (0.3) average health and able to recover (morale below `critical_morale`, or supply to go to) looks at the fight around it: itself and those fighting it, out to `unit_retreat_depth` (1) steps of who fights whom, own side against theirs by combat value. If the enemy has any and the ratio is below `unit_retreat_cv_ratio` (0.9), it retreats with chance `unit_retreat_probability` (1), which means it goes over to its recover goal. There's no retreat of a whole region and no halting a retreat: those template fields aren't in AA.'''
+text = '''Retreat: a regiment that is fighting, not marked as retreating ([retreat-mark](#retreat-mark)), below `unit_retreat_max_health` (0.3) average health and able to recover (morale below `critical_morale`, or supply to go to) looks at the fight around it: itself and those fighting it, out to `unit_retreat_depth` (1) steps of who fights whom, own side against theirs by combat value. If the enemy has any and the ratio is below `unit_retreat_cv_ratio` (0.9), it retreats with chance `unit_retreat_probability` (1), which means it goes over to its recover goal. There's no retreat of a whole region and no halting a retreat: those template fields aren't in AA.'''
 
 [[topic.rule]]
 id = "return-to-fight"
@@ -1227,9 +1227,26 @@ tags = ["code"]
 text = '''
 At each reacting think a unit on its recover goal is looked at again by the supply provider its place was chosen round:
 - none (it stayed where it stood) or the provider is gone: its recover orders are given again, choosing afresh ([recover-place](#recover-place));
-- the provider has no supply zone in place (it has packed up, say): it goes back to the fight (to the goal of the region it stands in) when its morale isn't critical and its health is at least `unit_retreat_max_health` (0.3), or when recovering has become impossible; otherwise its recover orders are given again;
+- the provider has no supply zone in place (it has packed up, say): it goes back to the fight ([rejoin-defend-goal](#rejoin-defend-goal)) when its morale isn't critical and its health is above `unit_retreat_max_health` (0.3), or when recovering has become impossible; otherwise its recover orders are given again;
 - the provider still gives supply: nothing, unless it has come to a stop exactly on its chosen spot, or its spot is off the map, when its orders are given again.
 So while its provider stands, a reacting think never sends it back: it leaves its recover goal by planning, when that goal's priority falls ([recover-priority](#recover-priority)) and another goal takes it ([Choosing](#choosing)). A unit that is routing is left alone.
+'''
+
+[[topic.rule]]
+id = "rejoin-defend-goal"
+tags = ["code"]
+text = '''Going back to the fight ([return-to-fight](#return-to-fight)), a unit joins its side's defend goal for the region it stands in, which every region has ([goal-kinds](#goal-kinds)): always that one goal, never the region's attack goal or an explore goal. If that defend goal wasn't being carried out, it is from then on: its region's targets are picked later in the same reacting think ([reaction-targets](#reaction-targets)), and it has the inertia of a goal carried out at the next planning think ([goal-weighing](#goal-weighing)). The unit itself is given no order: it goes on with its last recover order, still marked as retreating ([retreat-mark](#retreat-mark)), so that think's targets leave it out, and so do the defend goal's own orders at the next planning think.'''
+
+[[topic.rule]]
+id = "retreat-mark"
+tags = ["code"]
+text = '''
+Each time a unit is given its recover orders it's marked as retreating, and leaving its recover goal doesn't clear the mark: going back to the fight ([return-to-fight](#return-to-fight)) or taken by another goal at a planning think, it keeps it. While marked:
+- it isn't sent to recover by a losing fight or by bombardment ([retreat](#retreat), [bombarded-cant-move](#bombarded-cant-move));
+- reacting doesn't pick it to attack a region's targets or move it to the region ([reaction-targets](#reaction-targets));
+- a region's defend goal gives it no orders, though it can still send it to recover ([recover-before-defence](#recover-before-defence)). An explore goal gives its explorer its orders all the same.
+
+The mark ends when a new member joins its regiment (a replacement, say) and every member then has full health (its average health is 1), while it's on a goal other than its recover goal. On an attack goal (a region's or a thing's), a construct goal or an unpack goal, that's all. On any other goal, such as a defend or explore goal, the goal gives it its orders there and then, as it would at a planning think: so this is how a unit is sent back to its explore goal between planning thinks ([explore-no-region](#explore-no-region)), when a recovering explorer was taken onto that goal at a planning think and is then made up to strength.
 '''
 
 [[topic.rule]]
@@ -1254,7 +1271,7 @@ text = '''
 A bombarded thing that can't move goes over to its recover goal, as a losing regiment does ([retreat](#retreat)), when at that think:
 - it, or one of its members, is packing, unpacking or unpacked: in AA, a Division HQ regiment whose HQ stands unpacked or is packing or unpacking, or a truck unpacking on its spot. What shells it, how far off, and whether it could reach or hit it play no part;
 - it isn't moving or engaged, and has no order from it still waiting to go out ([order-spacing](#order-spacing)), as one given earlier in the same reacting think would be;
-- it has a recover goal ([who-recovers](#who-recovers)), may be ordered ([thing-control-off](#thing-control-off)), and isn't already retreating or on that goal.
+- it has a recover goal ([who-recovers](#who-recovers)), may be ordered ([thing-control-off](#thing-control-off)), isn't marked as retreating ([retreat-mark](#retreat-mark)) and isn't on that goal.
 Health, morale and chance don't come into it. It's taken off whatever goal it serves, whatever that's worth, and given its recover orders at once ([recover-orders](#recover-orders)); packing or unpacking it has no commands, so they're dropped ([commands](commands.toml#packing-unpacking-no-commands)), and unpacked it can't move. So all that's seen is its old goal losing it. A Division HQ that packs up then goes where its recover orders send it when they're next given. The shelling stopping doesn't end it: it leaves the goal as any recovering unit does ([return-to-fight](#return-to-fight)), and if it's on another goal while still bombarded and unable to move, the next reacting think sends it back.
 '''
 
@@ -1363,13 +1380,13 @@ An explore goal's V ([goal-weighing](#goal-weighing)) isn't its priority but a r
 
 P + `unit_inertia` (if it held this explorer at the end of the last think) + (speed × `move_rate_mult`)^`move_rate_exp` + (sight × `sight_mult`)^`sight_exp` ± (combat value × `cv_mult`)^`cv_exp`
 
-P being its priority (steps 1 to 3), the combat value taken away when `subtract_cv` is set and added when it isn't. Speed is how fast the explorer can move now; sight is the radius it sees out to ([fog](fog.toml#sight-disc)), as modifiers leave it; combat value is its value at full health ([combat](combat.toml#regiment-values): a regiment's full value). When its speed or its sight is 0 or less, V is 0 whatever P is. The `EXPLORE` preferences then apply as for any goal, and travel doesn't count (a factor of 1: the goal has no place while units are chosen). AA leaves the template's numbers for all three kinds: `move_rate_mult` 20, `sight_mult` 5, `cv_mult` 1, every exponent 1, `subtract_cv` true, `unit_inertia` 20; its `EXPLORE` preferences are values only, recon units +500, engineers and trucks −5000.
+P being its priority (steps 1 to 3), the combat value taken away when `subtract_cv` is set and added when it isn't. Speed is how fast the explorer can move now; sight is the radius of the disc it sees just now ([fog](fog.toml#sight-disc)), as modifiers leave it: for a regiment its own disc, which stands for its units ([fog](fog.toml)), and none (so V is 0) for a thing that isn't seeing, such as one carried in a transport; combat value is its value at full health ([combat](combat.toml#regiment-values): a regiment's full value). When its speed or its sight is 0 or less, V is 0 whatever P is. The `EXPLORE` preferences then apply as for any goal, and travel doesn't count (a factor of 1: the goal has no place while units are chosen). AA leaves the template's numbers for all three kinds: `move_rate_mult` 20, `sight_mult` 5, `cv_mult` 1, every exponent 1, `subtract_cv` true, `unit_inertia` 20; its `EXPLORE` preferences are values only, recon units +500, engineers and trucks −5000.
 '''
 
 [[topic.rule]]
 id = "explorer-choice"
 tags = ["code", "data"]
-text = '''An explore goal's explorer is chosen by the ordinary [goal-filling](#goal-filling), before its region. A unit's gain is its whole worth to the goal ([explore-worth](#explore-worth)), since a goal with no explorer is worth 0. So the explorer is the first free unit worth more than 0 to it, else one from a goal ranked below, else one from a goal above whose loss there is less, with no ranking by distance or anything else. With AA's numbers that's nearly any unit that moves and has a sight radius for this: speed and sight add to the priority and only its combat value takes away, while engineers' and trucks' −5000 keeps them out (whether a regiment has that radius is open); a recon unit's +500 matters only when it's taken from a goal above. The goal wants one unit: once it has one it takes no more, so it keeps last think's explorer, with its `unit_inertia` on top, for as long as no other goal takes it away.'''
+text = '''An explore goal's explorer is chosen by the ordinary [goal-filling](#goal-filling), before its region. A unit's gain is its whole worth to the goal ([explore-worth](#explore-worth)), since a goal with no explorer is worth 0. So the explorer is the first free unit worth more than 0 to it, else one from a goal ranked below, else one from a goal above whose loss there is less, with no ranking by distance or anything else. With AA's numbers that's nearly any regiment or unit that moves and sees: speed and sight add to the priority and only its combat value takes away, while engineers' and trucks' −5000 keeps them out; a recon unit's +500 matters only when it's taken from a goal above. The goal wants one unit: once it has one it takes no more, so it keeps last think's explorer, with its `unit_inertia` on top, for as long as no other goal takes it away.'''
 
 [[topic.rule]]
 id = "air-recon-explorers"
@@ -1398,7 +1415,7 @@ The highest score above 0 wins, the first in the map's order of regions on a tie
 [[topic.rule]]
 id = "explore-no-region"
 tags = ["code"]
-text = '''A goal with no explorer is worth 0 and isn't carried out ([explore-worth](#explore-worth)). One with an explorer is, but when it comes to give its orders and no region scores above 0, it gives none: its explorer is let go, free from the next think, and the goal counts as not carried out, so it gets no inertia next think. The region of a think before isn't kept for this. A unit sent back to its explore goal between planning thinks (returning from recovering, say) is sent to the goal's region; should the goal have none just then, a region is picked for it as above, failing that its own region, and failing that it stops.'''
+text = '''A goal with no explorer is worth 0 and isn't carried out ([explore-worth](#explore-worth)). One with an explorer is, but when it comes to give its orders and no region scores above 0, it gives none: its explorer is let go, free from the next think, and the goal counts as not carried out, so it gets no inertia next think. The region of a think before isn't kept for this. A unit sent back to its explore goal between planning thinks, which happens only when it's made up to strength still marked as retreating ([retreat-mark](#retreat-mark)), is sent to the region the goal picked at the last planning think; should the goal have none just then, a region is picked for it as above, failing that its own region, and failing that it stops. A region found this way becomes the goal's region until the next planning think.'''
 
 [[topic.rule]]
 id = "explore-time-since-scouted"
@@ -1899,11 +1916,6 @@ Loaded but never read, so they change nothing:
 '''
 
 [[open]]
-q = '''Does a regiment count as having a sight radius for an explore goal's worth ([explore-worth](#explore-worth))? If it doesn't, its V is 0 and only units the `EXPLORE` preferences favour (recon) gain a ground explore goal.'''
-by = "analysis"
-asked = 2026-12-17
-
-[[open]]
 q = '''Whether orders still waiting when the match ends go out: sending stops with the match's thinking, but whether that happens before the last orders' times hasn't been traced.'''
 by = "analysis"
 asked = 2026-12-04
@@ -1942,3 +1954,8 @@ asked = 2026-12-15
 q = '''A mood's combined-arms settings scale a fighting goal's own strength by the mix of units on it before the worth curve ([allies-strength-counted](#allies-strength-counted)). AA's data lists no entries, so the scale is 1 there; how the entries work, and what Kohan II's data sets, hasn't been traced.'''
 by = "analysis"
 asked = 2026-12-16
+
+[[open]]
+q = '''What else ends the mark of [retreat-mark](#retreat-mark): whether an attack goal's own orders at a planning think, or reacting's targets for a thing's goals, replace it for a marked unit, hasn't been traced. Unless one does, a unit sent back to a region's defend goal stays without orders until it's made up to strength or another goal takes it.'''
+by = "analysis"
+asked = 2026-12-17
