@@ -84,7 +84,7 @@ text = '''AA's three moods all have priority 2000, with overlapping bands: low i
 [[topic.rule]]
 id = "mood-change"
 tags = ["code"]
-text = '''On a change of mood its exploring and special-operation plans are remade from the new mood's numbers; every other goal simply uses the new mood's numbers from then on.'''
+text = '''On a change of mood its exploring and special-operation goals are replaced by new ones made from the new mood's numbers; every other goal simply uses the new mood's numbers from then on. The new goals start with nothing of the old ones': no unit (the old goals' units are let go, free for that think's choosing), no region explored last, and no inertia or kept random amount, as goals not carried out last think ([goal-weighing](#goal-weighing)).'''
 
 [[topic]]
 title = "When it thinks"
@@ -424,7 +424,7 @@ text = '''A goal that concerns one particular unit (that unit's recover goal, sa
 id = "goal-filling"
 tags = ["code"]
 text = '''
-Every other goal, in its turn, fills up in three steps, stopping as soon as it wants no more (a fighting goal once its own strength S reaches the strength wanted, T, allies' strength not counting ([strength-assigned](#strength-assigned)); it doesn't go on towards the "enough" M; an air attack, bombard or repair goal once it has one unit):
+Every other goal, in its turn, fills up in three steps, stopping as soon as it wants no more (a fighting goal once its own strength S reaches the strength wanted, T, allies' strength not counting ([strength-assigned](#strength-assigned)); it doesn't go on towards the "enough" M; an air attack, bombard, repair or explore goal once it has one unit):
 1. free units, in no particular order, taking any with a gain above 0 (there's no minimum gain, and the first that gains anything is taken, not the best);
 2. units of goals ranked below it, from the lowest up, taking any with a gain above 0 whatever they were worth there;
 3. units of goals ranked above it, from the nearest up, taking a unit only when its gain is more than its loss there; at the first unit of a goal that isn't, it moves on to the next goal up. A unit whose way to an attack is blocked ([How much strength it sends](#how-much-strength-it-sends)) isn't taken.
@@ -438,7 +438,7 @@ text = '''As each goal is settled, its place in the order moves to suit its new 
 [[topic.rule]]
 id = "carried-out-goals"
 tags = ["code"]
-text = '''A goal whose worth comes out above 0 is carried out this think: it gives its orders, and what it costs is set against the money left ([Money](#money)). The rest go back to waiting. Units aren't needed for this: a goal settled with none on it is carried out all the same if its worth is above 0, with nobody to order, and so has the inertia next think ([goal-weighing](#goal-weighing)). A fighting goal with no units has a worth above 0 whenever its priority is ([strength-worth-curve](#strength-worth-curve)), so an attack or defend goal with a priority above 0 is carried out even when no unit joins it.'''
+text = '''A goal whose worth comes out above 0 is carried out this think: it gives its orders, and what it costs is set against the money left ([Money](#money)). The rest go back to waiting. Units aren't needed for this: a goal settled with none on it is carried out all the same if its worth is above 0, with nobody to order, and so has the inertia next think ([goal-weighing](#goal-weighing)), except an explore goal that finds no region ([explore-no-region](#explore-no-region)). A fighting goal with no units has a worth above 0 whenever its priority is ([strength-worth-curve](#strength-worth-curve)), so an attack or defend goal with a priority above 0 is carried out even when no unit joins it.'''
 
 [[topic.rule]]
 id = "orders-by-goal"
@@ -1341,17 +1341,29 @@ text = '''The mood sets how many explore goals of each kind (`[Exploration]`): c
 [[topic.rule]]
 id = "explore-priority"
 tags = ["code", "data"]
-text = '''Priority: `base_priority` − `repeat_penalty` per earlier goal of the kind, sliding towards `min_priority` as more of the main island's regions count as explored (more than `percent_to_count_region_explored`, 0.8, of a region seen); + the strongest explore flare for its side, wherever it is, on every explore goal of every kind. In AA base and minimum are equal, so exploring never tails off.'''
+text = '''
+An explore goal's priority is worked out afresh at each planning think, the same way for all three kinds, each from its own kind's numbers:
+1. p = `base_priority` − `repeat_penalty` × n, n being how many goals of its kind come before it (0 for the first).
+2. If p is above `min_priority`, it slides in a straight line towards it: p − (p − `min_priority`) × f, where f is the share of the main island's regions its side counts as explored ([explore-regions-counted](#explore-regions-counted)), by number of regions, whatever their size. So with none counted it's p, and with all counted exactly `min_priority`. If p is at or below `min_priority` (a later goal pushed down by the penalty), it's left as it is: the minimum is no floor.
+3. + the strongest explore flare for its side, wherever it is, on every explore goal of every kind.
+
+In AA base and minimum are equal, so exploring never tails off.
+'''
+
+[[topic.rule]]
+id = "explore-regions-counted"
+tags = ["code", "data"]
+text = '''A region counts as explored once its side has explored at least `percent_to_count_region_explored` (0.8 in every profile) of its tiles. Only the main island's regions count, in the share and in the total, and the main island is all land; regions elsewhere count neither way. It's the side's own explored ground, not what it has from allies ([allies-share-sight](fog.toml#allies-share-sight)), and ground made unexplored again ([fog-restored-in-area](fog.toml#fog-restored-in-area)) stops counting. Ground already explored when the computer players start (or when a side is made later, at that moment), or when a save is loaded, counts: under the Explored fog setting every region counts from the start, so a goal whose p is above its minimum begins at the minimum.'''
 
 [[topic.rule]]
 id = "explorer-choice"
 tags = ["code", "data"]
-text = '''Which units: those the `EXPLORE` preferences favour (AA: recon units +500, engineers and trucks −5000). The template's actor scores by speed, sight and combat value aren't used.'''
+text = '''An explore goal's explorer is chosen by the ordinary [goal-filling](#goal-filling), before its region: the goal has no place while units are chosen, so travel doesn't count (the travel factor is 1), and a unit's gain is just what the `EXPLORE` preferences' values and multipliers make of it (AA has values only: recon units +500, engineers and trucks −5000). So only a unit they favour is taken: the first such free one, else one from a goal ranked below, else one from a goal above whose loss there is less, with no ranking by distance or anything else. The goal wants one unit: once it has one it takes no more, so it keeps last think's explorer for as long as no other goal takes it away. The template's actor scores by speed, sight and combat value aren't used.'''
 
 [[topic.rule]]
 id = "explore-region-candidates"
 tags = ["code"]
-text = '''Which region, each think: candidates are the explorer's region (`actor_region_bonus`), the one it explored last (`current_region_bonus`), for close goals each region with its buildings (`building_region_bonus`), each explore flare's region (`flare_region_bonus`, explored or not: in AA 1000 for deep goals, far above their other bonuses, and 200 for air recon), `num_random_candidates` random regions (`random_candidate_bonus`), and each region of the main island with chance `intuition_probability` (within `intuition_distance` regions of its buildings when that's 0 or more), scored `intuition_region_bonus` × (the mines, settlement spots, settlements and enemy buildings it has no picture of there, as the `intuition_count_*` flags say)^`intuition_region_exponent`. A region takes the largest of its bonuses, not their sum, and a bonus of 0 or less doesn't make it a candidate. "No picture of" means its side neither sees nor remembers it: intuition counts the markers and enemy buildings in a region that are hidden from it, so it's drawn towards enemy buildings it has never seen.'''
+text = '''Which region: it's picked afresh each planning think when the goal gives its orders, after its explorer has been chosen ([explorer-choice](#explorer-choice)). Candidates are the explorer's region (`actor_region_bonus`), the one it explored last (`current_region_bonus`; that's the region picked at the previous planning think, so there's none when that think picked none or the goal wasn't carried out), for close goals each region with its buildings (`building_region_bonus`), each explore flare's region (`flare_region_bonus`, explored or not: in AA 1000 for deep goals, far above their other bonuses, and 200 for air recon), `num_random_candidates` random regions (`random_candidate_bonus`), and each region of the main island with chance `intuition_probability` (within `intuition_distance` regions of its buildings when that's 0 or more), scored `intuition_region_bonus` × (the mines, settlement spots, settlements and enemy buildings it has no picture of there, as the `intuition_count_*` flags say)^`intuition_region_exponent`. A region takes the largest of its bonuses, not their sum, and a bonus of 0 or less doesn't make it a candidate. "No picture of" means its side neither sees nor remembers it: intuition counts the markers and enemy buildings in a region that are hidden from it, so it's drawn towards enemy buildings it has never seen.'''
 
 [[topic.rule]]
 id = "explore-region-score"
@@ -1359,13 +1371,18 @@ tags = ["code", "data"]
 text = '''
 Each candidate is scored; a region off the main island scores 0, and so does every region while the goal has no explorer.
 
-1. **Fog.** The bonus + a fog score. Looking out from the region through its neighbours, up to `fog_search_depth` steps, d is the number of steps to the nearest region of the main island its side hasn't explored (the region itself being 0 steps), and n = depth + 1; d = n when there's none in reach. The fog score is `black_fog_priority` − (`black_fog_priority` − `grey_fog_priority`) × d ÷ n. A negative depth looks at nothing, not even the region itself: n = d = 1, so every candidate gets `grey_fog_priority`. (AA's styles set −1 with black and grey equal, so it's a flat 200 for deep goals, 100 or 250 for air recon.)
+1. **Fog.** The bonus + a fog score. Looking out from the region through its neighbours, up to `fog_search_depth` steps, d is the number of steps to the nearest region of the main island its side hasn't explored, that is one not counted as explored by [explore-regions-counted](#explore-regions-counted), except that a region at exactly `percent_to_count_region_explored` counts as unexplored here (the region itself being 0 steps), and n = depth + 1; d = n when there's none in reach. The fog score is `black_fog_priority` − (`black_fog_priority` − `grey_fog_priority`) × d ÷ n. A negative depth looks at nothing, not even the region itself: n = d = 1, so every candidate gets `grey_fog_priority`. (AA's styles set −1 with black and grey equal, so it's a flat 200 for deep goals, 100 or 250 for air recon.)
 2. **Distance.** × a factor for each distance whose `consider_distance_to_…` flag is set: from its side's centre ([side-centre](#side-centre)), from the region it explored last (once there is one), and from the explorer, each measured to the region's centre. With x = min(distance, `_max`) ÷ `_max`, or 1 − that when `_prefer_close`, the factor is `_floor` + (`_ceil` − `_floor`) × x^`_exp`. A region farther than `_cap` scores 0 outright; a cap of 0 or less is no cap. Stock values: from the centre max 400, floor 0.7 and no cap; from the last region and the explorer max 100 and cap 100, floor 0.7 and 0.5; ceil 1 and exp 1 for all.
 3. **Time since scouted**, when `use_time_since_last_scouted` ([below](#explore-time-since-scouted)).
 4. **Fuzz.** + a random amount from 0 up to `fuzzy_factor` (200), not scaled by the above.
 
-The highest score above 0 wins, the first in the map's order of regions on a tie. When none scores above 0 the goal keeps the region it had; with none ever picked it explores the explorer's own region, and failing that the explorer stops.
+The highest score above 0 wins, the first in the map's order of regions on a tie.
 '''
+
+[[topic.rule]]
+id = "explore-no-region"
+tags = ["code"]
+text = '''A goal is weighed and carried out whether or not it has an explorer: with none it's worth its priority alone ([empty-goal-worth](#empty-goal-worth)). But when it comes to give its orders and no region scores above 0 (always so with no explorer), it gives none: its explorer, if any, is let go, free from the next think, and the goal counts as not carried out, so it gets no inertia next think. The region of a think before isn't kept for this. A unit sent back to its explore goal between planning thinks (returning from recovering, say) is sent to the goal's region; should the goal have none just then, a region is picked for it as above, failing that its own region, and failing that it stops.'''
 
 [[topic.rule]]
 id = "explore-time-since-scouted"
