@@ -43,8 +43,11 @@ impl World {
     /// Every state the building at `b` is in. One that's left the map is
     /// in none but dead, and that only if it was destroyed; one standing is
     /// in its structure state, and any of under siege, under construction,
-    /// out of supply, disabled, and resting for one that packs up as a
-    /// regiment does.
+    /// out of supply, disabled, resting for one that packs up as a
+    /// regiment does, and unloading while what it put out walks to its
+    /// place ([triggers#state-holders]).
+    ///
+    /// [triggers#state-holders]: ../../../docs/spec/triggers.toml
     pub fn building_states(&self, b: usize) -> Vec<Id> {
         let building = &self.buildings[b];
         if building.gone() {
@@ -57,6 +60,7 @@ impl World {
             (OUT_OF_SUPPLY, self.out_of_supply(b)),
             (RESTING, self.rules.packing.contains_key(&building.template)),
             (DISABLED, building.state == State::Disabled),
+            (UNLOADING, building.walkers.holding()),
         ];
         let also = also.into_iter().filter_map(|(s, on)| on.then_some(s));
         (std::iter::once(self.structure_state(b)).chain(also))
@@ -88,8 +92,11 @@ impl World {
     /// Every state the unit at `u` is in. One dead is in none but dead and
     /// falling ([`World::stance_states`]), and one off the map without
     /// having died, gone by unpacking or yet to arrive, in none. One standing is in its activity, or
-    /// engaged in its place, and any of under siege, falling, and
-    /// unloading while it walks out of the building that made it.
+    /// engaged in its place, and any of under siege and falling; a boat is
+    /// also unloading while what it put out walks to its place
+    /// ([triggers#state-holders]).
+    ///
+    /// [triggers#state-holders]: ../../../docs/spec/triggers.toml
     pub fn unit_states(&self, u: usize) -> Vec<Id> {
         let unit = &self.units[u];
         if !unit.alive() && unit.died.is_none() {
@@ -98,7 +105,8 @@ impl World {
         let held = self.stance_states(u);
         let engaged = self.unit_engaged(u);
         let activity = (unit.alive() && !engaged).then(|| self.unit_activity(u));
-        let unloading = unit.alive() && unit.walking_out && unit.moving();
+        let boat = self.boat_of(u).map(|b| &self.boats[b]);
+        let unloading = unit.alive() && boat.is_some_and(|b| b.holding_unloading());
         let unloading = unloading.then_some(UNLOADING);
         (activity.into_iter().chain(held).chain(unloading))
             .map(Id::from)

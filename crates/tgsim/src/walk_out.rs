@@ -1,8 +1,10 @@
 //! A recruit walking out of the building that made it: once it stops, it
 //! makes sure it has room to stand, or moves to where it has
-//! ([recruiting#walk-out-room]).
+//! ([recruiting#walk-out-room]); and the building or boat it walks out of
+//! holding the state `unloading` meanwhile ([triggers#state-holders]).
 //!
 //! [recruiting#walk-out-room]: ../../../docs/spec/recruiting.toml
+//! [triggers#state-holders]: ../../../docs/spec/triggers.toml
 
 use tgmap::Obstacle;
 
@@ -16,7 +18,94 @@ const OPEN_SPOT_RINGS: u32 = 8;
 /// The failed room check a recruit doesn't survive.
 const LAST_CHECK: u8 = 6;
 
+/// What a building or boat put out that's still walking to its place, as
+/// its state `unloading` tells it: held while any is, by a count of them,
+/// which a save doesn't keep ([saved-games#load-walking-out]).
+///
+/// [saved-games#load-walking-out]: ../../../docs/spec/saved-games.toml
+#[derive(Debug, Clone, Default)]
+pub struct Walkers {
+    /// How many it's put out that haven't yet ended their walks, as it
+    /// counts them, from none after loading.
+    count: usize,
+    /// How many were walking out of it when last looked at.
+    seen: usize,
+    holding: bool,
+}
+
+crate::hash::digest!(Walkers {
+    count,
+    seen,
+    holding
+});
+
+impl Walkers {
+    /// As a save leaves them: holding the state or not, with none counted.
+    pub(crate) fn saved(holding: bool) -> Walkers {
+        Walkers {
+            holding,
+            ..Default::default()
+        }
+    }
+
+    /// Whether it holds the state `unloading`.
+    pub fn holding(&self) -> bool {
+        self.holding
+    }
+
+    /// Counts `n` more put out to walk.
+    pub(crate) fn sent(&mut self, n: usize) {
+        self.count += n;
+        self.seen += n;
+        self.holding |= n > 0;
+    }
+
+    /// Counts off those that have ended their walks, or died on them,
+    /// since it last looked, `walking` being out of it now, letting go of
+    /// the state once its count is down to none, even with some it didn't
+    /// count, saved walking, still on their way.
+    pub(crate) fn look(&mut self, walking: usize) {
+        if walking < self.seen {
+            self.count = self.count.saturating_sub(self.seen - walking);
+            if self.count == 0 {
+                self.holding = false;
+            }
+        }
+        self.seen = walking;
+    }
+
+    /// Whether there's nothing to look for.
+    fn idle(&self) -> bool {
+        !self.holding && self.seen == 0
+    }
+}
+
 impl World {
+    /// How many units are walking out of the building or boat whose thing
+    /// id is `id`.
+    pub(crate) fn walkers_out_of(&self, id: u32) -> usize {
+        (self.units.iter())
+            .filter(|u| u.alive() && u.moving() && u.walked_out_of == Some(id))
+            .count()
+    }
+
+    /// Has each building count off what it put out that's ended its walk.
+    pub(crate) fn count_walkers_out(&mut self) {
+        if self.buildings.iter().all(|b| b.walkers.idle()) {
+            return;
+        }
+        let mut walking = std::collections::HashMap::new();
+        for unit in &self.units {
+            if let Some(id) = unit.walked_out_of.filter(|_| unit.alive() && unit.moving()) {
+                *walking.entry(id).or_insert(0) += 1;
+            }
+        }
+        for building in &mut self.buildings {
+            let now = walking.get(&building.id).copied().unwrap_or(0);
+            building.walkers.look(now);
+        }
+    }
+
     /// Has the unit at `u`, stopped on its walk out, check it has room
     /// where it stands, and if not, go to an open spot near by, or be
     /// destroyed once it's failed too often or there's none.

@@ -1842,7 +1842,7 @@ mod tests {
     use crate::heroes::tests::pool;
     use crate::targets::Thing;
     use crate::testing::{at_war, battle, soldier};
-    use crate::testing::{move_to, run};
+    use crate::testing::{move_to, run, run_until};
     use crate::{Notice, Outcome, Pace, View, World};
     use tgdata::Id;
 
@@ -3229,13 +3229,18 @@ mod tests {
     }
 
     #[test]
-    fn a_recruit_is_unloading_until_it_walks_out_to_its_place() {
+    fn the_building_recruits_walk_out_of_is_unloading_until_they_get_there() {
+        // `triggers#state-holders`
         let unloading = 38;
         let mut w = crate::testing::headquarters();
+        let hq = Thing::Building(0);
+        assert!(!w.in_trigger_state(hq, unloading));
         w.apply(1, crate::testing::commission(0, "truck")).unwrap();
         run(&mut w, 1.0);
-        let truck = Thing::Unit(0);
-        assert!(w.in_trigger_state(truck, unloading));
+        assert!(w.in_trigger_state(hq, unloading));
+        // Not the walker, nor its regiment.
+        assert!(!w.in_trigger_state(Thing::Unit(0), unloading));
+        assert!(!w.in_trigger_state(Thing::Organization(0), unloading));
         // Another way to the same place is the same walk; elsewhere isn't.
         let place = w.units[0].course.goal.unwrap();
         let way = |to| {
@@ -3248,18 +3253,42 @@ mod tests {
         assert!(unit.walking_out);
         unit.take_route(way([0.0, 0.0]), [0.0, 0.0], true);
         assert!(!unit.walking_out);
-        // Not the regiment, only its units.
-        assert!(!w.in_trigger_state(Thing::Organization(0), unloading));
         run(&mut w, 3.0);
-        assert!(!w.in_trigger_state(truck, unloading));
-        // Sent elsewhere on the way, it isn't any more.
+        assert!(!w.in_trigger_state(hq, unloading));
+        // Sent elsewhere on the way, its walk ends.
         w.apply(1, crate::testing::commission(0, "truck")).unwrap();
         run(&mut w, 2.0);
-        assert!(w.in_trigger_state(Thing::Unit(1), unloading));
+        assert!(w.in_trigger_state(hq, unloading));
         w.apply(1, crate::Command::Stop { organization: 1 })
             .unwrap();
         run(&mut w, 0.5);
-        assert!(!w.in_trigger_state(Thing::Unit(1), unloading));
+        assert!(!w.in_trigger_state(hq, unloading));
+    }
+
+    #[test]
+    fn a_building_saved_unloading_lets_go_when_the_first_walker_gets_there() {
+        // `saved-games#load-walking-out`
+        let unloading = 38;
+        let mut w = crate::testing::headquarters();
+        let hq = Thing::Building(0);
+        let id = w.buildings[0].id;
+        for _ in 0..2 {
+            w.apply(1, crate::testing::commission(0, "truck")).unwrap();
+        }
+        run_until(&mut w, 10.0, |w| w.walkers_out_of(id) == 2);
+        // As loaded: holding it, with the walkers uncounted.
+        w.buildings[0].walkers = crate::Walkers::saved(true);
+        run_until(&mut w, 10.0, |w| w.walkers_out_of(id) < 2);
+        assert_eq!(w.walkers_out_of(id), 1);
+        assert!(!w.in_trigger_state(hq, unloading));
+
+        // Saved holding it with none walking, it keeps it.
+        let mut w = crate::testing::siege(&[]);
+        let mut house = crate::testing::building(5, 1, [20.0, 20.0]);
+        house.states = vec![Id::from("unloading")];
+        w.add_buildings(&[house]);
+        run(&mut w, 2.0);
+        assert!(w.in_trigger_state(hq, unloading));
     }
 
     #[test]

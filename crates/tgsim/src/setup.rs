@@ -674,6 +674,11 @@ impl World {
                 created: self.time,
                 constructing: false,
                 stored: b.states.clone(),
+                walkers: crate::Walkers::saved(
+                    b.states
+                        .iter()
+                        .any(|s| s.as_str() == crate::states::UNLOADING),
+                ),
                 airbase: crate::Airbase {
                     hangar,
                     ..Default::default()

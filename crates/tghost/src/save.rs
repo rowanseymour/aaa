@@ -1014,7 +1014,7 @@ impl Saving<'_> {
         };
         if let Some(actor) = thing.actor_mut() {
             actor.kingdom = building.owner;
-            mark_unloading(actor, self.world.walking_out_of(building.id));
+            mark_unloading(actor, building.walkers.holding());
         }
         let most = building.max_health();
         let share = if most > 0.0 {

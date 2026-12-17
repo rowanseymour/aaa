@@ -11,7 +11,7 @@ use tgmap::{Domain, Tile};
 
 use crate::delivery::{Cargo, spot};
 use crate::summons::rings;
-use crate::{Left, Notice, World, bounding_radius, deploy_point, distance, heading};
+use crate::{Left, Notice, Walkers, World, bounding_radius, deploy_point, distance, heading};
 
 /// How many rings round where a boat's sent from it may appear in, a
 /// world unit apart.
@@ -148,28 +148,6 @@ crate::hash::digest!(Boat {
     sealift,
 });
 
-/// What a boat put out that's still walking to its place, as its actor
-/// state `unloading` tells it: held while any is, by a count of them,
-/// which a save doesn't keep ([saved-games#load-walking-out]).
-///
-/// [saved-games#load-walking-out]: ../../../docs/spec/saved-games.toml
-#[derive(Clone, Default)]
-struct Walkers {
-    /// How many it's put out that haven't yet ended their walks, as it
-    /// counts them, from none after loading.
-    count: usize,
-    /// How many were walking out of it when last looked at.
-    seen: usize,
-    /// Whether it holds the state.
-    holding: bool,
-}
-
-crate::hash::digest!(Walkers {
-    count,
-    seen,
-    holding
-});
-
 /// What a save keeps of a boat's trip ([saved-games#save-boat]).
 ///
 /// [saved-games#save-boat]: ../../../docs/spec/saved-games.toml
@@ -211,6 +189,12 @@ pub struct SavedTrip {
 }
 
 impl Boat {
+    /// Whether it holds the state `unloading`, any it put out still
+    /// walking to its place.
+    pub fn holding_unloading(&self) -> bool {
+        self.walkers.holding()
+    }
+
     /// The template of what it's yet to begin putting out.
     pub fn cargo(&self) -> Option<&Id> {
         match &self.aboard {
@@ -487,7 +471,7 @@ impl World {
                 .filter(|&r| !self.lone(r))
                 .map(|r| self.organizations[r].id),
             unloading,
-            holding: boat.walkers.holding,
+            holding: boat.walkers.holding(),
             name: boat.name.clone(),
             cargo_cost,
         }
@@ -605,10 +589,7 @@ impl World {
                 released,
                 sent,
                 look: self.time,
-                walkers: Walkers {
-                    holding: saved.holding,
-                    ..Default::default()
-                },
+                walkers: Walkers::saved(saved.holding),
                 sealift,
                 template,
                 name: transport.delivered_name.clone().unwrap_or_default(),
@@ -771,7 +752,7 @@ impl World {
             self.boats[b].leg = Leg::Waiting;
         }
         let boat = &mut self.boats[b];
-        if boat.walkers.holding {
+        if boat.walkers.holding() {
             return;
         }
         boat.leg = Leg::Back;
@@ -789,25 +770,11 @@ impl World {
     }
 
     /// Counts off those the boat at `b` put out that have ended their
-    /// walks, or died on them, since it last looked, letting go of the
-    /// state `unloading` once its count of them is down to none, even
-    /// with some it didn't count, saved walking, still on their way
-    /// ([saved-games#load-walking-out]).
-    ///
-    /// [saved-games#load-walking-out]: ../../../docs/spec/saved-games.toml
+    /// walks since it last looked.
     fn count_walkers(&mut self, b: usize) {
         let id = self.units[self.boats[b].unit].id;
-        let walking = (self.units.iter())
-            .filter(|u| u.alive() && u.moving() && u.walked_out_of == Some(id))
-            .count();
-        let walkers = &mut self.boats[b].walkers;
-        if walking < walkers.seen {
-            walkers.count = walkers.count.saturating_sub(walkers.seen - walking);
-            if walkers.count == 0 {
-                walkers.holding = false;
-            }
-        }
-        walkers.seen = walking;
+        let walking = self.walkers_out_of(id);
+        self.boats[b].walkers.look(walking);
     }
 
     /// Puts out the next of what the boat at `b` brings, its organization
@@ -847,9 +814,7 @@ impl World {
         unit.take(vec![place], true);
         (unit.walking_out, unit.walked_out_of) = (true, Some(out_of));
         unit.stepped_from = Some((made, facing));
-        let walkers = &mut self.boats[b].walkers;
-        (walkers.count, walkers.seen, walkers.holding) =
-            (walkers.count + 1, walkers.seen + 1, true);
+        self.boats[b].walkers.sent(1);
         true
     }
 
@@ -984,6 +949,7 @@ mod tests {
 
     use super::Leg;
     use crate::World;
+    use crate::targets::Thing;
     use crate::testing::*;
 
     /// Open ground whose east, from 60 on, is sea, with a boat that
@@ -1184,6 +1150,11 @@ mod tests {
                 return true;
             }
             walked |= w.walking_out_of(boat);
+            // The boat holds the state while they walk, they never do.
+            let unit = Thing::Unit(w.boats[0].unit);
+            assert_eq!(w.in_trigger_state(unit, 38), w.walking_out_of(boat));
+            let walker = w.units.iter().position(|u| u.walked_out_of == Some(boat));
+            assert!(walker.is_none_or(|u| !w.in_trigger_state(Thing::Unit(u), 38)));
             assert!(matches!(w.boats[0].leg, Leg::Unloading(_) | Leg::Waiting));
             false
         });
