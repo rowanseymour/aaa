@@ -1429,13 +1429,23 @@ text = '''Any enemy thing it sees or remembers, on a region of the map, can be b
 
 [[topic.rule]]
 id = "bombarders"
-tags = ["code"]
-text = '''A bombarder is any thing of its side with a weapon that can bombard: a unit, a regiment one of whose members has one, or a building, at sea as on land. A bombard goal takes one bombarder, and only one already within its bombard range of the target: the computer player never moves anything to bombard.'''
+tags = ["code", "data"]
+text = '''A bombarder is any thing of its side with a weapon that can bombard: a unit, a regiment one of whose members has one, or a building (in AA the Normandy artillery bunkers, whose bombarding weapon is in their `[PerformerComponent]`), at sea as on land. A bombard goal takes one bombarder, and only one already within its bombard range of the target: the computer player never moves anything to bombard. That's tested only when a bombarder is taken; one already on the goal stays on it however far the target goes.'''
+
+[[topic.rule]]
+id = "bombarder-reach"
+tags = ["code", "data"]
+text = '''
+"Within its bombard range" here is measured centre to centre, as a bombarding unit's own reach is ([combat](combat.toml#bombard-reach)), not edge to edge:
+- from the bombarder's position (a regiment's own position, a building's centre) to where the target really is, whether it's seen or only remembered;
+- against the range of one weapon only: the bombarder's first bombarding weapon, or, for a regiment, that of its first member whose bombarding weapon has a range above 0, lengthened by the thing's `PROJECTILE_ABILITY_RANGE` (when the weapon fires a projectile) and `BOMBARD_ABILITY_RANGE` modifiers. For a Normandy artillery bunker that's 50. A range of 0 never counts, so a thing whose only bombarding weapon is in its `[DefenderComponent]` (none ships) is never taken;
+- `min_range` and turret arcs aren't looked at.
+'''
 
 [[topic.rule]]
 id = "bombard-worth"
 tags = ["code", "data"]
-text = '''Its worth with the bombarder: priority × the bombarder's combat value ÷ `balancing_constant` (0.001), then the travel factor and preferences of `BOMBARD` (none in AA's data).'''
+text = '''Its worth with the bombarder: priority × the bombarder's combat value as it stands ([weighed-by-current-value](#weighed-by-current-value); a building's own value × its share of health) ÷ `balancing_constant` (0.001), then the preferences of `BOMBARD` (none in AA's data; a building matches them as any thing does) and the travel factor ([goal-weighing](#goal-weighing)). A thing that can't move, a building among them, or a regiment with a member that can't, leaves the travel factor at 1.'''
 
 [[topic.rule]]
 id = "bombard-competition"
@@ -1445,7 +1455,13 @@ text = '''A bombard goal competes for units like any other: a bombarder on an at
 [[topic.rule]]
 id = "bombard-order"
 tags = ["code"]
-text = '''The bombarder is given the bombard order on the target, on its remembered spot when it isn't seen ([combat](combat.toml)).'''
+text = '''The bombarder is given the bombard order on the target, on its remembered spot when it isn't seen ([combat](combat.toml#bombard-orders)), at every planning think the goal is carried out.'''
+
+[[topic.rule]]
+id = "building-bombard-refused"
+tags = ["code"]
+text = '''A building refuses the order, as it refuses a person's Bombard ([triggers](triggers.toml#bombard-command)): nothing is shelled and nothing is posted, and the building goes on as before, its defending weapons firing on their own. The goal keeps the building all the same. Holding its one bombarder it takes no other, so no regiment or unit is put on that target's bombard goal while the building holds it, and the building is ordered again, and refuses again, at each planning think the goal is carried out. It's let go only as any unit is: when the goal goes idle ([idle-goals](#idle-goals)) or another goal takes the building ([goal-filling](#goal-filling)). So in AA a computer player's Normandy artillery bunker never shells anything, and a bombard goal it holds keeps its side's artillery off that target.'''
+quirk = '''Buildings are counted as bombarders, weighed and kept on bombard goals, but can't carry the order out. It evidently meant the bunkers to shell targets in reach, as their unused bombarding weapon suggests ([combat](combat.toml#told-ability-use)).'''
 
 [[topic]]
 title = "At sea"

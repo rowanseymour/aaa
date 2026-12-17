@@ -1204,6 +1204,77 @@ fn a_bombard_goal_takes_its_bombarder_from_a_fight_ranked_above() {
     assert_eq!(serving.get(&Member::Organization(0)), Some(&Key::Attack(1)));
 }
 
+/// [`mortar_and_house`], the mortar reaching `mortar`, with the house at
+/// `house` and a bunker of player 1's at `[60.0, 10.0]` whose own
+/// bombarding weapon reaches 50.
+fn bunker_mortar_and_house(mortar: f32, house: [f32; 2]) -> World {
+    let mut w = mortar_and_house(mortar);
+    w.buildings[0].position = house;
+    let mut bunker = testing::building(10, 1, [60.0, 10.0]);
+    bunker.template = "bunker".into();
+    bunker.fighter.weapons = vec![tgdata::Weapon {
+        bombard: true,
+        area: 2.0,
+        ..testing::rifle(50.0, 10.0)
+    }];
+    w.add_buildings(&[bunker]);
+    testing::rate(&mut w, "bunker", 50.0);
+    testing::rate(&mut w, "soldier", 50.0);
+    w
+}
+
+#[test]
+fn a_building_in_reach_holds_a_bombard_goal_but_shells_nothing() {
+    use super::planner::Key;
+    use crate::Piece;
+    let shelling = Key::Bombard(Piece::Building(0));
+    // The mortarman can't reach the house; the bunker can.
+    let w = bunker_mortar_and_house(10.0, [50.0, 10.0]);
+    let p = planner(vec![mood()]);
+    let serving = shared_out(&p, &w, vec![shell_house(50.0)]);
+    assert_eq!(serving.get(&Member::Building(1)), Some(&shelling));
+    // It's never ordered, as it would refuse.
+    let mut ego = likes_houses();
+    ego.goal_engine.combat.attack_commit_distance = 0;
+    let orders = planner(vec![ego]).thought(&w, 1);
+    assert!(bombards(&orders).is_empty(), "{orders:?}");
+    // Holding its one bombarder, the goal keeps off a mortarman that
+    // could shell the house.
+    let w = bunker_mortar_and_house(50.0, [50.0, 10.0]);
+    let mut p = planner(vec![mood()]);
+    p.serve(Member::Building(1), shelling.clone());
+    let serving = shared_out(&p, &w, vec![shell_house(50.0)]);
+    assert_eq!(serving.get(&Member::Building(1)), Some(&shelling));
+    assert_eq!(serving.get(&Member::Organization(0)), None);
+}
+
+#[test]
+fn a_side_whose_only_bombarder_is_a_building_has_bombard_goals() {
+    let mut w = bunker_mortar_and_house(10.0, [50.0, 10.0]);
+    w.units[0].fighter_mut().weapons.clear();
+    let mut p = planner(vec![likes_houses()]);
+    p.thought(&w, 1);
+    let mut memory = Vec::new();
+    let picture = super::picture::Picture::new(&w, 1, &mut memory);
+    assert!(!super::bombarding::goals(&mut p, &picture).is_empty());
+}
+
+#[test]
+fn a_building_bombards_only_what_its_weapon_reaches_until_it_holds_the_goal() {
+    use super::planner::Key;
+    use crate::Piece;
+    let shelling = Key::Bombard(Piece::Building(0));
+    // 60 from the bunker, past its 50.
+    let w = bunker_mortar_and_house(10.0, [60.0, 70.0]);
+    let mut p = planner(vec![mood()]);
+    let serving = shared_out(&p, &w, vec![shell_house(50.0)]);
+    assert_eq!(serving.get(&Member::Building(1)), None);
+    // Once on it, it stays however far the target is.
+    p.serve(Member::Building(1), shelling.clone());
+    let serving = shared_out(&p, &w, vec![shell_house(50.0)]);
+    assert_eq!(serving.get(&Member::Building(1)), Some(&shelling));
+}
+
 /// A mood using operation `id` on enemy buildings, worth `base`.
 fn spies_on_buildings(ego: &mut Ego, id: &str, base: f32) {
     use tgdata::sai::{ActorRequirements, GeneralPower, Named, PowerLocation, PowerPriority};
