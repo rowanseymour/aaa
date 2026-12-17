@@ -906,6 +906,7 @@ fn fight_fit(planner: &Planner, picture: &Picture, goal: &Goal, region: usize, m
 /// [computer-players#air-recon-explorers]: ../../../../docs/spec/computer-players.toml
 fn explore_fit(planner: &Planner, picture: &Picture, goal: &Goal, by_air: bool, m: Member) -> Fit {
     let world = picture.world;
+    let kept = planner.served(m) == Some(&goal.key);
     let (serves, scout, preference) = match (m, by_air) {
         (Member::Organization(r), false) => {
             let o = &world.organizations[r];
@@ -916,17 +917,13 @@ fn explore_fit(planner: &Planner, picture: &Picture, goal: &Goal, by_air: bool, 
                 liking::preference(planner.ego(), world, goal.key.kind(), r),
             )
         }
-        (Member::Plane { base, berth }, true) => {
-            let held = planner.served(m) == Some(&goal.key);
-            (
-                held || !air::plane_out(world, base, berth),
-                air::plane_scout(world, base, berth),
-                liking::Preference::default(),
-            )
-        }
+        (Member::Plane { base, berth }, true) => (
+            kept || !air::plane_out(world, base, berth),
+            air::plane_scout(world, base, berth),
+            liking::Preference::default(),
+        ),
         _ => return Fit::default(),
     };
-    let kept = planner.served(m) == Some(&goal.key);
     let kind = fighting::explore_settings(planner.ego(), by_air);
     Fit {
         serves,

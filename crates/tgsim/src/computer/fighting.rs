@@ -613,8 +613,8 @@ pub(super) fn explore_settings(ego: &Ego, by_air: bool) -> &tgdata::sai::Explore
     }
 }
 
-/// The explore goals carried out by air, by an airfield's recon group, or
-/// else by an organization.
+/// The explore goals carried out by air, each by a plane its side's recon
+/// groups fly, or else by an organization.
 fn explore_kind(
     planner: &mut Planner,
     picture: &Picture,
@@ -698,8 +698,8 @@ pub(super) struct Places {
     unexplored: Arc<Vec<bool>>,
 }
 
-/// Where explore goal `key` sends its explorer, which is at `explorer`
-/// (an airfield's recon group at its airfield): the candidate that scores
+/// Where explore goal `key` sends its explorer, which is at `explorer` (a
+/// plane at its own place while it flies, else at its base): the candidate that scores
 /// best above 0, or none, as always with no explorer
 /// ([computer-players#explore-region-score], [computer-players#explore-no-region]).
 ///

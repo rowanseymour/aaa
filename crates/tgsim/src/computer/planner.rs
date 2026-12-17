@@ -161,7 +161,7 @@ pub(super) enum Work {
     /// the goals above it are paid for.
     Gift { to: u32, amount: f32 },
     /// The explore goal's explorer, sent to explore the best of `places`
-    /// for it: an organization, or `by_air` an airfield's recon group.
+    /// for it: an organization, or `by_air` a plane its recon groups fly.
     Explore {
         by_air: bool,
         places: fighting::Places,

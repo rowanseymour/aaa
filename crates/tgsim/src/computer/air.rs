@@ -138,16 +138,12 @@ fn resupplying(picture: &Picture, piece: Piece) -> bool {
 /// The buildings of its side that can send air attacks, each with its
 /// attack group's speed.
 pub(super) fn airfields(picture: &Picture) -> Vec<(usize, f32)> {
-    with_group(picture, AirJob::Offensive)
-}
-
-/// The buildings of its side with a group for `job`, each with the speed
-/// of its slowest planes.
-fn with_group(picture: &Picture, job: AirJob) -> Vec<(usize, f32)> {
     let world = picture.world;
     (picture.buildings.iter().copied())
         .filter_map(|b| {
-            let group = world.airfield(crate::Target::Building(b))?.group(job)?;
+            let group = world
+                .airfield(crate::Target::Building(b))?
+                .group(AirJob::Offensive)?;
             let speeds = (group.templates.iter())
                 .filter_map(|t| world.rules.raisable.get(t))
                 .flat_map(|o| o.members.iter().map(|m| m.speed));
