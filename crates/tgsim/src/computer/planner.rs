@@ -7,7 +7,7 @@ use std::sync::Arc;
 use tgdata::Id;
 use tgdata::sai::{Ego, Profile};
 
-use super::picture::{Known, Picture};
+use super::picture::{Known, Picture, Strength};
 use super::{
     Batch, ComputerPlayer, Turns, air, bombarding, choosing, delivering, economy, fighting, flares,
     giving, keeping, learning, liking, operations,
@@ -258,6 +258,9 @@ pub struct Planner {
     works: HashMap<Key, Work>,
     /// The enemy things it saw.
     known: Vec<Known>,
+    /// Its picture of strength, and which of the machine's refreshes it's
+    /// from.
+    strength: Option<(u64, Strength)>,
     /// What each kind of goal keeps from think to think, which only its
     /// own module changes.
     pub(super) flares: flares::Flares,
@@ -291,6 +294,7 @@ impl Planner {
             serving: HashMap::new(),
             works: HashMap::new(),
             known: Vec::new(),
+            strength: None,
             flares: Default::default(),
             economy: Default::default(),
             delivering: Default::default(),
@@ -452,11 +456,13 @@ impl Planner {
 
     /// One planning think's orders, and its gifts to allies, which go
     /// apart from them.
-    fn plan(&mut self, world: &World, player: u32) -> (Vec<Command>, Vec<Command>) {
-        let (learnt, settings) = (&self.learning, &self.profile.moods[self.mood].learning);
-        let enemy = |p| learnt.enemy_factor(p, world.time, settings);
-        let analysis = self.profile.moods[self.mood].map_analysis;
-        let mut picture = Picture::learnt(world, player, &mut self.known, analysis, &enemy);
+    fn plan(
+        &mut self,
+        world: &World,
+        player: u32,
+        strength: Strength,
+    ) -> (Vec<Command>, Vec<Command>) {
+        let mut picture = Picture::with(world, player, &mut self.known, strength);
         let was = self.mood;
         self.choose_mood(&picture);
         if self.mood != was {
@@ -623,16 +629,31 @@ impl ComputerPlayer for Planner {
         // Switched off, it forgets nothing, and carries on once it's back.
         let lost = world.outcome(player) == crate::Outcome::Lost;
         let off = !world.computer_may_play(player) || (lost && self.profile.stops_when_lost);
-        if off || self.profile.moods.is_empty() || world.regions.regions.is_empty() {
+        if self.profile.moods.is_empty() || world.regions.regions.is_empty() {
+            return Vec::new();
+        }
+        // Switched off, its strength is still refreshed with everyone's.
+        let every = self.profile.strength_refresh;
+        let refreshes = turns.refreshes(world.time, every, self.profile.plan_gap);
+        if self.strength.as_ref().is_none_or(|(n, _)| *n != refreshes) {
+            let (learnt, settings) = (&self.learning, &self.profile.moods[self.mood].learning);
+            let enemy = |p| learnt.enemy_factor(p, world.time, settings);
+            let analysis = self.profile.moods[self.mood].map_analysis;
+            let strength = Strength::weigh(world, player, analysis, &enemy);
+            self.strength = Some((refreshes, strength));
+        }
+        if off {
             return Vec::new();
         }
         let now = world.time;
-        let mut batches = Vec::new();
         let gap = self.profile.plan_gap;
+        let mut batches = Vec::new();
         let first = self.planned == 0;
         if now >= self.next_plan && turns.plans.may(player, self.next_plan, now, first, gap) {
             turns.plans.came(player, now);
-            let (orders, gifts) = self.plan(world, player);
+            let strength = self.strength.as_ref().map(|(_, s)| s.clone());
+            let strength = strength.expect("strength is weighed before any plan");
+            let (orders, gifts) = self.plan(world, player, strength);
             // team-commands#gift-sent-at-once
             if !gifts.is_empty() {
                 batches.push(Batch::at_once(gifts));

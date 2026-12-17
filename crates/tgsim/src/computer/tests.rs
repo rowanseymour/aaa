@@ -57,6 +57,7 @@ fn profile(moods: Vec<Ego>) -> Profile {
         command_max_delay: 0.05,
         command_max_total_delay: 5.0,
         plan_gap: 2.0,
+        strength_refresh: 10.0,
         react_gap: 0.2,
         moods,
         sends_air_attacks: true,
@@ -155,12 +156,17 @@ fn waits(p: &mut Planner, w: &World, player: u32, turns: &mut Turns) -> Vec<f32>
     (p.think(w, player, turns).iter()).map(|b| b.wait).collect()
 }
 
-/// A planner whose plans' orders wait a second and reactions' half one.
+/// A planner whose plans' orders wait a second and reactions' half one,
+/// its strength refreshed too seldom to hold a plan back.
 fn waiting_planner() -> Planner {
     let mut ego = mood();
     ego.goal_engine.general_settings.reaction_time = 1.0;
     ego.reactive_ai.reaction_time = 0.5;
-    planner(vec![ego])
+    let seldom = Profile {
+        strength_refresh: 3600.0,
+        ..profile(vec![ego])
+    };
+    Planner::new(Arc::new(seldom), 1, 0.0)
 }
 
 #[test]
@@ -221,6 +227,26 @@ fn a_plan_held_back_by_the_gap_moves_its_schedule_back() {
     assert!(!plans(waits(&mut q, &w, 2, &mut turns)));
     w.time = held + 30.0;
     assert!(plans(waits(&mut q, &w, 2, &mut turns)));
+}
+
+#[test]
+fn a_refresh_of_strength_holds_a_plan_back_like_another_plan() {
+    let mut w = base();
+    let mut turns = Turns::default();
+    let mut ego = mood();
+    ego.goal_engine.general_settings.reaction_time = 1.0;
+    ego.reactive_ai.reaction_time = 0.5;
+    let mut p = planner(vec![ego]);
+    let plans = |b: Vec<f32>| b.contains(&1.0);
+    assert!(plans(waits(&mut p, &w, 1, &mut turns)));
+    // Refreshed every 10 seconds, the third falls due with the next plan,
+    // and comes first.
+    for t in [10.0, 20.0, 30.0, 32.0 - crate::TICK] {
+        w.time = t;
+        assert!(!plans(waits(&mut p, &w, 1, &mut turns)));
+    }
+    w.time = 32.0;
+    assert!(plans(waits(&mut p, &w, 1, &mut turns)));
 }
 
 #[test]
