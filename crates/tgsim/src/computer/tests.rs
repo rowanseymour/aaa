@@ -1161,7 +1161,11 @@ fn an_airfield_sends_no_more_recon_while_its_recon_is_out() {
     for order in orders {
         w.apply(1, order).unwrap();
     }
-    assert!(w.sorties.iter().any(|s| matches!(s.job, crate::Job::Recon(_))));
+    assert!(
+        w.sorties
+            .iter()
+            .any(|s| matches!(s.job, crate::Job::Recon(_)))
+    );
     w.time += 30.0;
     assert!(air_recons(&p.thought(&w, 1)).is_empty());
 }
