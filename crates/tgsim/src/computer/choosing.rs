@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use super::picture::{Picture, combat_value};
 use super::planner::{Approach, Goal, Key, Member, Planner, STILL_HEADED, Work};
-use super::{air, giving, liking, route};
+use super::{air, fighting, giving, liking, route};
 use crate::{Command, Order, Piece, Shelled};
 
 /// How many times one think settles a goal: once, and once more if units
@@ -30,6 +30,8 @@ pub(super) struct Chosen {
     pub blocked: Vec<usize>,
     /// Gifts to allies, sent apart from the orders.
     pub gifts: Vec<Command>,
+    /// The region each explore goal carried out chose.
+    pub explored: HashMap<Key, usize>,
 }
 
 /// Shares the units out among `goals`, highest first, and carries out
@@ -146,11 +148,7 @@ impl<'a> Board<'a> {
             .collect();
         let units = member_facts(picture, combat, &all);
         let slot = (all.iter().enumerate()).map(|(i, &m)| (m, i)).collect();
-        let fields = Fields {
-            attack: &airfields,
-            recon: &recon_fields,
-        };
-        let fits = goal_fits(planner, picture, &goals, &all, fields, &reaches);
+        let fits = goal_fits(planner, picture, &goals, &all, &airfields, &reaches);
         let mut board = Board {
             planner,
             picture,
@@ -253,6 +251,12 @@ impl<'a> Board<'a> {
                     goal.priority * fit.combat / balancing.max(f32::MIN_POSITIVE)
                 })
             }
+            // An explore goal with no explorer yet is worth its priority
+            // alone, so only one its preferences favour gains it anything
+            // ([computer-players#explorer-choice]).
+            //
+            // [computer-players#explorer-choice]: ../../../../docs/spec/computer-players.toml
+            Work::Explore { .. } if set.is_empty() => goal.priority,
             // What one unit alone carries out is worth what the best on it
             // makes it.
             Work::Explore { .. } | Work::AirAttack { .. } | Work::Repair { .. } => {
@@ -621,9 +625,10 @@ impl<'a> Board<'a> {
         }
     }
 
-    /// The orders that carry out goal `g`, those the match would take,
-    /// and what it sends an air attack on, if it does.
-    fn orders_for(&self, g: usize) -> (Vec<Command>, Option<Piece>) {
+    /// The orders that carry out goal `g`, an explore goal's at `explore`,
+    /// those the match would take, and what it sends an air attack on, if
+    /// it does.
+    fn orders_for(&self, g: usize, explore: Option<usize>) -> (Vec<Command>, Option<Piece>) {
         let (picture, goal) = (self.picture, &self.goals[g]);
         let world = picture.world;
         let mut given: Vec<Command> = Vec::new();
@@ -673,7 +678,8 @@ impl<'a> Board<'a> {
                     });
                 }
             }
-            Work::Explore { to, .. } => {
+            Work::Explore { .. } => {
+                let to = &picture.centre(explore.expect("an explore goal's region"));
                 // Recon still out is left to come home before it's sent again.
                 for &m in &self.members[g] {
                     let Member::ReconGroup(b) = m else { continue };
@@ -772,6 +778,7 @@ impl<'a> Board<'a> {
         let mut carried = Vec::new();
         let mut struck = Vec::new();
         let mut gifts = Vec::new();
+        let mut explored = HashMap::new();
         // What the goals carried out so far were paid, which a gift
         // can't give away.
         let mut paid = 0.0;
@@ -781,11 +788,39 @@ impl<'a> Board<'a> {
                 let left = picture.world.stockpile(picture.player) - paid;
                 gifts.extend(giving::gift(to, amount, left));
             }
+            // An explore goal finding nowhere gives no orders, lets its
+            // explorer go and doesn't count as carried out
+            // ([computer-players#explore-no-region]).
+            //
+            // [computer-players#explore-no-region]: ../../../../docs/spec/computer-players.toml
+            let explore = match &goal.work {
+                Work::Explore { by_air, places, .. } => {
+                    let world = picture.world;
+                    let explorer = (self.members[g].iter()).find_map(|&m| match m {
+                        Member::Organization(r) => Some(world.centre(r)),
+                        Member::ReconGroup(b) => Some(world.buildings[b].position),
+                        Member::Building(_) | Member::AttackGroup(_) => None,
+                    });
+                    let key = &goal.key;
+                    let region = fighting::explore_region(
+                        self.planner,
+                        picture,
+                        key,
+                        *by_air,
+                        places,
+                        explorer,
+                    );
+                    let Some(region) = region else { continue };
+                    explored.insert(key.clone(), region);
+                    Some(region)
+                }
+                _ => None,
+            };
             paid += goal.cost;
             for &r in &self.members[g] {
                 serving.insert(r, goal.key.clone());
             }
-            let (given, sent_at) = self.orders_for(g);
+            let (given, sent_at) = self.orders_for(g, explore);
             log::debug!(
                 "{}: {} {:?} at {:.0}, costing {:.0}, units {:?}, {} orders",
                 picture.player,
@@ -807,6 +842,7 @@ impl<'a> Board<'a> {
             struck,
             blocked: self.blocked,
             gifts,
+            explored,
         }
     }
 }
@@ -850,9 +886,11 @@ fn fight_fit(planner: &Planner, picture: &Picture, goal: &Goal, region: usize, m
     }
 }
 
-/// How unit `m` fits explore `goal` in `region`: an organization that
-/// explores, by how long it takes to get there.
-fn explore_fit(planner: &Planner, picture: &Picture, goal: &Goal, region: usize, m: Member) -> Fit {
+/// How unit `m` fits explore `goal`, which has no place yet, so travel
+/// doesn't count ([computer-players#explorer-choice]).
+///
+/// [computer-players#explorer-choice]: ../../../../docs/spec/computer-players.toml
+fn explore_fit(planner: &Planner, picture: &Picture, goal: &Goal, m: Member) -> Fit {
     let Member::Organization(r) = m else {
         return Fit::default();
     };
@@ -860,32 +898,23 @@ fn explore_fit(planner: &Planner, picture: &Picture, goal: &Goal, region: usize,
     let preference = liking::preference(planner.ego(), world, goal.key.kind(), r);
     Fit {
         serves: world.explores(r) && world.organizations[r].unpacks.is_none(),
-        seconds: liking::travel_time(picture, r, region),
+        seconds: 0.0,
         preference,
         combat: 0.0,
     }
 }
 
-/// How unit `m` fits air recon `goal` at `to`: an airfield's recon group,
-/// by how long its planes take to fly there. One whose recon is still out
+/// How unit `m` fits air recon `goal`, which has no place yet, so travel
+/// doesn't count: an airfield's recon group. One whose recon is still out
 /// stays with the goal it went for.
-fn recon_fit(
-    planner: &Planner,
-    picture: &Picture,
-    goal: &Goal,
-    to: [f32; 2],
-    fields: &[(usize, f32)],
-    m: Member,
-) -> Fit {
+fn recon_fit(planner: &Planner, picture: &Picture, goal: &Goal, m: Member) -> Fit {
     let Member::ReconGroup(b) = m else {
         return Fit::default();
     };
-    let world = picture.world;
-    let speed = (fields.iter().find(|&&(a, _)| a == b)).map_or(0.0, |&(_, s)| s);
-    let out = air::recon_out(world, b) && planner.served(m) != Some(&goal.key);
+    let out = air::recon_out(picture.world, b) && planner.served(m) != Some(&goal.key);
     Fit {
         serves: !out,
-        seconds: crate::distance(world.buildings[b].position, to) / speed.max(f32::MIN_POSITIVE),
+        seconds: 0.0,
         preference: liking::Preference::default(),
         combat: 0.0,
     }
@@ -981,21 +1010,13 @@ fn member_facts(picture: &Picture, combat: &tgdata::sai::Combat, all: &[Member])
         .collect()
 }
 
-/// Its side's airfields with an attack group and with a recon group, each
-/// with that group's speed.
-#[derive(Clone, Copy)]
-struct Fields<'a> {
-    attack: &'a [(usize, f32)],
-    recon: &'a [(usize, f32)],
-}
-
 /// How well each of `all` fits each goal.
 fn goal_fits(
     planner: &Planner,
     picture: &Picture,
     goals: &[Goal],
     all: &[Member],
-    fields: Fields,
+    airfields: &[(usize, f32)],
     reaches: &HashMap<Member, f32>,
 ) -> Vec<Vec<Fit>> {
     (goals.iter())
@@ -1003,17 +1024,14 @@ fn goal_fits(
             Work::Force { region, .. } => (all.iter())
                 .map(|&m| fight_fit(planner, picture, goal, *region, m))
                 .collect(),
-            Work::Explore { to, by_air: true } => (all.iter())
-                .map(|&m| recon_fit(planner, picture, goal, *to, fields.recon, m))
+            Work::Explore { by_air: true, .. } => (all.iter())
+                .map(|&m| recon_fit(planner, picture, goal, m))
                 .collect(),
-            Work::Explore { to, by_air: false } => match picture.region(*to) {
-                Some(region) => (all.iter())
-                    .map(|&m| explore_fit(planner, picture, goal, region, m))
-                    .collect(),
-                None => vec![Fit::default(); all.len()],
-            },
+            Work::Explore { by_air: false, .. } => (all.iter())
+                .map(|&m| explore_fit(planner, picture, goal, m))
+                .collect(),
             Work::AirAttack { at, .. } => (all.iter())
-                .map(|&m| air_fit(planner, picture, goal, *at, fields.attack, m))
+                .map(|&m| air_fit(planner, picture, goal, *at, airfields, m))
                 .collect(),
             Work::Bombard { target, at, seen } => (all.iter())
                 .map(|&m| bombard_fit(planner, picture, goal, (*target, *at, *seen), reaches, m))
