@@ -402,6 +402,25 @@ impl<'w> Picture<'w> {
         let money = crate::economy::money(&self.world.rules.economy);
         self.balance.net.get(money)
     }
+
+    /// The side's net amount of `resource` a minute, as the resource bar
+    /// counts it: room for a limited resource no more than the most there
+    /// can be.
+    // computer-players#filter-stat
+    pub fn rate(&self, resource: &str) -> f32 {
+        let rules = &self.world.rules.economy;
+        let net = self.balance.net.get(resource);
+        let capped = (self.balance.limits.iter())
+            .zip(rules.limits())
+            .any(|(limit, (_, by))| by == resource && limit.provided >= rules.limited_max);
+        // Only room at its most is cut back, and only then is what's
+        // produced worth working out.
+        if !capped {
+            return net;
+        }
+        let produced = self.world.ledger(self.player).production.get(resource);
+        net - (produced - rules.limited_max).max(0.0)
+    }
 }
 
 /// Adds `value` to its own region, the one at no distance, and to each

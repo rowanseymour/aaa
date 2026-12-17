@@ -193,6 +193,7 @@ mod tests {
     fn profile(id: &str) -> Arc<Profile> {
         Arc::new(Profile {
             id: Id::from(id),
+            name: id.into(),
             ego_fuzziness: 0.0,
             max_ge_commands: 100,
             max_rai_commands: 40,

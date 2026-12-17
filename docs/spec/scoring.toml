@@ -1,0 +1,160 @@
+subject = "Scoring"
+summary = '''Each side's statistics: what the game counts during a match, when each count changes, the production and rate figures, and the scores built from them. The score screen and computer players' mood filters read them.'''
+games = '''traced in AA's engine and data. Kohan II's counting is the same code with the same fixed list; only its `Scoring/scoring.tgi` differs.'''
+intro = '''Every side keeps its own statistics from the moment play starts; a saved game keeps them. A statistic belongs to the side that owns the thing when the event happens, so a thing that changes hands counts for its new side from then on.'''
+
+[[topic]]
+title = "Statistics"
+
+[[topic.rule]]
+id = "statistic-kinds"
+tags = ["code", "data"]
+text = '''
+`Scoring/Scoring.tgi` defines the statistics (`[Statistic]`, by `ids`), each of one kind, named by its template:
+- `Statistic`: one of the game's own counts, whose ids form a fixed list ([fixed-counts](#fixed-counts)).
+- `FavoriteStatistic`: one of the game's favourites (`FAVORITE_UNIT`, `FAVORITE_HERO`, `FAVORITE_BUILDING`, `FAVORITE_ENEMY`, `FAVORITE_ORGANIZATION`), a name rather than a number. It must have `display_type` `STRING`, and no other kind may.
+- `ResourceProductionStatistic` and `ResourceRateStatistic`: one per resource each, naming it in `resource_ids` ([production-total](#production-total), [rate](#rate)).
+- `ScoreStatistic`: a weighted sum of other statistics ([score](#score)).
+'''
+
+[[topic.rule]]
+id = "resource-statistic-order"
+tags = ["code", "data"]
+text = '''The production statistics must come first, one per resource in the order `Game/resources.tgi` lists them, then the rate statistics in the same order, then the scores; anything else is a load error. There can be at most 10 scores.'''
+
+[[topic.rule]]
+id = "fixed-counts"
+tags = ["code", "data"]
+text = '''The game's own counts and favourites, in its fixed order: `TRIBUTE_GIVEN`, `TRIBUTE_RECEIVED`, `TECHS_RESEARCHED`, `ORGANIZATIONS_RECRUITED`, `ORGANIZATIONS_KILLED`, `ORGANIZATIONS_LOST`, `ORGANIZATION_XP_TOTAL_EARNED`, `ORGANIZATION_XP_MAX`, `UNITS_PRODUCED`, `UNITS_KILLED`, `UNITS_LOST`, `TECH_UNITS_PRODUCED`, `TECH_UNITS_KILLED`, `TECH_UNITS_LOST`, `HEROES_PRODUCED`, `HEROES_KILLED`, `HEROES_LOST`, `HERO_XP_TOTAL_EARNED`, `HERO_XP_MAX`, `STRUCTURES_BUILT`, `STRUCTURES_UPGRADED`, `STRUCTURES_KILLED`, `STRUCTURES_LOST`, `SETTLEMENTS_BUILT`, `SETTLEMENTS_UPGRADED`, `SETTLEMENTS_CAPTURED`, `SETTLEMENTS_SURRENDERED`, `TECH_BUILDINGS_BUILT`, `TECH_BUILDINGS_CAPTURED`, `TECH_BUILDINGS_SURRENDERED`, `TECH_BUILDINGS_KILLED`, `TECH_BUILDINGS_LOST`, `TECH_BUILDINGS_POSSESSION_TIME`, `TECH_BUILDINGS_MAX_OWNED`, `DEFENSE_BUILDINGS_BUILT`, `DEFENSE_BUILDINGS_UPGRADED`, `DEFENSE_BUILDINGS_KILLED`, `DEFENSE_BUILDINGS_LOST`, `RESOURCE_BUILDINGS_BUILT`, `RESOURCE_BUILDINGS_UPGRADED`, `RESOURCE_BUILDINGS_KILLED`, `RESOURCE_BUILDINGS_LOST`, `CITIES_CAPTURED`, `CITIES_SURRENDERED`, `EXPERIENCE_GAINED`, `EXPERIENCE_SPENT`, `FACTION_ABILITIES_USED`, `ORGANIZATIONS_OWNED`, `STRUCTURES_OWNED`, `STRUCTURE_UPGRADES_OWNED`, `SETTLEMENTS_OWNED`, `SETTLEMENT_LEVELS_OWNED`, `TECH_BUILDINGS_OWNED`, `BUILDINGS_OWNED`, `BUILDING_UPGRADES_OWNED`, `CITIES_OWNED`, `HERO_INVENTORY_SIZE`, then the five favourites. Both games have the whole list whether or not their data names a count.'''
+
+[[topic]]
+title = "What a thing counts as"
+intro = '''The counts sort things by the parts (components) their definitions give them. "Selectable" means a player could select it.'''
+
+[[topic.rule]]
+id = "regiment-unit-hero"
+tags = ["code"]
+text = '''
+- An organization is a thing with an `[OrganizationComponent]` and no `[HQComponent]` (in AA a regiment other than an HQ).
+- A unit is a thing with an `[ElementComponent]` and no `[HQComponent]`.
+- A tech unit is a unit whose `[ElementComponent]` has `required_properties`.
+- A hero is a unit with an `[ExperienceComponent]`.
+A unit is also a tech unit or a hero where it fits, and counts as each.
+'''
+
+[[topic.rule]]
+id = "building-kinds"
+tags = ["code"]
+text = '''
+- A structure is a thing with a `[StructureComponent]` that belongs to a settlement (so AA, which has no settlements, has none).
+- A building is a thing with a `[ConstructionComponent]` that isn't such a structure. It is a tech building if its `[StructureComponent]` offers technologies (a `TechnologyProperty` list), else a resource building if it must stand on a given object (`required_object_ids`, which AA's data never sets), else a defence building if it has a `[DenizenComponent]`, else just a building.
+- A settlement is a thing with a `[SettlementComponent]`, and a city one with a `[CityComponent]`.
+'''
+
+[[topic]]
+title = "Counts held now"
+
+[[topic.rule]]
+id = "owned-counts"
+tags = ["code"]
+text = '''
+The `*_OWNED` counts are what the side holds now: a thing is added when it joins the side (made, finished, unpacked, captured) and taken off when it leaves it, by any means. Each thing sits in one of them, the last of these that fits it:
+- `ORGANIZATIONS_OWNED`: an organization;
+- `STRUCTURES_OWNED`: a structure; one that was upgraded from another (its template is an upgrade) adds to `STRUCTURE_UPGRADES_OWNED` too;
+- `SETTLEMENTS_OWNED`: a settlement, which also adds its level + 1 to `SETTLEMENT_LEVELS_OWNED`, kept up to date as it's upgraded;
+- `BUILDINGS_OWNED`: a building of any kind; an upgraded one adds to `BUILDING_UPGRADES_OWNED` too; a tech building is counted in `TECH_BUILDINGS_OWNED` instead;
+- `CITIES_OWNED`: a city.
+They are counted afresh from what each side has when play starts.
+'''
+
+[[topic.rule]]
+id = "tech-building-time"
+tags = ["code"]
+text = '''`TECH_BUILDINGS_POSSESSION_TIME` grows by the number of tech buildings held × the game time passing, in seconds. `TECH_BUILDINGS_MAX_OWNED` is the most tech buildings the side has held at once.'''
+
+[[topic.rule]]
+id = "hero-inventory-size"
+tags = ["code"]
+text = '''`HERO_INVENTORY_SIZE` is a figure the side holds now, not a count kept with the others.'''
+
+[[topic]]
+title = "Running totals"
+intro = '''Every other count only ever grows during a match.'''
+
+[[topic.rule]]
+id = "recruited-produced"
+tags = ["code"]
+text = '''
+When a side's recruiting finishes:
+- an organization adds 1 to `ORGANIZATIONS_RECRUITED`;
+- a unit adds 1 to `UNITS_PRODUCED`, except a truck that unpacks into a building; a tech unit adds 1 to `TECH_UNITS_PRODUCED` as well, truck or not.
+A selectable unit put into a regiment's place (a reinforcement, or one coming off a transport into its regiment) also adds 1 to `UNITS_PRODUCED`, and to `TECH_UNITS_PRODUCED` if it's a tech unit. A hero adds 1 to `HEROES_PRODUCED` each time it joins the side.
+'''
+
+[[topic.rule]]
+id = "built-upgraded"
+tags = ["code"]
+text = '''
+When a construction finishes, the side that owns it adds 1 to `STRUCTURES_BUILT` for a structure, else to `TECH_BUILDINGS_BUILT`, `RESOURCE_BUILDINGS_BUILT` or `DEFENSE_BUILDINGS_BUILT` by its kind (a plain building counts nowhere), and to `SETTLEMENTS_BUILT` for a settlement.
+When an upgrade finishes, likewise `STRUCTURES_UPGRADED`, `RESOURCE_BUILDINGS_UPGRADED` or `DEFENSE_BUILDINGS_UPGRADED`; a tech building's upgrade counts nowhere. A settlement whose level rises adds 1 to `SETTLEMENTS_UPGRADED`.
+'''
+
+[[topic.rule]]
+id = "killed-lost"
+tags = ["code"]
+text = '''
+When a thing is destroyed, its side adds 1 to the matching `*_LOST` count, and the side credited with the kill ([special operations](special-ops.toml#kill-gains): the enemy that last hit it within `KillCreditTimeout`) adds 1 to the matching `*_KILLED` count; with no one credited, only the loss counts. The matches, each that fits:
+- `ORGANIZATIONS_*` and `UNITS_*` for a selectable organization or unit;
+- `TECH_UNITS_*` for a tech unit, `HEROES_*` for a hero, `STRUCTURES_*` for a structure;
+- `TECH_BUILDINGS_*`, `RESOURCE_BUILDINGS_*` or `DEFENSE_BUILDINGS_*` by a building's kind (a plain building counts nowhere).
+'''
+
+[[topic.rule]]
+id = "captured-surrendered"
+tags = ["code"]
+text = '''When a thing is captured, the side that loses it adds 1 to `SETTLEMENTS_SURRENDERED`, `CITIES_SURRENDERED` or `TECH_BUILDINGS_SURRENDERED`, and the side that takes it 1 to `SETTLEMENTS_CAPTURED`, `CITIES_CAPTURED` or `TECH_BUILDINGS_CAPTURED`, for a settlement, a city and a tech building respectively ([capture](buildings.toml#capture-by-damage)). Other things change hands without a count.'''
+
+[[topic.rule]]
+id = "research-experience-counts"
+tags = ["code"]
+text = '''
+- `TECHS_RESEARCHED`: 1 for each research the side completes.
+- `ORGANIZATION_XP_TOTAL_EARNED`: every experience gain of the side's organizations, and `ORGANIZATION_XP_MAX` the most experience any of them has reached; `HERO_XP_TOTAL_EARNED` and `HERO_XP_MAX` likewise for heroes.
+- `EXPERIENCE_GAINED`, `EXPERIENCE_SPENT` and `FACTION_ABILITIES_USED`: the side's own experience gained, the experience it pays for its operations, and 1 for each operation that costs something ([special operations](special-ops.toml#experience-scoring)).
+'''
+
+[[topic.rule]]
+id = "never-counted"
+tags = ["code"]
+text = '''Nothing adds to `TRIBUTE_GIVEN` or `TRIBUTE_RECEIVED`: they stay 0.'''
+
+[[topic]]
+title = "Resources and scores"
+
+[[topic.rule]]
+id = "production-total"
+tags = ["code"]
+text = '''A `ResourceProductionStatistic` is the total of its resource the side has produced since play began: its production (capped, as the resource bar counts it), before upkeep, accumulated over game time.'''
+
+[[topic.rule]]
+id = "rate"
+tags = ["code"]
+text = '''A `ResourceRateStatistic` is its resource's production (capped) less its upkeep, per minute, now. For `money_rate` that is the side's net income, the figure the resource bar shows.'''
+
+[[topic.rule]]
+id = "score"
+tags = ["code"]
+text = '''
+A `ScoreStatistic` lists statistics (`[Statistic]`, each `stat_ids` and `factor`); its value is the sum of each one's value × its factor. A score may list any statistic but a favourite (a load error, as is a score listing none). Scores are worked out only when the side's statistics are recorded for the score graph: when play starts, then every minute of game time, and when the match ends. A score is the one last recorded.
+In that record each rate is reckoned by its resource's kind: a limit provided (a resource something else is `limited_by`) counts its production alone, a limit consumed the amount used (a positive number), and any other resource its production less its upkeep.
+'''
+
+[[open]]
+q = '''What the score screen shows of these statistics (its tabs come from `Scoring.tgi`'s `[ScoringTab]`s and `scoring_panel`), and how the favourites are chosen, hasn't been traced.'''
+by = "analysis"
+asked = 2026-12-17
+
+[[open]]
+q = '''What `HERO_INVENTORY_SIZE` holds (a Kohan II figure) hasn't been traced.'''
+by = "analysis"
+asked = 2026-12-17
