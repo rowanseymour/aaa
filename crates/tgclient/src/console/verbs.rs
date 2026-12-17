@@ -14,7 +14,7 @@ use super::parse::{commands, kingdoms, listed_research, listed_templates, raisab
 use super::play::{
     advance, air_attack, air_recon, attach, attach_hero, build, building_order, commission, create,
     decide, destroy_selected, detach_hero, disband, escort, heroes, objectives, objects, order,
-    outcome, placement_kingdom, player_kingdom, record, repair, research, save, select,
+    outcome, placement_kingdom, player_kingdom, record, repair, research, resources, save, select,
     settlements, stranded, sun, tell_ability, triggers, unpack, use_faction_ability,
 };
 use super::watch::{stuck, trace};
@@ -358,6 +358,13 @@ pub(crate) const VERBS: &[Verb] = &[
         "[kingdom]",
         "lists the objectives a kingdom, by name or id, holds, in the order they show, each with where it stands; without one, the kingdom played",
         |world, args, _| objectives(world, args),
+    )
+    .in_match(),
+    verb(
+        "resources",
+        "[kingdom]",
+        "says how much money a kingdom, by name or id, has, and experience for special operations, then each resource's net a minute; without one, the kingdom played, and the same after what the button hovered buys",
+        |world, args, _| resources(world, args),
     )
     .in_match(),
     verb(

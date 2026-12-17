@@ -169,6 +169,37 @@ pub(crate) fn objectives(world: &World, args: &[&str]) -> Reply {
     })
 }
 
+/// The money a side has, its experience if it has a faction, then each
+/// resource's net per minute, as its resource bar shows them; for the side
+/// played, then the same after what the hovered button buys, as the
+/// preview bar shows it.
+pub(crate) fn resources(world: &World, args: &[&str]) -> Reply {
+    let sim = &world.resource::<Sim>().0;
+    let played = playing(world).ok();
+    let player = match args {
+        [] => playing(world)?,
+        [word] => kingdom(sim, word)?,
+        _ => return Err(usage("resources")),
+    };
+    let economy = |prefix: &str, stockpile: f32, balance: &tgsim::Balance| {
+        let mut said = format!("{prefix}money {stockpile:.0}");
+        for (id, net) in balance.net.iter() {
+            said += &format!("\n{prefix}{id} {net:+.0} a minute");
+        }
+        said
+    };
+    let mut said = economy("", sim.stockpile(player), &sim.balance(player));
+    if let Some(experience) = sim.experience(player) {
+        said += &format!("\nexperience {experience:.0}");
+    }
+    let preview = world.get_resource::<crate::resource_bar::Preview>();
+    let after = preview.filter(|_| played == Some(player));
+    if let Some((stockpile, balance)) = after.and_then(|p| p.after(sim, player)) {
+        said += &format!("\n{}", economy("after ", stockpile, &balance));
+    }
+    Ok(said)
+}
+
 pub(super) fn settlements(sim: &tgsim::World) -> String {
     let lines = sim.settlements.iter().enumerate().map(|(s, settlement)| {
         let centre = match sim.centre_of(s) {
@@ -248,14 +279,40 @@ pub(crate) fn thing_at(
     player: Option<u32>,
     word: &str,
 ) -> Result<[f32; 2], String> {
+    let found = first_named(sim, player, word);
+    found
+        .map(|piece| match piece {
+            tgsim::Piece::Building(b) => sim.buildings[b].position,
+            tgsim::Piece::Organization(r) => {
+                let centre = sim.centre(r);
+                let away = |u: &usize| {
+                    let [x, y] = sim.units[*u].position;
+                    (x - centre[0]).powi(2) + (y - centre[1]).powi(2)
+                };
+                let nearest = sim.survivors(r).min_by(|a, b| away(a).total_cmp(&away(b)));
+                nearest.map_or(centre, |u| sim.units[u].position)
+            }
+        })
+        .ok_or_else(|| format!("nothing on the map is {word}"))
+}
+
+/// The building or organization `word` names, by id or template: of those
+/// it names, buildings before organizations, the first of `player`'s, else
+/// the first.
+pub(crate) fn first_named(
+    sim: &tgsim::World,
+    player: Option<u32>,
+    word: &str,
+) -> Option<tgsim::Piece> {
     let id: Option<u32> = word.parse().ok();
     let named = |thing_id: u32, template: &str| match id {
         Some(id) => thing_id == id,
         None => template.eq_ignore_ascii_case(word),
     };
-    let buildings = (sim.buildings.iter())
-        .filter(|b| !b.gone() && named(b.id, b.template.as_str()))
-        .map(|b| (b.owner, b.position));
+    let buildings = (0..sim.buildings.len())
+        .filter(|&b| !sim.buildings[b].gone())
+        .filter(|&b| named(sim.buildings[b].id, sim.buildings[b].template.as_str()))
+        .map(|b| (sim.buildings[b].owner, tgsim::Piece::Building(b)));
     let organizations = (0..sim.organizations.len())
         .filter(|&r| !sim.destroyed(r))
         .filter(|&r| {
@@ -264,21 +321,10 @@ pub(crate) fn thing_at(
                 sim.organizations[r].template.as_str(),
             )
         })
-        .map(|r| {
-            let centre = sim.centre(r);
-            let away = |u: &usize| {
-                let [x, y] = sim.units[*u].position;
-                (x - centre[0]).powi(2) + (y - centre[1]).powi(2)
-            };
-            let nearest = sim.survivors(r).min_by(|a, b| away(a).total_cmp(&away(b)));
-            let at = nearest.map_or(centre, |u| sim.units[u].position);
-            (sim.organizations[r].owner, at)
-        });
-    let found: Vec<(u32, [f32; 2])> = buildings.chain(organizations).collect();
+        .map(|r| (sim.organizations[r].owner, tgsim::Piece::Organization(r)));
+    let found: Vec<(u32, tgsim::Piece)> = buildings.chain(organizations).collect();
     let own = found.iter().find(|(owner, _)| Some(*owner) == player);
-    own.or(found.first())
-        .map(|&(_, at)| at)
-        .ok_or_else(|| format!("nothing on the map is {word}"))
+    own.or(found.first()).map(|&(_, piece)| piece)
 }
 
 /// [`objects`]' lines.
@@ -1297,6 +1343,23 @@ mod tests {
             "land completed: 8. Land Infantry on the beach.\nextra active, secondary: Bonus"
         );
         assert_eq!(objectives(&world, &["2"]).unwrap(), "no objectives");
+    }
+
+    #[test]
+    fn resources_says_a_sides_money() {
+        let mut world = playing_on();
+        world.resource_mut::<Sim>().0.set_stockpile(1, 618.4);
+        assert!(resources(&world, &[]).unwrap().starts_with("money 618"));
+        assert!(resources(&world, &["2"]).unwrap().starts_with("money 0"));
+        // What a hovered button buys is previewed for the side played.
+        let build = crate::resource_bar::Previewed::Build("depot".into());
+        world.insert_resource(crate::resource_bar::Preview(Some(build)));
+        assert!(
+            resources(&world, &[])
+                .unwrap()
+                .contains("\nafter money 618")
+        );
+        assert!(!resources(&world, &["2"]).unwrap().contains("after"));
     }
 
     #[test]

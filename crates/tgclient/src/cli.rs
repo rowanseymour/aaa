@@ -38,6 +38,8 @@ options:
                             more than once
   --console <port>          take console lines on a port of this machine, each
                             answered with what the console says, then an empty line
+  --record <file.txt>       with a map, write what's pressed in the match to a
+                            file as a playthrough, for tools/play.py to play
   --screenshot <file.png>   save a frame to a file and exit, without a window
                             or sound, once any scripts have run
   --shot-after <seconds>    with --screenshot, play that long into the match first
@@ -99,6 +101,8 @@ pub(crate) struct Options {
     pub(crate) side: Option<usize>,
     pub(crate) scripts: Vec<String>,
     pub(crate) console: Option<u16>,
+    /// Where to write the playthrough of what's pressed.
+    pub(crate) record: Option<std::path::PathBuf>,
     pub(crate) screenshot: Option<String>,
     pub(crate) shot_after: f64,
     pub(crate) headless: bool,
@@ -135,6 +139,7 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
         Some(p) => Some(p.parse().ok()?),
         None => None,
     };
+    let record = take_option(args, "--record")?.map(std::path::PathBuf::from);
     let screenshot = take_option(args, "--screenshot")?;
     let shot_after = match take_option(args, "--shot-after")? {
         Some(s) => s.parse().ok().filter(|s: &f64| (0.0..=600.0).contains(s))?,
@@ -189,10 +194,15 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
     if load.is_some() && (random.is_some() || fog.is_some() || seed.is_some()) {
         return None;
     }
+    // A playthrough starts a map afresh, on this machine.
+    if record.is_some() && (load.is_some() || join.is_some() || random.is_some()) {
+        return None;
+    }
     Some(Options {
         side,
         scripts,
         console,
+        record,
         screenshot,
         shot_after,
         headless,
@@ -276,6 +286,25 @@ mod tests {
             &["game", "--load", "a.RSG", "--fog", "none"],
             &["game", "--load", "a.RSG", "--seed", "5"],
             &["game", "--load", "a.RSG", "--join", "127.0.0.1:4000"],
+        ] {
+            assert!(asked(words).is_none(), "{words:?}");
+        }
+    }
+
+    #[test]
+    fn a_playthrough_is_recorded_from_a_map_started_here() {
+        let asked = |words: &[&str]| {
+            let mut args = words.iter().map(|w| w.to_string()).collect();
+            parse(&mut args).map(|o| (o.record, args))
+        };
+        let (record, left) = asked(&["game", "berlin", "--record", "b.txt"]).unwrap();
+        assert_eq!(record, Some("b.txt".into()));
+        assert_eq!(left, ["game", "berlin"]);
+        for words in [
+            &["game", "--record"][..],
+            &["game", "--load", "a.RSG", "--record", "b.txt"],
+            &["game", "--join", "127.0.0.1:4000", "--record", "b.txt"],
+            &["game", "--random", "rmc_france", "--record", "b.txt"],
         ] {
             assert!(asked(words).is_none(), "{words:?}");
         }

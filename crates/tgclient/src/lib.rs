@@ -91,6 +91,7 @@ mod pointing;
 mod politics;
 mod random;
 mod random_map;
+mod recording;
 mod returning;
 mod ticking;
 mod ui_scale;
@@ -480,6 +481,7 @@ pub fn run(program: Program) -> ExitCode {
         random,
         load: saved_game,
         settings,
+        record,
     }) = cli::parse(&mut args)
     else {
         eprintln!("{}", usage(&program));
@@ -510,6 +512,20 @@ pub fn run(program: Program) -> ExitCode {
             eprintln!("{}", usage(&program));
             return ExitCode::from(2);
         }
+    };
+    let recording = match (record, map) {
+        (None, _) => None,
+        (Some(_), None) => {
+            eprintln!("{}", usage(&program));
+            return ExitCode::from(2);
+        }
+        (Some(path), Some(map)) => match recording::Recording::create(path, map) {
+            Ok(r) => Some(r),
+            Err(e) => {
+                eprintln!("{}: {e}", program.name);
+                return ExitCode::FAILURE;
+            }
+        },
     };
     let opened = GameData::open(&PathBuf::from(dir)).and_then(|mut game| {
         own_game(&game, program.tag).map_err(|e| format!("{dir}: {e}"))?;
@@ -664,6 +680,9 @@ pub fn run(program: Program) -> ExitCode {
         .insert_resource(Seed(seed))
         .insert_resource(Dev(dev));
     plays(&mut app);
+    if let Some(recording) = recording {
+        records(&mut app, recording);
+    }
     if let Some(remote) = remote {
         app.insert_resource(remote);
     }
@@ -775,6 +794,28 @@ pub fn run(program: Program) -> ExitCode {
 /// Adds what plays the game, menus to match: this crate's plugins and
 /// systems, but not the engine's own plugins, the game's data, what the
 /// command line chooses or the screens' states.
+/// Writes what's pressed in the match to `recording`.
+fn records(app: &mut App, recording: recording::Recording) {
+    app.insert_resource(recording)
+        .add_observer(recording::button_pressed)
+        .add_observer(recording::button_right_clicked)
+        .add_systems(
+            Update,
+            (
+                recording::begin
+                    .run_if(not(recording::begun))
+                    .run_if(resource_exists::<Sim>),
+                (
+                    recording::map_clicks.after(focus).run_if(takes_input),
+                    recording::keys_pressed.run_if(keys_free).run_if(keys_heard),
+                )
+                    .run_if(recording::begun),
+            )
+                .chain()
+                .run_if(in_state(Screen::Match)),
+        );
+}
+
 fn plays(app: &mut App) {
     let render = MapRenderPlugin {
         edge: Edge::Fade,

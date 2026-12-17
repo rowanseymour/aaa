@@ -42,6 +42,7 @@ How lines are written, and how scripts and a port feed them in, is in [the conso
 | `heroes [kingdom]` | lists the heroes a kingdom, by name or id, holds, and what each is doing; without one, the kingdom played |  | ✓ |
 | `save file` | saves the match as a saved game to the file named, as given, as the game menu's Save would |  | ✓ |
 | `objectives [kingdom]` | lists the objectives a kingdom, by name or id, holds, in the order they show, each with where it stands; without one, the kingdom played |  | ✓ |
+| `resources [kingdom]` | says how much money a kingdom, by name or id, has, and experience for special operations, then each resource's net a minute; without one, the kingdom played, and the same after what the button hovered buys |  | ✓ |
 | `settlements` | lists the settlements, with each one's side and the id of its centre |  | ✓ |
 | `ability thing ability target` | has a building or unit, by its id, or a lone unit's by its organization's, use an ability of its performer, by its definition's id, once on another thing, by its id, as a map's script can; refused silently where it couldn't fire on it now; only with the game's DevMode setting on, and in a multiplayer match only for a player whose name starts with % |  | ✓ |
 | `select [id ...]` | selects organizations, or one building or flare, of any side by their ids; without any, says what's selected |  | ✓ |
