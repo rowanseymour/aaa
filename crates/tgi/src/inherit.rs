@@ -211,7 +211,7 @@ impl<'a> Templates<'a> {
             resolved_from: block.resolved_from.clone(),
         };
         for b in chain.iter().rev() {
-            self.merge(&mut out.items, &b.items, false, None, merging);
+            self.merge(&mut out.items, &b.items, false, false, None, merging);
         }
         out
     }
@@ -230,26 +230,29 @@ impl<'a> Templates<'a> {
     /// `brought` is the template the section `into` belongs to brings
     /// without having been resolved into it yet, whose list sections make
     /// entries of the same kind lists too.
+    ///
+    /// `checked` is for a re-templated block's resolved `items`, whose own
+    /// sections were checked against its own template already, though the
+    /// sections nested in them weren't.
     fn merge(
         &self,
         into: &mut Vec<Item>,
         items: &[Item],
         shared: bool,
+        checked: bool,
         brought: Option<&str>,
         merging: &mut Merging,
     ) {
         // Only inherited items are overridden, so a block may repeat a key.
         let inherited = into.len();
         // Sections written here that the template has, as one written twice
-        // rejects its file (`docs/spec/data.toml#repeated-section`). A
-        // re-templated block's resolved items were checked against its own
-        // template already.
+        // rejects its file (`docs/spec/data.toml#repeated-section`).
         let mut written: Vec<&Block> = Vec::new();
         for item in items {
             let list = self.is_list(item, &into[..inherited], brought);
             if let Item::Block(b) = item
                 && !list
-                && !shared
+                && !checked
                 && has_section(&into[..inherited], b)
             {
                 if written.iter().any(|w| same_section(w, b)) {
@@ -322,7 +325,7 @@ impl<'a> Templates<'a> {
                 None => e.clone(),
             };
             let child = self.resolve_in(b, merging);
-            self.merge(&mut merged.items, &child.items, true, None, merging);
+            self.merge(&mut merged.items, &child.items, true, true, None, merging);
             merging.active.pop();
             // The inherited block's other attributes stay, under the
             // child's.
@@ -352,7 +355,14 @@ impl<'a> Templates<'a> {
         }
         e.braced = b.braced;
         e.line = b.line;
-        self.merge(&mut e.items, &b.items, shared, brought.as_deref(), merging);
+        self.merge(
+            &mut e.items,
+            &b.items,
+            shared,
+            false,
+            brought.as_deref(),
+            merging,
+        );
     }
 
     /// A list's entry `b`, filled in from the list's section among `items`
