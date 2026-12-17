@@ -81,6 +81,14 @@ impl Key {
     fn keeps_inertia(&self) -> bool {
         !matches!(self, Key::Destroy(_) | Key::Give(_))
     }
+
+    /// Whether a change of mood replaces the goal with a new one, made
+    /// from the new mood's numbers ([computer-players#mood-change]).
+    ///
+    /// [computer-players#mood-change]: ../../../../docs/spec/computer-players.toml
+    fn remade_by_mood(&self) -> bool {
+        matches!(self, Key::Explore(_) | Key::GeneralPower)
+    }
 }
 
 /// What serves a goal: an organization, a building, or an airfield's
@@ -145,9 +153,9 @@ pub(super) enum Work {
     /// Money given to the ally `to`: `amount`, as much as is left once
     /// the goals above it are paid for.
     Gift { to: u32, amount: f32 },
-    /// The organization that likes exploring best, sent to explore at
-    /// `to`.
-    Explore { to: [f32; 2] },
+    /// Explore goal `n`'s explorer, sent to explore the best of `places`
+    /// for it.
+    Explore { n: u32, places: fighting::Places },
     /// An airfield's attack group, sent at `target`, aimed at `at`: the
     /// target itself when it's seen, else where it was last.
     AirAttack {
@@ -409,6 +417,14 @@ impl Planner {
         }
     }
 
+    /// Replaces the goals a change of mood remakes: they start with no
+    /// units, no region explored last and no inertia.
+    fn new_mood(&mut self) {
+        self.serving.retain(|_, k| !k.remade_by_mood());
+        self.carried.retain(|k, _| !k.remade_by_mood());
+        self.fighting.new_mood(Key::remade_by_mood);
+    }
+
     /// One planning think's orders, and its gifts to allies, which go
     /// apart from them.
     fn plan(&mut self, world: &World, player: u32) -> (Vec<Command>, Vec<Command>) {
@@ -416,7 +432,11 @@ impl Planner {
         let enemy = |p| learnt.enemy_factor(p, world.time, settings);
         let analysis = self.profile.moods[self.mood].map_analysis;
         let mut picture = Picture::learnt(world, player, &mut self.known, analysis, &enemy);
+        let was = self.mood;
         self.choose_mood(&picture);
+        if self.mood != was {
+            self.new_mood();
+        }
         picture.side_centre = fighting::side_centre(self, &picture);
         let since = self.since.unwrap_or(world.time);
         let obey = self.ego().goal_engine.team_commands.obey_flare_priority;
@@ -492,6 +512,7 @@ impl Planner {
             .collect();
         self.pending.clear();
         self.serving = chosen.serving;
+        self.fighting.explored(chosen.explored);
         // What's cut from the orders given wasn't sent.
         let given = self.profile.max_ge_commands;
         let struck = chosen.struck.into_iter().filter(|&(_, n)| n <= given);
