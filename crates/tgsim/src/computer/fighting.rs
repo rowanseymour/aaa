@@ -826,8 +826,8 @@ pub(super) fn side_centre(planner: &Planner, picture: &Picture) -> Option<[f32; 
 }
 
 /// The reactions between plans: pulling back from losing fights,
-/// setting units on enemies near the fights they were sent to and putting
-/// regiments in formation.
+/// setting units on enemies near the fights they were sent to, answering
+/// bombardment and putting regiments in formation.
 pub(super) fn react(planner: &mut Planner, world: &World, player: u32) -> Vec<Command> {
     let mut fighting: Vec<usize> = (planner.serving_organizations())
         .filter(|&r| ours(world, player, r))
@@ -836,6 +836,8 @@ pub(super) fn react(planner: &mut Planner, world: &World, player: u32) -> Vec<Co
     let mut orders = retreats(planner, world, player, &fighting);
     returns(planner, world, player);
     orders.extend(pursuits(planner, world, player, &fighting));
+    let shelled = shelled_in_place(planner, world, player, &orders);
+    orders.extend(shelled);
     orders.extend(formations(planner, world, player));
     orders
 }
@@ -964,6 +966,43 @@ fn retreats(planner: &mut Planner, world: &World, player: u32, fighting: &[usize
             planner.fighting.retreating.insert(r, left);
             planner.serve(Member::Organization(r), Key::Recover(r));
         }
+    }
+    orders
+}
+
+/// Orders sending each of its bombarded organizations that can't move
+/// over to its recover goal, whatever goal it serves and whatever its
+/// health and morale ([computer-players#bombarded-cant-move]). `given` are
+/// the orders this think has given so far: one waiting for it means it
+/// isn't standing still.
+///
+/// [computer-players#bombarded-cant-move]: ../../../../docs/spec/computer-players.toml
+fn shelled_in_place(
+    planner: &mut Planner,
+    world: &World,
+    player: u32,
+    given: &[Command],
+) -> Vec<Command> {
+    let mut orders = Vec::new();
+    for r in 0..world.organizations.len() {
+        let o = &world.organizations[r];
+        let shelled =
+            (o.bombarded.iter()).any(|b| world.time < b.time + b.length && !world.left(b.by));
+        if !shelled || !world.unpacking(r) || !ours(world, player, r) || !recovers(world, r) {
+            continue;
+        }
+        let moving = (world.survivors(r)).any(|u| world.units[u].moving());
+        let ordered = (given.iter().chain(&orders)).any(|c| c.organization() == Some(r));
+        if moving || !o.engaged.is_empty() || ordered {
+            continue;
+        }
+        let recovering = planner.serving_of(r) == Some(&Key::Recover(r));
+        if recovering || planner.fighting.retreating(r) {
+            continue;
+        }
+        let order = recover_order(planner, world, player, r);
+        orders.extend(order.filter(|c| world.check(player, c).is_ok()));
+        planner.serve(Member::Organization(r), Key::Recover(r));
     }
     orders
 }

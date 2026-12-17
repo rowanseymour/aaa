@@ -332,7 +332,7 @@ tags = ["code", "data"]
 text = '''
 A building is under siege while any of these holds:
 - an enemy damaged it within the last `UnderSiegeRecentlyDamagedSeconds` (7 in AA's SVars; the base SVars leave it unset). Only damage counts, and only damage whose source is a thing of an enemy side: a shot that misses, an ally's or its own side's damage, and damage with no thing behind it (properties' damage over time, supply-shortfall damage) don't start or prolong it. Any enemy damage does: a direct hit, an area hit, a bombardment, a special operation;
-- a bombarder still holds it as a bombardment target: from a bombardment hit until that bombarder's `BombardTargetTimeout` (plus its weapon's recharge) runs out, as for regiments ([supply](supply.toml), Bombardment). Since a bombardment hit is enemy damage too, this only matters when the bombarder's time outlasts the 7 seconds;
+- a bombarder still holds it as a bombardment target: from a bombardment hit until that bombarder's `BombardTargetTimeout` (plus its weapon's recharge) runs out, as for regiments ([supply](supply.toml), Bombardment). A Division HQ's building is never held itself: its hits are held against its regiment ([supply](supply.toml#bombarded-buildings)), so only the damage above puts it under siege. Since a bombardment hit is enemy damage too, this only matters when the bombarder's time outlasts the 7 seconds;
 - it's a city centre and its city is contested (Holding a city).
 '''
 

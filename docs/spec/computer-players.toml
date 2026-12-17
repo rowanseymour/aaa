@@ -1224,7 +1224,13 @@ text = '''Retreat: a regiment that is fighting, not already retreating, below `u
 [[topic.rule]]
 id = "return-to-fight"
 tags = ["code"]
-text = '''A recovering unit goes back to the fight (to its region's goal) once its morale isn't critical and its health is at least `unit_retreat_max_health`, or when recovering has become impossible.'''
+text = '''
+At each reacting think a unit on its recover goal is looked at again by the supply provider its place was chosen round:
+- none (it stayed where it stood) or the provider is gone: its recover orders are given again, choosing afresh ([recover-place](#recover-place));
+- the provider has no supply zone in place (it has packed up, say): it goes back to the fight (to the goal of the region it stands in) when its morale isn't critical and its health is at least `unit_retreat_max_health` (0.3), or when recovering has become impossible; otherwise its recover orders are given again;
+- the provider still gives supply: nothing, unless it has come to a stop exactly on its chosen spot, or its spot is off the map, when its orders are given again.
+So while its provider stands, a reacting think never sends it back: it leaves its recover goal by planning, when that goal's priority falls ([recover-priority](#recover-priority)) and another goal takes it ([Choosing](#choosing)). A unit that is routing is left alone.
+'''
 
 [[topic.rule]]
 id = "reaction-targets"
@@ -1238,8 +1244,24 @@ text = '''The candidates aren't limited to what its side sees: every enemy unit 
 
 [[topic.rule]]
 id = "answering-bombardment"
-tags = ["code", "guess"]
-text = '''Bombarded: it flares the bombarders for attack, and a garrisoned building sallies forth when strong enough against the enemy around it and recalls its garrison when not; a bombarded unit that can't get at its attacker goes to recover.'''
+tags = ["code"]
+text = '''At every reacting think it goes through all its things (regiments, lone units and buildings). A thing counts as bombarded when it, or one of its members, has a bombarder remembered at that moment ([supply](supply.toml#bombarder-memory)): so it stays bombarded from the first hit until a little after the last, however far off the bombarder is and whether or not anyone sees it. Each bombarder still alive, a unit, regiment or building, is flared for attack ([own-flares](#own-flares)), at each think once for each of its things it has shelled.'''
+
+[[topic.rule]]
+id = "bombarded-cant-move"
+tags = ["code", "data"]
+text = '''
+A bombarded thing that can't move goes over to its recover goal, as a losing regiment does ([retreat](#retreat)), when at that think:
+- it, or one of its members, is packing, unpacking or unpacked: in AA, a Division HQ regiment whose HQ stands unpacked or is packing or unpacking, or a truck unpacking on its spot. What shells it, how far off, and whether it could reach or hit it play no part;
+- it isn't moving or engaged, and has no order from it still waiting to go out ([order-spacing](#order-spacing)), as one given earlier in the same reacting think would be;
+- it has a recover goal ([who-recovers](#who-recovers)), may be ordered ([thing-control-off](#thing-control-off)), and isn't already retreating or on that goal.
+Health, morale and chance don't come into it. It's taken off whatever goal it serves, whatever that's worth, and given its recover orders at once ([recover-orders](#recover-orders)); packing or unpacking it has no commands, so they're dropped ([commands](commands.toml#packing-unpacking-no-commands)), and unpacked it can't move. So all that's seen is its old goal losing it. A Division HQ that packs up then goes where its recover orders send it when they're next given. The shelling stopping doesn't end it: it leaves the goal as any recovering unit does ([return-to-fight](#return-to-fight)), and if it's on another goal while still bombarded and unable to move, the next reacting think sends it back.
+'''
+
+[[topic.rule]]
+id = "bombarded-garrisons"
+tags = ["code"]
+text = '''A bombarded building with a garrison sallies forth when its garrison is strong enough against the enemy around it, and recalls it when not; once nothing bombards it, a garrison out on a sally is recalled.'''
 
 [[topic.rule]]
 id = "formations"
@@ -1269,7 +1291,7 @@ under = "Fighting"
 [[topic.rule]]
 id = "who-recovers"
 tags = ["code", "data"]
-text = '''Only a unit that can move and isn't `water_based` has a recover goal: regiments of land units, and lone land units such as supply trucks. Every ship (battleships, carriers and water transports, all `water_based` through `AAUnitSea`) has none, so it is never sent to recover, whether by the goal's priority, by the retreat from a losing fight ([retreat](#retreat)), when bombarded ([answering-bombardment](#answering-bombardment)) or from a fighting goal it would rather leave. A hurt ship carries on with whatever goal it has.'''
+text = '''Only a unit that can move and isn't `water_based` has a recover goal: regiments of land units, and lone land units such as supply trucks. Every ship (battleships, carriers and water transports, all `water_based` through `AAUnitSea`) has none, so it is never sent to recover, whether by the goal's priority, by the retreat from a losing fight ([retreat](#retreat)), when bombarded ([bombarded-cant-move](#bombarded-cant-move)) or from a fighting goal it would rather leave. A hurt ship carries on with whatever goal it has.'''
 
 [[topic.rule]]
 id = "recover-priority"
@@ -1614,7 +1636,7 @@ It flares for itself when (stock durations and priorities, which AA doesn't chan
 | one of its buildings is captured | attack, on the building, to take it back | 90 / 500 | an attack goal on the building, and the region attack, air attack and bombard goals that would take an attack flare on it |
 | it captures a building, a settlement | defend, on it | 180 / 500, 750 | its region's defend goal |
 | it finishes a building, a settlement | defend, on it | 120 / 500 | its region's defend goal |
-| its units are bombarded | attack, on each bombarder | 90 / 1000 | as for a captured building, the bombarder in place of the building |
+| one of its things is bombarded | attack, on each bombarder | 90 / 1000 | as for a captured building, the bombarder in place of the building |
 | an attack's way is blocked, once for each unit found blocked ([the check](#route-blocked)) | attack, on the blocking region's centre | 45 / ¼ of what the best target it knows in that region is worth (that region's attack goal's priority before flares and the mood's weighting) | attack goals of regions within 2 of it |
 
 Each feeds its goals as a team command's would ([Attacking](#attacking), [Defending](#defending)), at the priority given here: `obey_flare_priority` is only for flares with none, which includes one whose priority works out at 0. Its defend flares are all on things that can't move, so none makes a goal of its own. Like any flare's, their priority is part of the goal's own priority, which the mood's `[GoalPriority]` then scales with the rest ([Goals](#goals)).
