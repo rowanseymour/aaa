@@ -92,6 +92,19 @@ fn likes(ego: &mut Ego, actor: &str, value: f32) {
     });
 }
 
+/// Has `ego`'s explore goals favour `actor` by `value`.
+fn scouts(ego: &mut Ego, actor: &str, value: f32) {
+    ego.goal_engine.goal_priority.push(GoalPriority {
+        goal_ids: Some(Id::from("EXPLORE")),
+        actor_preference: vec![tgdata::sai::ActorPreference {
+            actor_ids: Some(Id::from(actor)),
+            value,
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+}
+
 /// Asks for one of whatever has `property`, liking it by `value`.
 fn asks_for(ego: &mut Ego, property: &str, value: f32) {
     let property = Some(Id::from(property));
@@ -1632,6 +1645,7 @@ fn it_explores_where_an_enemy_building_it_has_never_seen_stands() {
         deep.intuition_region_bonus,
         deep.intuition_count_other_buildings,
     ) = (200.0, true);
+    scouts(&mut ego, "squad", 500.0);
     let mut p = planner(vec![ego.clone()]);
     p.thought(&w, 1);
     assert_eq!(p.fighting.exploring(0), Some(1));
@@ -1670,6 +1684,7 @@ fn an_explore_flare_draws_its_explorer() {
     (deep.num_goals, deep.flare_region_bonus) = (1, 1000.0);
     // Its half counts as explored with what little its units see of it.
     deep.percent_to_count_region_explored = 0.01;
+    scouts(&mut ego, "squad", 500.0);
     // Without it, the unexplored half draws it.
     let mut p = planner(vec![ego.clone()]);
     p.thought(&w, 1);
@@ -1680,6 +1695,87 @@ fn an_explore_flare_draws_its_explorer() {
     let mut p = planner(vec![ego]);
     p.thought(&w, 1);
     assert_eq!(p.fighting.exploring(0), Some(0));
+}
+
+/// [`allies`] with fog, its riflemen seeing 15 around them.
+fn fogged_allies() -> World {
+    let mut w = allies();
+    let sight = tgdata::Sight {
+        range: 15.0,
+        remote: 0.0,
+    };
+    w.rules.sights.insert(Id::from("squad"), sight);
+    w.set_fog(tgdata::FogSetting::Full);
+    w.tick();
+    w
+}
+
+/// A mood with one deep explore goal, drawn to the unexplored half of
+/// [`fogged_allies`].
+fn exploring_mood() -> Ego {
+    let mut ego = mood();
+    let deep = &mut ego.goal_engine.exploration.deep_goals;
+    deep.num_goals = 1;
+    deep.percent_to_count_region_explored = 0.01;
+    ego
+}
+
+/// Whether `orders` send player 1's rifleman exploring.
+fn explores(orders: &[Command]) -> bool {
+    (orders.iter()).any(|c| {
+        matches!(
+            c,
+            Command::Explore {
+                organization: 0,
+                ..
+            }
+        )
+    })
+}
+
+#[test]
+fn an_explore_goal_takes_only_an_explorer_its_preferences_favour() {
+    let w = fogged_allies();
+    let mut ego = exploring_mood();
+    // With none, it has nowhere to go and gives no orders.
+    let mut p = planner(vec![ego.clone()]);
+    assert!(!explores(&p.thought(&w, 1)));
+    assert_eq!(p.fighting.exploring(0), None);
+    assert!(!p.carried_out(&Key::Explore(0)));
+    scouts(&mut ego, "squad", 500.0);
+    let mut p = planner(vec![ego]);
+    assert!(explores(&p.thought(&w, 1)));
+    assert_eq!(p.fighting.exploring(0), Some(1));
+    assert_eq!(p.served(Member::Organization(0)), Some(&Key::Explore(0)));
+}
+
+#[test]
+fn a_change_of_mood_lets_its_explorers_go() {
+    let w = fogged_allies();
+    // Its new mood doesn't favour the rifleman, so only keeping it from
+    // last think would have it explore.
+    let mut kept = exploring_mood();
+    kept.ids = Some(Id::from("kept"));
+    let held = |moods: Vec<Ego>| {
+        let mut p = planner(moods);
+        p.serve(Member::Organization(0), Key::Explore(0));
+        p.carry(Key::Explore(0));
+        p
+    };
+    let mut p = held(vec![kept.clone()]);
+    assert!(explores(&p.thought(&w, 1)));
+    // Its first mood never fits, so it changes at once.
+    let mut left = mood();
+    left.ids = Some(Id::from("left"));
+    left.filters.item.push(Filter {
+        stat: Some(Id::from("money_rate")),
+        min: f32::MAX,
+        max: f32::MAX,
+    });
+    let mut p = held(vec![left, kept]);
+    assert!(!explores(&p.thought(&w, 1)));
+    assert_eq!(p.mood(), Some(&Id::from("kept")));
+    assert_eq!(p.served(Member::Organization(0)), None);
 }
 
 /// Whether player 1's rifleman is sent to the building at [60, 60].
