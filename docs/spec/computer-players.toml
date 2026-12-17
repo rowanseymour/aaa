@@ -79,19 +79,12 @@ text = '''The first time a computer player finds no mood whose filters hold, it 
 [[topic.rule]]
 id = "filter-stat"
 tags = ["code", "data"]
-text = '''
-A filter's `stat` is any statistic `Scoring/Scoring.tgi` defines, by its `ids`, and what the filter compares is the computer player's own side's value of it, as of that moment:
-- `ResourceRateStatistic` (`money_rate`, `oil_rate`, `unit_limit_production` and the rest): its resource's production (capped, as the resource bar counts it) less its upkeep, per minute. For `money_rate` that's the side's net income, the figure the resource bar shows. AA's moods use only `money_rate`.
-- `ResourceProductionStatistic`: the total of its resource the side has produced since play began (capped production, before upkeep), growing with game time.
-- `ScoreStatistic`: see [filter-score-stat](#filter-score-stat).
-- The plain `Statistic` counts (all the `*_OWNED` ones: `SETTLEMENTS_OWNED`, `CITIES_OWNED`, `BUILDINGS_OWNED` ...) are how many the side holds now, rising and falling as things join and leave it. Every other count (`SETTLEMENTS_SURRENDERED`, `UNITS_KILLED`, `EXPERIENCE_GAINED` ...) is a running total since play began, which never falls (the `*_MAX` ones are the highest reached instead).
-- `FavoriteStatistic` (`FAVORITE_UNIT` ...) has no number: the filter sees −1, and an error is written to the log each time.
-'''
+text = '''A filter's `stat` is any statistic `Scoring/Scoring.tgi` defines, by its `ids`, and what the filter compares is the computer player's own side's value of it as of that moment, as [scoring](scoring.toml) defines it: so `money_rate` is the side's net income ([rate](scoring.toml#rate)), `SETTLEMENTS_OWNED` the settlements it holds now and `SETTLEMENTS_SURRENDERED` a running total. AA's moods use only `money_rate`. A favourite (`FAVORITE_UNIT` ...) has no number: the filter sees −1, and an error is written to the log each time.'''
 
 [[topic.rule]]
 id = "filter-score-stat"
-tags = ["code", "data"]
-text = '''A `ScoreStatistic` in a filter is the sum of each listed statistic's value × its `factor`, as last recorded for the score graph, which records at the start of play and then once a minute of game time. So a score in a filter lags by up to a minute. In that record the counts and production totals are as [filter-stat](#filter-stat) gives them, but a rate is reckoned by its resource's kind: a limit provided (one something is `limited_by`) counts its production alone, a limit consumed counts the amount used (a positive number), and any other resource its production less its upkeep.'''
+tags = ["code"]
+text = '''A score in a filter is the one last recorded ([score](scoring.toml#score)), so it lags by up to a minute.'''
 
 [[topic.rule]]
 id = "filter-unknown-stat"
