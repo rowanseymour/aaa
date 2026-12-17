@@ -1980,6 +1980,8 @@ pub struct SVars {
     pub recover_fuzziness: Option<f32>,
     /// What [`crate::MapAnalysisRules`] are read from.
     pub dynamic_map_analysis_speed_cap: Option<f32>,
+    /// Seconds between refreshes of computer players' picture of strength.
+    pub dynamic_map_analysis_think_frequency: Option<f32>,
     pub settlement_cv_range_fudge_factor: Option<f32>,
     /// 0, 1 or 2 for no fog, explored or full; the world rule overrides it.
     pub fog_of_war: Option<u8>,

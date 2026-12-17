@@ -80,11 +80,41 @@ impl Gap {
     }
 }
 
-/// The thinks of each kind.
+/// The thinks of each kind, and the refreshes of every computer player's
+/// picture of strength, which come all at once.
 #[derive(Debug, Default)]
 pub struct Turns {
     pub plans: Gap,
     pub reactions: Gap,
+    /// The game time the next refresh is due at, once there's been one.
+    next_refresh: Option<f32>,
+    refreshes: u64,
+}
+
+/// Who a refresh of strength is in [`Turns::plans`], which holds it apart
+/// from plans like one of them.
+const REFRESH: u32 = u32::MAX;
+
+impl Turns {
+    /// How many refreshes of strength there have been by game time `now`:
+    /// the first at once, the rest `every` seconds after the one before,
+    /// held apart from plans like a plan by `gap`.
+    // computer-players#strength-refresh, computer-players#think-gap
+    pub fn refreshes(&mut self, now: f32, every: f32, gap: f32) -> u64 {
+        match self.next_refresh {
+            None => {
+                self.next_refresh = Some(now + every);
+                self.refreshes += 1;
+            }
+            Some(due) if now >= due && self.plans.may(REFRESH, due, now, false, gap) => {
+                self.plans.came(REFRESH, now);
+                self.next_refresh = Some(now + every);
+                self.refreshes += 1;
+            }
+            Some(_) => {}
+        }
+        self.refreshes
+    }
 }
 
 /// An order waiting to go.
@@ -193,6 +223,29 @@ mod tests {
         assert!(!gap.may(1, 1.0, 5.0, false, 10.0));
         assert!(!gap.may(2, 2.0, 6.0, false, 10.0));
         assert!(gap.may(2, 2.0, 10.0, false, 10.0));
+    }
+
+    #[test]
+    fn strength_is_refreshed_on_its_own_turns_held_apart_from_plans() {
+        let mut turns = Turns::default();
+        assert_eq!(turns.refreshes(0.0, 10.0, 2.0), 1);
+        // The first doesn't hold the first plans back.
+        assert!(turns.plans.may(1, 0.0, 0.0, true, 2.0));
+        turns.plans.came(1, 0.0);
+        assert_eq!(turns.refreshes(5.0, 10.0, 2.0), 1);
+        // Due at 10, but a plan came at 9.
+        assert!(turns.plans.may(1, 9.0, 9.0, false, 2.0));
+        turns.plans.came(1, 9.0);
+        assert_eq!(turns.refreshes(10.0, 10.0, 2.0), 1);
+        // A plan due after it waits for it, and the gap after it.
+        assert!(!turns.plans.may(1, 10.5, 11.0, false, 2.0));
+        assert_eq!(turns.refreshes(11.0, 10.0, 2.0), 2);
+        assert!(!turns.plans.may(1, 10.5, 12.0, false, 2.0));
+        assert!(turns.plans.may(1, 10.5, 13.0, false, 2.0));
+        turns.plans.came(1, 13.0);
+        // The next is due 10 seconds after it came.
+        assert_eq!(turns.refreshes(20.0, 10.0, 2.0), 2);
+        assert_eq!(turns.refreshes(21.0, 10.0, 2.0), 3);
     }
 
     #[test]

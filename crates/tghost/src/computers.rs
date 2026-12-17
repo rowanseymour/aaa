@@ -172,6 +172,7 @@ mod tests {
             command_max_total_delay: 5.0,
             plan_gap: 2.0,
             react_gap: 0.2,
+            strength_refresh: 10.0,
             moods: Vec::new(),
             sends_air_attacks: true,
             stops_when_lost: false,

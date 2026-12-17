@@ -2680,7 +2680,7 @@ mod tests {
     #[test]
     fn settings_read_where_computer_players_recover_and_weigh_strength() {
         let svars: defs::SVars = crate::tests::read(
-            "[SVars]\n{\n\tint RecoverSupplyZoneCandidates = 3\n\tfixed RecoverBaseValue = 150\n\tfixed RecoverFactorMovedDist = 2\n\tfixed RecoverFactorMovedDistCap = 90\n\tfixed RecoverFuzziness = 7\n\tfixed DynamicMapAnalysisSpeedCap = 12\n\tfixed settlement_cv_range_fudge_factor = 1.5\n}\n",
+            "[SVars]\n{\n\tint RecoverSupplyZoneCandidates = 3\n\tfixed RecoverBaseValue = 150\n\tfixed RecoverFactorMovedDist = 2\n\tfixed RecoverFactorMovedDistCap = 90\n\tfixed RecoverFuzziness = 7\n\tfixed DynamicMapAnalysisSpeedCap = 12\n\tfixed dynamic_map_analysis_think_frequency = 10\n\tfixed settlement_cv_range_fudge_factor = 1.5\n}\n",
             "SVars",
         );
         assert_eq!(svars.recover_supply_zone_candidates, Some(3));
@@ -2689,6 +2689,7 @@ mod tests {
         assert_eq!(svars.recover_factor_moved_dist_cap, Some(90.0));
         assert_eq!(svars.recover_fuzziness, Some(7.0));
         assert_eq!(svars.dynamic_map_analysis_speed_cap, Some(12.0));
+        assert_eq!(svars.dynamic_map_analysis_think_frequency, Some(10.0));
         assert_eq!(svars.settlement_cv_range_fudge_factor, Some(1.5));
     }
 
