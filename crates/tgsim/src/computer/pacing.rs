@@ -37,46 +37,78 @@ impl Batch {
 }
 
 /// When the thinks of one kind, of all the computer players on a machine,
-/// may come.
+/// come (computer-players#think-gap):
+/// each player's next is put on one schedule, which holds them apart.
 #[derive(Debug, Default)]
 pub struct Gap {
     /// The game time the last of them came at.
     last: Option<f32>,
-    /// Those due and held back, by player: the game time each was due at
-    /// and the game time it last asked at.
-    waiting: BTreeMap<u32, (f32, f32)>,
+    /// Each player's next, by player: the game time it comes at and the
+    /// game time the player last asked at.
+    next: BTreeMap<u32, (f32, f32)>,
     /// The game time asked at now, and the one before.
     now: f32,
     before: f32,
 }
 
 impl Gap {
-    /// Whether `player`'s think, due at game time `due`, may come at `now`:
-    /// its first comes at once, short of another of the kind on the same
-    /// step, and the rest at least `every` seconds after the last of the
-    /// kind, those due soonest first.
-    pub fn may(&mut self, player: u32, due: f32, now: f32, first: bool, every: f32) -> bool {
+    /// Whether `player`'s think may come at `now`: its first comes at once,
+    /// short of another of the kind on the same step, and the rest when
+    /// the schedule says. One not on the schedule, having missed a step,
+    /// is put back on it at `due`, as it is, so that a player thinking
+    /// alone keeps its own schedule.
+    pub fn may(&mut self, player: u32, due: f32, now: f32, first: bool) -> bool {
         if now != self.now {
             (self.before, self.now) = (self.now, now);
         }
-        if first {
-            return self.last != Some(now);
-        }
-        self.waiting.insert(player, (due, now));
         // One that's stopped asking, being gone or switched off, holds no
         // one back.
         let before = self.before;
-        self.waiting.retain(|_, &mut (_, asked)| asked >= before);
-        let open = self.last.is_none_or(|last| now >= last + every);
-        let soonest =
-            (self.waiting.iter()).min_by(|(p, (a, _)), (q, (b, _))| a.total_cmp(b).then(p.cmp(q)));
-        open && soonest.is_some_and(|(&p, _)| p == player)
+        self.next.retain(|_, &mut (_, asked)| asked >= before);
+        if first {
+            return self.last != Some(now);
+        }
+        let (at, asked) = self.next.entry(player).or_insert((due, now));
+        *asked = now;
+        now >= *at
     }
 
-    /// Notes that `player`'s think came on `now`.
-    pub fn came(&mut self, player: u32, now: f32) {
+    /// Notes that `player`'s think came at `now`, and puts its next on the
+    /// schedule at `next`, every think of the kind at least `every` seconds
+    /// apart.
+    pub fn came(&mut self, player: u32, now: f32, next: f32, every: f32) {
         self.last = Some(now);
-        self.waiting.remove(&player);
+        self.put(player, next, now, every);
+    }
+
+    /// Brings `player`'s next think as soon as the schedule allows, unless
+    /// it comes by then already.
+    pub fn hurry(&mut self, player: u32, now: f32, every: f32) {
+        if !self
+            .next
+            .get(&player)
+            .is_some_and(|&(at, _)| at <= now + every)
+        {
+            self.put(player, now, now, every);
+        }
+    }
+
+    /// Puts `player`'s next at `at`, then holds every think waiting at
+    /// least `every` seconds after `now` and after the one before it.
+    fn put(&mut self, player: u32, at: f32, now: f32, every: f32) {
+        self.next.insert(player, (at, now));
+        let mut order: Vec<(f32, u32)> = (self.next.iter()).map(|(&p, &(at, _))| (at, p)).collect();
+        // On a tie, one already waiting stays ahead of the one put.
+        let key = |p: &u32| (*p == player, *p);
+        order.sort_by(|(a, p), (b, q)| a.total_cmp(b).then(key(p).cmp(&key(q))));
+        let mut soonest = now + every;
+        for (at, p) in order {
+            let at = at.max(soonest);
+            if let Some(next) = self.next.get_mut(&p) {
+                next.0 = at;
+            }
+            soonest = at + every;
+        }
     }
 }
 
@@ -102,17 +134,15 @@ impl Turns {
     // computer-players#strength-refresh, computer-players#think-gap
     pub fn refreshes(&mut self, now: f32, every: f32, gap: f32) -> u64 {
         match self.next_refresh {
-            None => {
-                self.next_refresh = Some(now + every);
-                self.refreshes += 1;
+            // Its first doesn't hold back the first plans on its step.
+            None => self.plans.put(REFRESH, now + every, now, gap),
+            Some(due) if self.plans.may(REFRESH, due, now, false) => {
+                self.plans.came(REFRESH, now, now + every, gap);
             }
-            Some(due) if now >= due && self.plans.may(REFRESH, due, now, false, gap) => {
-                self.plans.came(REFRESH, now);
-                self.next_refresh = Some(now + every);
-                self.refreshes += 1;
-            }
-            Some(_) => {}
+            Some(_) => return self.refreshes,
         }
+        self.next_refresh = Some(now + every);
+        self.refreshes += 1;
         self.refreshes
     }
 }
@@ -197,32 +227,54 @@ mod tests {
         assert!((batch(200).after(100) - 3.5).abs() < 1e-6);
     }
 
+    /// When `player`'s next think comes on `gap`'s schedule.
+    fn at(gap: &Gap, player: u32) -> f32 {
+        gap.next[&player].0
+    }
+
     #[test]
-    fn waiting_thinks_come_the_gap_apart_soonest_due_first() {
+    fn firsts_come_a_step_apart_then_each_put_holds_the_rest_the_gap_apart() {
         let mut gap = Gap::default();
-        assert!(gap.may(2, 0.0, 0.0, true, 0.0));
-        gap.came(2, 0.0);
-        // Another first think waits a tick.
-        assert!(!gap.may(3, 0.0, 0.0, true, 0.0));
-        assert!(gap.may(3, 0.0, 1.0, true, 0.0));
-        gap.came(3, 1.0);
-        // Both due by tick 5, but 3 sooner; the gap's 10 ticks.
-        assert!(!gap.may(2, 5.0, 5.0, false, 10.0));
-        assert!(!gap.may(3, 4.0, 5.0, false, 10.0));
-        assert!(!gap.may(2, 5.0, 11.0, false, 10.0));
-        assert!(gap.may(3, 4.0, 11.0, false, 10.0));
-        gap.came(3, 11.0);
-        assert!(!gap.may(2, 5.0, 12.0, false, 10.0));
-        assert!(gap.may(2, 5.0, 21.0, false, 10.0));
+        assert!(gap.may(1, 0.0, 0.0, true));
+        gap.came(1, 0.0, 30.0, 2.0);
+        assert!(!gap.may(2, 0.0, 0.0, true));
+        assert!(gap.may(2, 0.0, 1.0, true));
+        // Both next at 30: the second is held the gap after the first.
+        gap.came(2, 1.0, 30.0, 2.0);
+        assert_eq!((at(&gap, 1), at(&gap, 2)), (30.0, 32.0));
+        assert!(gap.may(1, 30.0, 30.0, false));
+        assert!(!gap.may(2, 30.0, 30.0, false));
+        gap.came(1, 30.0, 60.0, 2.0);
+        assert!(!gap.may(2, 30.0, 31.0, false));
+        assert!(gap.may(2, 30.0, 32.0, false));
+    }
+
+    #[test]
+    fn a_hurried_think_comes_the_gap_after_pushing_back_those_behind() {
+        let mut gap = Gap::default();
+        gap.came(1, 0.0, 11.0, 2.0);
+        gap.came(2, 0.0, 13.0, 2.0);
+        gap.came(3, 0.0, 50.0, 2.0);
+        gap.hurry(3, 10.0, 2.0);
+        assert_eq!((at(&gap, 3), at(&gap, 1), at(&gap, 2)), (12.0, 14.0, 16.0));
+        // One whose think comes by then anyway is left as it is.
+        gap.hurry(1, 12.0, 2.0);
+        assert_eq!((at(&gap, 3), at(&gap, 1), at(&gap, 2)), (12.0, 14.0, 16.0));
     }
 
     #[test]
     fn one_that_stops_asking_holds_no_one_back() {
         let mut gap = Gap::default();
-        gap.came(1, 0.0);
-        assert!(!gap.may(1, 1.0, 5.0, false, 10.0));
-        assert!(!gap.may(2, 2.0, 6.0, false, 10.0));
-        assert!(gap.may(2, 2.0, 10.0, false, 10.0));
+        gap.came(1, 0.0, 5.0, 10.0);
+        gap.came(2, 0.0, 6.0, 10.0);
+        assert_eq!((at(&gap, 2), at(&gap, 1)), (10.0, 20.0));
+        // 1 asks no more, so is off the schedule a step later.
+        assert!(!gap.may(2, 6.0, 6.0, false));
+        assert!(!gap.may(2, 6.0, 7.0, false));
+        gap.came(3, 7.0, 8.0, 10.0);
+        assert_eq!((at(&gap, 3), at(&gap, 2)), (17.0, 27.0));
+        // Back, it's put on at its own time.
+        assert!(gap.may(1, 9.0, 9.0, false));
     }
 
     #[test]
@@ -230,22 +282,24 @@ mod tests {
         let mut turns = Turns::default();
         assert_eq!(turns.refreshes(0.0, 10.0, 2.0), 1);
         // The first doesn't hold the first plans back.
-        assert!(turns.plans.may(1, 0.0, 0.0, true, 2.0));
-        turns.plans.came(1, 0.0);
-        assert_eq!(turns.refreshes(5.0, 10.0, 2.0), 1);
-        // Due at 10, but a plan came at 9.
-        assert!(turns.plans.may(1, 9.0, 9.0, false, 2.0));
-        turns.plans.came(1, 9.0);
+        assert!(turns.plans.may(1, 0.0, 0.0, true));
+        // A plan put on at 9 holds the refresh due at 10 the gap after.
+        turns.plans.came(1, 0.0, 9.0, 2.0);
+        assert!(turns.plans.may(1, 9.0, 9.0, false));
+        assert_eq!(turns.refreshes(9.0, 10.0, 2.0), 1);
+        turns.plans.came(1, 9.0, 30.0, 2.0);
         assert_eq!(turns.refreshes(10.0, 10.0, 2.0), 1);
-        // A plan due after it waits for it, and the gap after it.
-        assert!(!turns.plans.may(1, 10.5, 11.0, false, 2.0));
+        assert!(!turns.plans.may(1, 30.0, 10.0, false));
         assert_eq!(turns.refreshes(11.0, 10.0, 2.0), 2);
-        assert!(!turns.plans.may(1, 10.5, 12.0, false, 2.0));
-        assert!(turns.plans.may(1, 10.5, 13.0, false, 2.0));
-        turns.plans.came(1, 13.0);
-        // The next is due 10 seconds after it came.
-        assert_eq!(turns.refreshes(20.0, 10.0, 2.0), 2);
-        assert_eq!(turns.refreshes(21.0, 10.0, 2.0), 3);
+        assert!(!turns.plans.may(1, 30.0, 11.0, false));
+        // The next is due 10 seconds after it came, and put back by an
+        // out-of-turn plan.
+        assert_eq!(at(&turns.plans, REFRESH), 21.0);
+        turns.plans.hurry(1, 20.0, 2.0);
+        assert_eq!(
+            (at(&turns.plans, 1), at(&turns.plans, REFRESH)),
+            (22.0, 24.0)
+        );
     }
 
     #[test]
