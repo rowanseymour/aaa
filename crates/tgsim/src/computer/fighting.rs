@@ -404,13 +404,15 @@ fn defend_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     out
 }
 
-/// A goal for each hurt or shaken organization, to take it back into
-/// supply.
+/// A goal for each hurt or shaken organization, fighting or not, to take
+/// it back into supply ([computer-players#recover-priority]).
+///
+/// [computer-players#recover-priority]: ../../../../docs/spec/computer-players.toml
 fn recover(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let rec = planner.ego().goal_engine.recover.clone();
     let mut out = Vec::new();
     for &r in &picture.organizations {
-        if !picture.fights(r) || !recovers(picture.world, r) {
+        if !recovers(picture.world, r) {
             continue;
         }
         let under_way = planner.serving_of(r) == Some(&Key::Recover(r));

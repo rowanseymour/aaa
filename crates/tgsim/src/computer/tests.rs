@@ -1805,6 +1805,39 @@ fn a_unit_wont_recover_inside_an_enemys_guard_zone() {
 }
 
 #[test]
+fn a_hurt_unit_that_doesnt_fight_goes_to_recover() {
+    let mut w = hurt_and_flared(0.3);
+    w.rules.combat_profiles.clear();
+    assert_eq!(w.full_value(1), 0.0);
+    let orders = planner(vec![recovers_only_above_1000()]).thought(&w, 1);
+    assert!(runs(&orders, 1), "{orders:?}");
+}
+
+#[test]
+fn a_hurt_supply_truck_is_held_by_its_recover_goal() {
+    let mut w = with_flares(hurt(1.0));
+    let mut truck = testing::truck();
+    truck.owner = 1;
+    truck.place([70.0, 70.0], [0.0, 1.0]);
+    let truck = w.add_organization(&truck);
+    for u in w.organizations[truck].units.clone() {
+        w.units[u].health = 0.3 * w.max_health(u);
+    }
+    let on = crate::FlareAim::Thing(crate::Piece::Organization(truck));
+    w.apply(1, flare("team_build", None, on)).unwrap();
+    let mut p = planner(vec![recovers_only_above_1000()]);
+    let orders = p.thought(&w, 1);
+    assert_eq!(p.serving_of(truck), Some(&Key::Recover(truck)));
+    // A lone unit isn't offered Run, so it stays where it is.
+    for order in orders
+        .into_iter()
+        .filter(|o| runs(std::slice::from_ref(o), truck))
+    {
+        assert!(w.apply(1, order).is_err());
+    }
+}
+
+#[test]
 fn ships_never_go_to_recover() {
     let mut w = hurt_and_flared(0.3);
     for u in w.organizations[1].units.clone() {
