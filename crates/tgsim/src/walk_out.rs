@@ -1,8 +1,11 @@
-//! A recruit walking out of the building that made it: once it stops, it
-//! makes sure it has room to stand, or moves to where it has
-//! ([recruiting#walk-out-room]); and the building or boat it walks out of
-//! holding the state `unloading` meanwhile ([triggers#state-holders]).
+//! A recruit, or a regiment's replacement member
+//! ([supply#replacement-appears]), walking out of the building that made
+//! it: once it stops, it makes sure it has room to stand, or moves to
+//! where it has ([recruiting#walk-out-room]); and the building or boat it
+//! walks out of holding the state `unloading` meanwhile
+//! ([triggers#state-holders]).
 //!
+//! [supply#replacement-appears]: ../../../docs/spec/supply.toml
 //! [recruiting#walk-out-room]: ../../../docs/spec/recruiting.toml
 //! [triggers#state-holders]: ../../../docs/spec/triggers.toml
 
@@ -113,7 +116,21 @@ impl World {
         let unit = &self.units[u];
         let (at, facing) = (unit.position, unit.facing);
         if self.walk_out_room(u, at, true) {
-            (self.units[u].walking_out, self.units[u].walked_out_of) = (false, None);
+            let unit = &mut self.units[u];
+            let rejoins = unit.rejoins;
+            (unit.walking_out, unit.walked_out_of, unit.rejoins) = (false, None, false);
+            // A replacement member only now goes to its place, or after
+            // its regiment if that's on its way.
+            if rejoins {
+                let r = unit.organization;
+                let organization = &self.organizations[r];
+                if self.underway(r) {
+                    self.go_back(u);
+                } else if let Some(p) = organization.units.iter().position(|&v| v == u) {
+                    let (place, facing) = (organization.place_of(p), organization.facing);
+                    self.take_place(u, place, facing, true);
+                }
+            }
             return;
         }
         let checks = unit.walk_out_checks.saturating_add(1);
@@ -130,9 +147,9 @@ impl World {
         };
         // Still walking out, so straight there, as it walked so far.
         let unit = &mut self.units[u];
-        let walk = (unit.walking_out, unit.walked_out_of);
+        let walk = (unit.walking_out, unit.walked_out_of, unit.rejoins);
         unit.take(vec![spot], true);
-        (unit.walking_out, unit.walked_out_of) = walk;
+        (unit.walking_out, unit.walked_out_of, unit.rejoins) = walk;
     }
 
     /// Whether the unit at `u` would have room to stand at `at` as it
