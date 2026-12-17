@@ -579,14 +579,24 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let explore_flares = || (planner.flares.heeded().iter()).filter(|f| f.asks == Asks::Explore);
     let flare = strongest(explore_flares());
     let flared: Vec<usize> = explore_flares().filter_map(|f| f.region).collect();
-    let unexplored = unexplored(picture, &island, kind.percent_to_count_region_explored);
+    let share = kind.percent_to_count_region_explored;
+    let explored = explored_shares(picture, &island);
+    let unexplored: Vec<bool> = explored
+        .iter()
+        .map(|e| e.is_some_and(|e| e <= share))
+        .collect();
+    let regions = explored.iter().flatten();
+    let (counted, all) = (
+        regions.clone().filter(|&&e| e >= share).count(),
+        regions.count(),
+    );
+    let counted = counted as f32 / all.max(1) as f32;
     let hidden = hidden(picture, kind);
     let centre = picture.side_centre;
     let [from_centre, from_last, from_explorer] = kind.distance_factors();
     let mut out = Vec::new();
     for n in 0..kind.num_goals {
-        let priority =
-            (kind.base_priority - kind.repeat_penalty * n as f32).max(kind.min_priority) + flare;
+        let priority = slid(kind, n, counted) + flare;
         let before = planner.fighting.exploring.get(&n).copied();
         let explorer = (planner.serving_organizations())
             .filter(|&r| planner.serving_of(r) == Some(&Key::Explore(n)))
@@ -683,12 +693,26 @@ fn distance_factor(f: &tgdata::sai::DistanceFactor, distance: f32) -> Option<f32
     Some(f.floor + libm::powf(base, f.exp) * (f.ceil - f.floor))
 }
 
-/// Which regions of the main island its side has explored no more than
-/// `share` of.
-fn unexplored(picture: &Picture, island: &[usize], share: f32) -> Vec<bool> {
+/// An explore goal's priority before flares
+/// (`docs/spec/computer-players.toml#explore-priority`):
+/// goal `n`'s, less its repeat penalty, slid in a straight line towards the
+/// minimum by `counted`, the share of the main island counted as explored,
+/// when above it; the minimum is no floor.
+fn slid(kind: &tgdata::sai::Explore, n: u32, counted: f32) -> f32 {
+    let p = kind.base_priority - kind.repeat_penalty * n as f32;
+    match p > kind.min_priority {
+        true => p - (p - kind.min_priority) * counted,
+        false => p,
+    }
+}
+
+/// The share of each region of the main island its side has itself
+/// explored, `None` for the rest
+/// (`docs/spec/computer-players.toml#explore-regions-counted`).
+pub(super) fn explored_shares(picture: &Picture, island: &[usize]) -> Vec<Option<f32>> {
     let world = picture.world;
     let regions = world.regions.regions.len();
-    let sharing = world.sharing_sight(picture.player);
+    let own = [picture.player];
     let (mut explored, mut all) = (vec![0u32; regions], vec![0u32; regions]);
     let side = world.pathing.side as i32;
     for y in 0..side {
@@ -698,13 +722,13 @@ fn unexplored(picture: &Picture, island: &[usize], share: f32) -> Vec<bool> {
                 continue;
             };
             all[region] += 1;
-            if world.seen_with(&sharing, at) != Seen::Unexplored {
+            if world.seen_with(&own, at) != Seen::Unexplored {
                 explored[region] += 1;
             }
         }
     }
     (0..regions)
-        .map(|r| all[r] > 0 && (explored[r] as f32) <= share * all[r] as f32 && island.contains(&r))
+        .map(|r| (all[r] > 0 && island.contains(&r)).then(|| explored[r] as f32 / all[r] as f32))
         .collect()
 }
 
@@ -1261,8 +1285,30 @@ fn share_out(
 mod tests {
     use tgdata::sai::{DefendPriority, DistanceFactor};
 
-    use super::{defend_priority, distance_factor, recover_spot};
+    use super::{defend_priority, distance_factor, recover_spot, slid};
     use crate::computer::picture::Picture;
+
+    #[test]
+    fn explore_priority_slides_to_its_minimum_as_the_island_is_explored() {
+        let kind = tgdata::sai::Explore {
+            base_priority: 200.0,
+            repeat_penalty: 150.0,
+            min_priority: 100.0,
+            ..Default::default()
+        };
+        assert_eq!(slid(&kind, 0, 0.0), 200.0);
+        assert_eq!(slid(&kind, 0, 0.5), 150.0);
+        assert_eq!(slid(&kind, 0, 1.0), 100.0);
+        // A later goal the penalty puts below the minimum stays there.
+        assert_eq!(slid(&kind, 1, 0.5), 50.0);
+        // AA's, where base and minimum are equal, never tails off.
+        let aa = tgdata::sai::Explore {
+            base_priority: 500.0,
+            min_priority: 500.0,
+            ..Default::default()
+        };
+        assert_eq!(slid(&aa, 0, 1.0), 500.0);
+    }
 
     #[test]
     fn distance_scales_a_region_between_floor_and_ceiling() {
