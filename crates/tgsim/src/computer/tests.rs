@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use tgdata::Id;
 use tgdata::sai::{
     ActorPriority, Ego, Filter, GoalPriority, Profile, RecruitRequest, TechPriority,
 };
+use tgdata::{Id, Statistic};
 use tgmap::{Region, Regions};
 
 use super::planner::{Key, Member, Wanted};
@@ -51,6 +51,7 @@ fn planner(moods: Vec<Ego>) -> Planner {
 fn profile(moods: Vec<Ego>) -> Profile {
     Profile {
         id: Id::from("test_sai"),
+        name: "Test AI".into(),
         ego_fuzziness: 0.0,
         max_ge_commands: 100,
         max_rai_commands: 40,
@@ -490,6 +491,92 @@ fn it_plans_again_only_once_its_period_is_out() {
     assert_eq!(p.thought(&w, 1).len(), 1);
 }
 
+/// A mood filter on `resource`'s net amount a minute.
+fn rate_filter(resource: &str, min: f32, max: f32) -> Filter {
+    Filter {
+        stat: Some(Id::from(format!("{resource}_rate"))),
+        min,
+        max,
+        statistic: Some(Statistic::Rate(Id::from(resource))),
+    }
+}
+
+/// A mood called `name` with `filter`.
+fn filtered_by(name: &str, filter: Filter) -> Ego {
+    let mut ego = mood();
+    ego.ids = Some(Id::from(name));
+    ego.filters.item.push(filter);
+    ego
+}
+
+#[test]
+fn a_mood_filter_tests_any_resource_rate() {
+    let w = base();
+    // The HQ nets 20 ammo a minute.
+    let mut p = planner(vec![
+        filtered_by("short", rate_filter("ammo", 0.0, 10.0)),
+        filtered_by("stocked", rate_filter("ammo", 15.0, 30.0)),
+    ]);
+    p.thought(&w, 1);
+    assert_eq!(p.mood(), Some(&Id::from("stocked")));
+}
+
+#[test]
+fn a_rate_of_room_counts_no_more_than_there_can_be() {
+    let mut w = base();
+    let house = w.rules.economies.get_mut(&Id::from("house")).unwrap();
+    house.production.set("unit_limit_provided", 6.0);
+    let p = super::picture::Picture::new(&w, 1, &mut Vec::new());
+    assert_eq!(p.rate("unit_limit_provided"), 6.0);
+    w.rules.economy.limited_max = 1.0;
+    let p = super::picture::Picture::new(&w, 1, &mut Vec::new());
+    assert_eq!(p.rate("unit_limit_provided"), 1.0);
+}
+
+#[test]
+fn a_favourite_in_a_mood_filter_stands_at_minus_one() {
+    let w = base();
+    let favourite = |min: f32, max: f32| Filter {
+        stat: Some(Id::from("FAVORITE_UNIT")),
+        min,
+        max,
+        statistic: Some(Statistic::Favorite),
+    };
+    let mut p = planner(vec![
+        filtered_by("none", favourite(0.0, 10.0)),
+        filtered_by("minus", favourite(-1.0, -1.0)),
+    ]);
+    p.thought(&w, 1);
+    assert_eq!(p.mood(), Some(&Id::from("minus")));
+}
+
+#[test]
+fn it_posts_once_on_its_machine_that_no_mood_fits() {
+    static POSTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let mut w = base();
+    let never = || {
+        vec![filtered_by(
+            "never",
+            rate_filter("money", f32::MAX, f32::MAX),
+        )]
+    };
+    let mut turns = Turns::with_no_mood(&POSTED);
+    let mut p = planner(never());
+    p.think(&w, 1, &mut turns);
+    assert_eq!(p.mood(), Some(&Id::from("never")));
+    assert_eq!(
+        turns.take_lines(),
+        ["No ego matches game state for SAI profile (Test AI).  Message will not repeat."]
+    );
+    // Not again, for it or any other on the machine, in this match or the next.
+    w.time += 60.0;
+    p.think(&w, 1, &mut turns);
+    planner(never()).think(&w, 2, &mut turns);
+    let mut next = Turns::with_no_mood(&POSTED);
+    planner(never()).think(&w, 1, &mut next);
+    assert!(turns.take_lines().is_empty() && next.take_lines().is_empty());
+}
+
 #[test]
 fn its_mood_changes_only_once_its_filters_fail() {
     let w = base();
@@ -497,11 +584,7 @@ fn its_mood_changes_only_once_its_filters_fail() {
     let filtered = |name: &str, min: f32, max: f32| {
         let mut ego = mood();
         ego.ids = Some(Id::from(name));
-        ego.filters.item.push(Filter {
-            stat: Some(Id::from("money_rate")),
-            min,
-            max,
-        });
+        ego.filters.item.push(rate_filter("money", min, max));
         ego
     };
     let mut p = planner(vec![
@@ -2022,11 +2105,7 @@ fn a_change_of_mood_lets_its_explorers_go() {
     // Its first mood never fits, so it changes at once.
     let mut left = mood();
     left.ids = Some(Id::from("left"));
-    left.filters.item.push(Filter {
-        stat: Some(Id::from("money_rate")),
-        min: f32::MAX,
-        max: f32::MAX,
-    });
+    (left.filters.item).push(rate_filter("money", f32::MAX, f32::MAX));
     let mut p = held(vec![left, kept]);
     assert!(!explores(&p.thought(&w, 1)));
     assert_eq!(p.mood(), Some(&Id::from("kept")));

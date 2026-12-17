@@ -8,12 +8,14 @@ use serde::Deserialize;
 use smart_default::SmartDefault;
 
 pub use crate::defs::Named;
-use crate::{GameData, Id, scoped};
+use crate::{GameData, Id, Statistic, scoped};
 
 /// A profile and its moods, the first the one it starts in.
 #[derive(Debug, Clone)]
 pub struct Profile {
     pub id: Id,
+    /// What it's called, e.g. `Kesselring AI`.
+    pub name: String,
     /// The random amount up to which each mood's priority is raised when
     /// one is chosen.
     pub ego_fuzziness: f32,
@@ -48,6 +50,7 @@ pub struct Profile {
 #[serde(default)]
 pub(crate) struct SaiBlock {
     ids: Option<Id>,
+    name: Option<String>,
     #[default(200.0)]
     ego_fuzziness: f32,
     #[default(100)]
@@ -158,6 +161,9 @@ pub struct Filter {
     pub stat: Option<Id>,
     pub min: f32,
     pub max: f32,
+    /// What `stat` measures, once matched with the scoring statistics.
+    #[serde(skip)]
+    pub statistic: Option<Statistic>,
 }
 
 /// What the planning goes by.
@@ -1243,11 +1249,19 @@ impl GameData {
         let strength_refresh = self.svar_or(|v| v.dynamic_map_analysis_think_frequency, 10.0);
         let blocks: Vec<SaiBlock> = files.iter().flat_map(|f| f.read("SAI")).collect();
         let egos: Vec<Ego> = files.iter().flat_map(|f| f.read("Ego")).collect();
+        let statistics = self.statistics();
+        let strings = self.strings();
         ids.into_iter()
             .filter_map(|id| {
                 let block = blocks.iter().find(|s| s.ids.as_ref() == Some(id))?;
+                let mut moods = moods(block, &egos, id);
+                for mood in &mut moods {
+                    matched(&mut mood.filters, &statistics, id);
+                }
                 Some(Profile {
                     id: id.clone(),
+                    name: crate::strings::localized(&strings, block.name.as_deref())
+                        .unwrap_or_else(|| id.to_string()),
                     ego_fuzziness: block.ego_fuzziness,
                     max_ge_commands: block.max_ge_commands,
                     max_rai_commands: block.max_rai_commands,
@@ -1256,7 +1270,7 @@ impl GameData {
                     plan_gap,
                     react_gap,
                     strength_refresh,
-                    moods: moods(block, &egos, id),
+                    moods,
                     sends_air_attacks,
                     stops_when_lost,
                     explored_share,
@@ -1264,6 +1278,21 @@ impl GameData {
             })
             .collect()
     }
+}
+
+/// Matches each of `filters`' items with the statistic it names, leaving
+/// out any that names none, a data error in `profile`.
+// computer-players#filter-unknown-stat
+fn matched(filters: &mut Filters, statistics: &[(Id, Statistic)], profile: &Id) {
+    filters.item.retain_mut(|f| {
+        let found = (statistics.iter()).find(|(id, _)| Some(id) == f.stat.as_ref());
+        f.statistic = found.map(|(_, s)| s.clone());
+        if f.statistic.is_none() {
+            let stat = f.stat.as_ref().map_or("", Id::as_str);
+            log::error!("{profile}: a mood filter names no statistic {stat:?}");
+        }
+        f.statistic.is_some()
+    });
 }
 
 /// The moods `block` names that `egos` define, its initial one first, each

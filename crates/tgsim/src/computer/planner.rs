@@ -4,8 +4,8 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use tgdata::Id;
-use tgdata::sai::{Ego, Profile};
+use tgdata::sai::{Ego, Filter, Profile};
+use tgdata::{Id, Statistic};
 
 use super::picture::{Known, Picture, Strength};
 use super::{
@@ -219,6 +219,21 @@ impl Wanted {
     }
 }
 
+/// What `filter`'s statistic stands at for the side `picture` is of, or
+/// `None` for one it doesn't keep, which doesn't rule a mood out.
+// computer-players#filter-stat
+fn statistic(picture: &Picture, filter: &Filter) -> Option<f32> {
+    match filter.statistic.as_ref()? {
+        Statistic::Rate(resource) => Some(picture.rate(resource.as_str())),
+        Statistic::Favorite => {
+            let stat = filter.stat.as_ref().map_or("", Id::as_str);
+            log::error!("a mood filter's statistic {stat} is a favourite, with no number");
+            Some(-1.0)
+        }
+        Statistic::Count | Statistic::Production(_) | Statistic::Score => None,
+    }
+}
+
 /// A planner's mood, from [`Planner::held_ego`].
 pub(super) struct HeldEgo {
     profile: Arc<Profile>,
@@ -272,7 +287,8 @@ pub struct Planner {
     pub(super) keeping: keeping::Memory,
     pub(super) learning: learning::Memory,
     news: News,
-    warned: bool,
+    /// Whether its last choice of mood found none whose filters hold.
+    no_mood: bool,
 }
 
 /// What it watches for early in a match, to plan out of turn when it
@@ -330,7 +346,7 @@ impl Planner {
             keeping: Default::default(),
             learning: Default::default(),
             news: Default::default(),
-            warned: false,
+            no_mood: false,
         }
     }
 
@@ -435,18 +451,17 @@ impl Planner {
 
     /// Keeps its mood while the mood's filters hold, else picks another
     /// whose filters do.
+    // computer-players#mood-filters
     fn choose_mood(&mut self, picture: &Picture) {
-        let rate = picture.money_rate();
         let fits = |ego: &Ego| {
             ego.filters.item.iter().all(|f| {
-                let value = match f.stat.as_ref().map(Id::as_str) {
-                    Some(s) if s.eq_ignore_ascii_case("money_rate") => rate,
-                    // A statistic it doesn't keep doesn't rule a mood out.
-                    _ => return true,
+                let Some(value) = statistic(picture, f) else {
+                    return true;
                 };
                 f.min <= value && value <= f.max
             })
         };
+        self.no_mood = false;
         if fits(self.ego()) {
             return;
         }
@@ -465,10 +480,7 @@ impl Planner {
             Some((i, _)) => self.mood = i,
             None => {
                 self.mood = 0;
-                if !self.warned {
-                    self.warned = true;
-                    log::warn!("{}: no mood fits the match; keeping the first", profile.id);
-                }
+                self.no_mood = true;
             }
         }
     }
@@ -711,6 +723,9 @@ impl ComputerPlayer for Planner {
             let strength = self.strength.as_ref().map(|(_, s)| s.clone());
             let strength = strength.expect("strength is weighed before any plan");
             let (orders, gifts) = self.plan(world, player, strength);
+            if self.no_mood {
+                turns.found_no_mood(&self.profile.name);
+            }
             // team-commands#gift-sent-at-once
             if !gifts.is_empty() {
                 batches.push(Batch::at_once(gifts));

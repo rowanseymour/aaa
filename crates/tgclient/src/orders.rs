@@ -378,6 +378,20 @@ impl Orders {
         self.client.take_said()
     }
 
+    /// The warnings this machine's computer players, and those of a host
+    /// here, have for its message log since last asked.
+    pub(crate) fn take_warnings(&mut self) -> Vec<String> {
+        let mut warnings = match &mut self.host {
+            Hosted::Here(host) => host.warnings(),
+            Hosted::Shared {
+                host: Some(host), ..
+            } => host.warnings(),
+            Hosted::Shared { host: None, .. } => Vec::new(),
+        };
+        warnings.extend(self.computers.pacing.warnings());
+        warnings
+    }
+
     /// Whether the game has been kicked out of the match.
     pub(crate) fn kicked(&self) -> bool {
         self.kicked

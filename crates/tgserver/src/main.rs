@@ -220,6 +220,8 @@ fn host(
     let (mut began, mut due) = (Instant::now(), Duration::ZERO);
     while host.world().time < seconds && host.clients() > 0 {
         host.turn().into_iter().for_each(said);
+        // With no message log of its own, it says them here.
+        host.warnings().iter().for_each(|w| eprintln!("{w}"));
         // Only to tell those that come now that they're too late.
         greet(&mut host);
         if host.held() {

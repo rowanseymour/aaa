@@ -3,6 +3,7 @@
 //! and each think's orders sent out over real time.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use super::ComputerPlayer;
@@ -121,6 +122,22 @@ pub struct Turns {
     /// The game time the next refresh is due at, once there's been one.
     next_refresh: Option<f32>,
     refreshes: u64,
+    /// Lines for this machine's message log, which go to no other.
+    lines: Vec<String>,
+    no_mood: NoMood,
+}
+
+/// Whether the line for a computer player finding no mood that fits has
+/// been posted on this machine, which it is once until the program
+/// restarts (computer-players#no-mood-line).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct NoMood(pub &'static AtomicBool);
+
+impl Default for NoMood {
+    fn default() -> NoMood {
+        static POSTED: AtomicBool = AtomicBool::new(false);
+        NoMood(&POSTED)
+    }
 }
 
 /// Who a refresh of strength is in [`Turns::plans`], which holds it apart
@@ -144,6 +161,32 @@ impl Turns {
         self.next_refresh = Some(now + every);
         self.refreshes += 1;
         self.refreshes
+    }
+
+    /// Tells this machine that the computer player called `name` found no
+    /// mood whose filters hold, unless one has before.
+    // computer-players#no-mood-line
+    pub(super) fn found_no_mood(&mut self, name: &str) {
+        if !self.no_mood.0.swap(true, Ordering::Relaxed) {
+            self.lines.push(format!(
+                "No ego matches game state for SAI profile ({name}).  Message will not repeat."
+            ));
+        }
+    }
+
+    /// Ones that go by `no_mood` for whether the no-mood line's been
+    /// posted.
+    #[cfg(test)]
+    pub(super) fn with_no_mood(no_mood: &'static AtomicBool) -> Turns {
+        Turns {
+            no_mood: NoMood(no_mood),
+            ..Turns::default()
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn take_lines(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.lines)
     }
 }
 
@@ -199,6 +242,12 @@ impl Pacing {
         self.waiting = waiting;
         due.sort_by_key(|w| w.at);
         due.into_iter().map(|w| (w.player, w.command)).collect()
+    }
+
+    /// The warnings its computer players have for this machine's message
+    /// log since it was last asked, in the order they came.
+    pub fn warnings(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.turns.lines)
     }
 }
 

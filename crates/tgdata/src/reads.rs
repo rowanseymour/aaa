@@ -90,6 +90,7 @@ static READS: LazyLock<HashMap<&str, Vec<Read>>> = LazyLock::new(|| {
             vec![read::<defs::Sai>(), read::<crate::sai::SaiBlock>()],
         ),
         ("ego", vec![read::<crate::sai::Ego>()]),
+        ("statistic", vec![read::<crate::scoring::StatisticBlock>()]),
         ("sun", vec![read::<defs::Sun>()]),
         ("svars", vec![read::<defs::SVars>()]),
         ("targettype", vec![read::<defs::TargetType>()]),

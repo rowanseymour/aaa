@@ -180,6 +180,15 @@ pub fn tell_leaving(
     }
 }
 
+/// Posts the warnings this machine's computer players have for it, which
+/// no other machine is told.
+// computer-players#no-mood-line
+pub fn tell_computers(mut orders: ResMut<Orders>, time: Res<Time>, mut log: ResMut<MessageLog>) {
+    for line in orders.take_warnings() {
+        log.post("GENERIC_WARNING", line, None, time.elapsed_secs());
+    }
+}
+
 /// A person as lines name them: by their own name, marked as the first of
 /// `players`, the sides they play, is; unmarked if they only watch.
 pub(crate) fn person(sim: Option<&World>, name: &str, players: &[u32]) -> Fill {

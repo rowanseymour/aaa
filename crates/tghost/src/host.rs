@@ -567,6 +567,12 @@ impl<L: Link> Host<L> {
         self.computer = Box::new(computer);
     }
 
+    /// The warnings its computer players have for the message log of the
+    /// machine it runs on since last asked.
+    pub fn warnings(&mut self) -> Vec<String> {
+        self.pacing.warnings()
+    }
+
     /// Has computer players playing by `profiles` play the sides nobody
     /// else does.
     pub fn computers_from(&mut self, profiles: crate::Profiles) {

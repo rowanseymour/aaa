@@ -65,6 +65,7 @@ impl Plugin for InTouch {
                     .run_if(in_state(Screen::Loading))
                     .run_if(resource_exists::<Orders>),
                 messages::tell_leaving.run_if(resource_exists::<Orders>),
+                messages::tell_computers.run_if(resource_exists::<Orders>),
                 messages::relist,
             )
                 .chain()
