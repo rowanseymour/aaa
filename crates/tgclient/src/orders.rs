@@ -1059,6 +1059,8 @@ pub(crate) mod testing {
                 id: "line".into(),
                 offsets: vec![[0.0, 0.0]],
                 aggressive: false,
+                organized: true,
+                herding: false,
             }],
             formation: 0,
             combat: None,

@@ -42,6 +42,8 @@ pub(crate) fn world(pathing: Pathing) -> World {
         id: id.into(),
         offsets,
         aggressive: false,
+        organized: true,
+        herding: false,
     };
     let mut o = organization(1, "squad", 7, member(2, [9.0, 10.0], 3.0));
     o.members.push(member(3, [11.0, 10.0], 2.0));
@@ -79,6 +81,8 @@ pub(crate) fn organization(
             id: "line".into(),
             offsets: vec![[0.0, 0.0]],
             aggressive: false,
+            organized: true,
+            herding: false,
         }],
         formation: 0,
         combat: None,
@@ -295,6 +299,8 @@ pub(crate) fn skirmish() -> World {
         id: "wide".into(),
         offsets: vec![[0.0, 0.0]],
         aggressive: false,
+        organized: true,
+        herding: false,
     });
     r.combat = Some(1);
     w

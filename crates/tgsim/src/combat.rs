@@ -2924,6 +2924,8 @@ mod tests {
             id: "wide".into(),
             offsets: vec![[0.0, 0.0]],
             aggressive: true,
+            organized: true,
+            herding: false,
         });
         r.combat = Some(1);
         w

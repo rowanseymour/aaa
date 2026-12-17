@@ -62,6 +62,10 @@ pub struct Formation {
     /// Whether a regiment standing or moving in it takes on enemies that
     /// come within its operational range, or runs into.
     pub aggressive: bool,
+    /// Whether its members keep their places in it.
+    pub organized: bool,
+    /// Whether its members mill about as they set off on each leg.
+    pub herding: bool,
     /// What its properties give the regiment in it.
     pub effect: CombatEffect,
     /// The target types its properties give.
@@ -110,6 +114,7 @@ impl GameData {
         let files = scoped(&files);
         let mut aggressive = HashSet::new();
         let mut organized = HashSet::new();
+        let mut herding = HashSet::new();
         let mut effects = HashMap::new();
         for scope in &files {
             for block in scope.root.blocks_of("Formation") {
@@ -121,9 +126,14 @@ impl GameData {
                     aggressive.insert(ids.clone());
                 }
                 if let Some(ids) = &ids
-                    && formation.is_some_and(|f| f.organized)
+                    && formation.as_ref().is_some_and(|f| f.organized)
                 {
                     organized.insert(ids.clone());
+                }
+                if let Some(ids) = &ids
+                    && formation.is_some_and(|f| f.herding)
+                {
+                    herding.insert(ids.clone());
                 }
                 let held = scope.deserialize::<defs::FormationProperties>(block);
                 let held = held.map_or_else(Vec::new, |h| h.property);
@@ -140,6 +150,7 @@ impl GameData {
         let known = Known {
             aggressive: &aggressive,
             organized: &organized,
+            herding: &herding,
             effects: &effects,
         };
         files
@@ -213,6 +224,7 @@ impl GameData {
 struct Known<'a> {
     aggressive: &'a HashSet<Id>,
     organized: &'a HashSet<Id>,
+    herding: &'a HashSet<Id>,
     effects: &'a HashMap<Id, Gives>,
 }
 
@@ -239,6 +251,8 @@ fn layout(l: &defs::OrganizationLayout, known: Known) -> Option<Layout> {
             let gives = known.effects.get(&id).cloned().unwrap_or_default();
             Some(Formation {
                 aggressive: known.aggressive.contains(&id),
+                organized: known.organized.contains(&id),
+                herding: known.herding.contains(&id),
                 effect: gives.effect,
                 types: gives.types,
                 slots: slot_positions(&l.slot, f)?,
@@ -337,6 +351,7 @@ mod tests {
         let known = Known {
             aggressive: &HashSet::new(),
             organized: &HashSet::new(),
+            herding: &HashSet::new(),
             effects: &effects,
         };
         let layout = layout(&l, known).unwrap();
@@ -386,6 +401,7 @@ mod tests {
         let known = Known {
             aggressive: &HashSet::new(),
             organized: &organized,
+            herding: &HashSet::new(),
             effects: &effects,
         };
         assert_eq!(layout(&three(""), known).unwrap().retreat, Some(1));
@@ -393,6 +409,7 @@ mod tests {
         assert_eq!(layout(&named, known).unwrap().retreat, Some(0));
         let none = Known {
             organized: &HashSet::new(),
+            herding: &HashSet::new(),
             ..known
         };
         assert_eq!(layout(&three(""), none).unwrap().retreat, None);
