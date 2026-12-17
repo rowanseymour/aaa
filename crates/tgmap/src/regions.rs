@@ -9,7 +9,7 @@ use std::collections::{BinaryHeap, VecDeque};
 use tgck::map::Terrain;
 
 use crate::TileTerrains;
-use crate::cutting::cut_afresh;
+use crate::cutting::{cut_afresh, masses};
 use crate::nearest::{Nearest, distance};
 use crate::tile::UNGROUPED;
 use crate::{Domain, Pathing, Tile};
@@ -34,8 +34,9 @@ pub struct Region {
     pub centre: [f32; 2],
     /// The regions next to it, with the distance between the centres.
     pub neighbours: Vec<(usize, f32)>,
-    /// Which land mass it's on, by index into [`Regions::islands`]; none
-    /// for water.
+    /// Which island it's on, by index into [`Regions::islands`]: the mass
+    /// of ground of its kind, land, water or blocked. None for a region
+    /// with no tiles whose centre is off the map.
     pub island: Option<usize>,
 }
 
@@ -43,7 +44,7 @@ pub struct Region {
 #[derive(Debug, Clone, Default)]
 pub struct Regions {
     pub regions: Vec<Region>,
-    /// The regions of each land mass, largest first.
+    /// The regions of each island, most tiles first.
     pub islands: Vec<Vec<usize>>,
     pub(crate) side: usize,
     /// Row-major, each tile's region, or [`NONE`].
@@ -141,8 +142,11 @@ impl Regions {
         out
     }
 
-    /// Finds each region's kind of ground, and groups the land regions
-    /// into land masses: those a land mover could get between.
+    /// Finds each region's kind of ground, and groups the regions into
+    /// islands: the masses of ground of one kind their tiles join along
+    /// tile edges ([`computer-players#islands`]), most tiles first.
+    ///
+    /// [`computer-players#islands`]: ../../../docs/spec/computer-players.toml
     fn find_islands(&mut self, pathing: &Pathing, terrains: &TileTerrains) {
         // A centre can lie outside its own region, even on another mass,
         // so such a region is placed by a tile of its own.
@@ -152,39 +156,43 @@ impl Regions {
                 first[r as usize] = Some(Tile::of_index(i, self.side).centre());
             }
         }
-        let places: Vec<[f32; 2]> = (self.regions.iter().enumerate())
-            .map(|(r, region)| match first[r] {
-                Some(own) if self.at(region.centre) != Some(r) => own,
-                _ => region.centre,
+        let places: Vec<Option<usize>> = (self.regions.iter().enumerate())
+            .map(|(r, region)| {
+                let place = match first[r] {
+                    Some(own) if self.at(region.centre) != Some(r) => own,
+                    _ => region.centre,
+                };
+                Tile::at(place).index(self.side)
             })
             .collect();
         let tile_kinds = kinds(pathing, terrains);
         self.kinds = (places.iter())
-            .map(|&p| {
-                Tile::at(p)
-                    .index(self.side)
-                    .map_or(RegionKind::Blocked, |i| tile_kinds[i])
-            })
+            .map(|p| p.map_or(RegionKind::Blocked, |i| tile_kinds[i]))
             .collect();
-        let mut islands: Vec<Vec<usize>> = Vec::new();
-        for (r, &place) in places.iter().enumerate() {
-            if self.kinds[r] != RegionKind::Land {
+        let masses = masses(self.side, &tile_kinds);
+        let mut size = vec![0usize; masses.iter().map(|&m| m as usize + 1).max().unwrap_or(0)];
+        for &m in &masses {
+            size[m as usize] += 1;
+        }
+        let mut islands: Vec<(u32, Vec<usize>)> = Vec::new();
+        for (r, place) in places.iter().enumerate() {
+            let Some(&mass) = place.and_then(|i| masses.get(i)) else {
                 continue;
-            }
-            let found =
-                (islands.iter_mut()).find(|i| pathing.joined(Domain::Land, places[i[0]], place));
-            match found {
-                Some(island) => island.push(r),
-                None => islands.push(vec![r]),
+            };
+            match islands.iter_mut().find(|(m, _)| *m == mass) {
+                Some((_, island)) => island.push(r),
+                None => islands.push((mass, vec![r])),
             }
         }
-        islands.sort_by_key(|i| std::cmp::Reverse(i.len()));
-        for (n, island) in islands.iter().enumerate() {
+        // Masses are numbered in the order they're found, which settles a
+        // tie between two of the same size.
+        islands.sort_by_key(|&(m, _)| (std::cmp::Reverse(size[m as usize]), m));
+        for (n, (_, island)) in islands.iter().enumerate() {
             for &r in island {
                 self.regions[r].island = Some(n);
             }
         }
-        self.islands = islands;
+        self.islands = islands.into_iter().map(|(_, island)| island).collect();
     }
 
     /// Region `r`'s kind of ground.
@@ -256,9 +264,11 @@ impl Regions {
             .map(move |(i, _)| Tile::of_index(i, side))
     }
 
-    /// The regions of the largest land mass.
+    /// The regions of the land island with the most tiles.
     pub fn main_island(&self) -> &[usize] {
-        self.islands.first().map_or(&[], Vec::as_slice)
+        (self.islands.iter())
+            .find(|i| self.kinds[i[0]] == RegionKind::Land)
+            .map_or(&[], Vec::as_slice)
     }
 
     /// How many steps from region to region each region is from `from`;
@@ -414,12 +424,14 @@ mod tests {
         // and a strip of water too thin for a region but alone on its mass.
         assert_eq!(regions.regions.len(), 26);
         let water = regions.at(Tile::new(47, 0).centre()).unwrap();
-        assert_eq!(regions.regions[water].island, None);
+        assert_eq!(regions.regions[water].island, Some(1));
         assert_eq!(regions.regions[water].neighbours.len(), 5);
         let corner = regions.at([1.0, 1.0]).unwrap();
         assert_eq!(regions.regions[corner].centre, [9.0, 9.0]);
         assert_eq!(regions.regions[corner].neighbours.len(), 2);
-        assert_eq!(regions.islands.len(), 1);
+        // The land, then the strip of water.
+        assert_eq!(regions.islands.len(), 2);
+        assert_eq!(regions.main_island().len(), 25);
     }
 
     #[test]
@@ -434,15 +446,15 @@ mod tests {
         let west = regions.at(Tile::new(2, 2).centre()).unwrap();
         let east = regions.at(Tile::new(20, 2).centre()).unwrap();
         assert_ne!(west, east);
-        assert_eq!(regions.islands.len(), 2);
+        // Two banks and the water between.
+        assert_eq!(regions.islands.len(), 3);
         let island = |r: usize| regions.regions[r].island;
         assert!(island(west).is_some() && island(east).is_some());
         assert_ne!(island(west), island(east));
-        // Land regions border only land on their own island, or water.
+        // A region borders only its own island, or ground of another kind.
         for (r, region) in regions.regions.iter().enumerate() {
             for &(n, _) in &region.neighbours {
-                let (a, b) = (island(r), island(n));
-                assert!(a.is_none() || b.is_none() || a == b);
+                assert!(island(r) == island(n) || regions.kind(r) != regions.kind(n));
             }
         }
     }
@@ -476,9 +488,46 @@ mod tests {
         let regions = Regions::cut(&pathing, &terrains);
         let ford = regions.at(Tile::new(12, 12).centre()).unwrap();
         assert_eq!(regions.kind(ford), RegionKind::Water);
-        assert_eq!(regions.regions[ford].island, None);
         let west = regions.at(Tile::new(2, 2).centre()).unwrap();
         assert_eq!(regions.kind(west), RegionKind::Land);
+        // Land units can wade across, but the banks are islands apart.
+        let east = regions.at(Tile::new(20, 2).centre()).unwrap();
+        let island = |r: usize| regions.regions[r].island;
+        assert_ne!(island(west), island(east));
+        assert_ne!(island(ford), island(west));
+    }
+
+    #[test]
+    fn the_main_island_is_the_land_island_with_the_most_tiles() {
+        // A strip of land cut in two regions to the north, and one region
+        // of more tiles to the south.
+        let mut pathing = Pathing::uniform(24, Domain::Naval);
+        for x in 0..24 {
+            pathing.set(Tile::new(x, 0), Domain::Land);
+        }
+        for y in 10..24 {
+            for x in 0..3 {
+                pathing.set(Tile::new(x, y), Domain::Land);
+            }
+        }
+        let at = |x: i32, y: i32| Region {
+            centre: Tile::new(x, y).centre(),
+            neighbours: Vec::new(),
+            island: None,
+        };
+        let tiles = (0..24 * 24)
+            .map(|i| match (i % 24, i / 24) {
+                (0..12, 0) => 0,
+                (_, 0) => 1,
+                (0..3, 10..) => 3,
+                _ => 2,
+            })
+            .collect();
+        let laid = vec![at(5, 0), at(18, 0), at(12, 5), at(1, 16)];
+        let regions = Regions::with_islands(&pathing, &plain(24), laid, tiles);
+        // The sea is largest of all, but not land.
+        assert_eq!(regions.islands[0], [2]);
+        assert_eq!(regions.main_island(), [3]);
     }
 
     #[test]
@@ -506,7 +555,7 @@ mod tests {
         let regions = Regions::with_islands(&pathing, &plain(24), laid, tiles);
         assert_eq!(regions.kind(1), RegionKind::Water);
         assert_eq!(regions.kind(2), RegionKind::Land);
-        assert_eq!(regions.islands.len(), 2);
+        assert_eq!(regions.islands.len(), 3);
         assert_ne!(regions.regions[0].island, regions.regions[2].island);
     }
 

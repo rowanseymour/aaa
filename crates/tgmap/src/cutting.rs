@@ -236,7 +236,7 @@ fn borders(side: usize, tiles: &[u32], n: usize) -> Vec<Vec<u32>> {
 }
 
 /// Each tile's mass: the tiles of its kind it joins along tile edges.
-fn masses(side: usize, kinds: &[RegionKind]) -> Vec<u32> {
+pub(crate) fn masses(side: usize, kinds: &[RegionKind]) -> Vec<u32> {
     groups(side, kinds.len(), |_| true, |i, j| kinds[i] == kinds[j])
 }
 
