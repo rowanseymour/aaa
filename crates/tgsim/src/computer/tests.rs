@@ -3227,3 +3227,69 @@ fn a_retreating_regiment_goes_back_to_its_fight_once_it_cant_recover() {
     assert!(!p.fighting.retreating(ours));
     assert_eq!(p.serving_of(ours), Some(&Key::Attack(0)));
 }
+
+/// A whole regiment of its own, unpacking at its spot and serving an
+/// attack goal, shelled by an enemy's regiment a moment ago.
+fn shelled_unpacking() -> (World, Planner, usize) {
+    let mut w = hurt(1.0);
+    w.sides = testing::at_war();
+    let ours = 1;
+    let mut enemy = testing::raised_company(&mut w, 2);
+    enemy.place([20.0, 20.0], [0.0, 1.0]);
+    let enemy = w.add_organization(&enemy);
+    w.organizations[ours].task.unpack_again = Some(0);
+    w.organizations[ours].bombarded.push(crate::Bombarder {
+        by: crate::Piece::Organization(enemy),
+        time: w.time,
+        length: 1.0,
+    });
+    let mut p = planner(vec![mood()]);
+    p.serve(Member::Organization(ours), Key::Attack(0));
+    (w, p, ours)
+}
+
+#[test]
+fn a_bombarded_regiment_that_cant_move_goes_over_to_its_recover_goal() {
+    let (w, mut p, ours) = shelled_unpacking();
+    let orders = super::fighting::react(&mut p, &w, 1);
+    assert_eq!(p.serving_of(ours), Some(&Key::Recover(ours)));
+    assert!(!p.fighting.retreating(ours));
+    // Unpacking, it takes no orders.
+    assert!(!runs(&orders, ours), "{orders:?}");
+}
+
+#[test]
+fn a_bombarded_regiment_stays_on_its_goal_while_it_can_move() {
+    let (mut w, mut p, ours) = shelled_unpacking();
+    w.organizations[ours].task.unpack_again = None;
+    super::fighting::react(&mut p, &w, 1);
+    assert_eq!(p.serving_of(ours), Some(&Key::Attack(0)));
+}
+
+#[test]
+fn a_regiment_that_cant_move_stays_on_its_goal_once_the_shelling_is_forgotten() {
+    let (mut w, mut p, ours) = shelled_unpacking();
+    w.time += 1.0;
+    super::fighting::react(&mut p, &w, 1);
+    assert_eq!(p.serving_of(ours), Some(&Key::Attack(0)));
+}
+
+#[test]
+fn a_regiment_that_cant_move_stays_on_its_goal_once_its_bombarder_is_gone() {
+    let (mut w, mut p, ours) = shelled_unpacking();
+    let enemy = w.organizations.len() - 1;
+    for u in w.organizations[enemy].units.clone() {
+        w.units[u].died = Some(w.time);
+    }
+    super::fighting::react(&mut p, &w, 1);
+    assert_eq!(p.serving_of(ours), Some(&Key::Attack(0)));
+}
+
+#[test]
+fn a_bombarded_regiment_that_cant_move_stays_on_its_goal_while_engaged() {
+    let (mut w, mut p, ours) = shelled_unpacking();
+    let enemy = w.organizations.len() - 1;
+    w.organizations[ours].engaged = vec![crate::Piece::Organization(enemy)];
+    super::fighting::react(&mut p, &w, 1);
+    assert_ne!(p.serving_of(ours), Some(&Key::Recover(ours)));
+}
