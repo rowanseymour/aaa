@@ -52,6 +52,9 @@ const OFF_LINE: f32 = 1.0;
 /// The fewest and most seconds between a driving unit's looks at its
 /// move, and on a leg it's driving straight for a spot of its own.
 const LOOKS: [f32; 2] = [1.0, 1.3];
+/// How far from where it stands a herd's member may first wander as it
+/// sets off ([movement#herding-formation-routes]).
+const HERD_MILLING: f32 = 5.0;
 /// How far ahead, in seconds at its speed, a unit looking at its move
 /// sweeps its shape for enemies it would run into.
 pub(crate) const SWEEP: f32 = 1.5;
@@ -893,6 +896,7 @@ impl World {
     /// each other member a copy of it fitted to its place; on the way it
     /// faces along the leg its leader is on.
     pub(crate) fn take_places(&mut self, organization: usize) {
+        self.loosen_formation(organization);
         let r = &mut self.organizations[organization];
         (r.hand_out, r.moving_in) = (false, r.current_formation());
         r.leader_there = false;
@@ -1405,6 +1409,7 @@ impl World {
         }
         let unit = &self.units[u];
         let unorganized = self.unorganized(r);
+        let mut bodily = false;
         let mut moved: Vec<[f32; 2]> = match unorganized {
             true => {
                 let stood = |m: usize| {
@@ -1435,6 +1440,7 @@ impl World {
                         fitted(&points, &headings, local)
                     }
                     _ => {
+                        bodily = true;
                         let [dx, dy] = displacement(leader.position, unit.position);
                         points.iter().map(|p| [p[0] + dx, p[1] + dy]).collect()
                     }
@@ -1454,16 +1460,26 @@ impl World {
         if let Some(end) = moved.last_mut().filter(|_| !unorganized) {
             *end = place;
         }
+        // A herd's member mills about first, then takes up the route
+        // moved by where it stood.
+        let herding = (self.organizations[r]
+            .formations
+            .get(self.organizations[r].current_formation()))
+        .is_some_and(|f| f.herding);
+        let mill = (bodily && herding && u != l)
+            .then(|| self.milling_spot(r, u))
+            .flatten();
         let first = (moved.first().copied()).zip(headings.first().copied());
         moved.reverse();
+        moved.extend(mill);
         let facing = self.organizations[r].facing;
         let unit = &mut self.units[u];
         unit.take(moved, exact);
         // What it can't reach it finds as it drives.
-        unit.course.sources = points.into_iter().rev().collect();
+        unit.course.sources = points.into_iter().rev().chain(mill).collect();
         unit.with = Some(true);
         // Its first leg holds the leader's heading, not the way to it.
-        if let Some(([x, y], [hx, hy])) = first {
+        if let Some(([x, y], [hx, hy])) = first.filter(|_| mill.is_none()) {
             unit.from = [x - hx, y - hy];
         }
         unit.closing = None;
@@ -1502,6 +1518,9 @@ impl World {
         ) else {
             return;
         };
+        // A save keeps no places for a formation that isn't organized, so
+        // its members keep where they stand now.
+        self.loosen_formation(r);
         let lone = self.lone(r);
         let leader_at = self.units[l].position;
         let organization = &mut self.organizations[r];
@@ -1583,10 +1602,52 @@ impl World {
     }
 
     /// Whether the organization at `r` is without an organized formation,
-    /// its members keeping where they stood from the leader as it broke.
+    /// its members keeping where they stood from the leader as it broke,
+    /// or as it last set off in a formation that isn't organized.
     pub(crate) fn unorganized(&self, r: usize) -> bool {
         let r = &self.organizations[r];
-        r.broken() && r.broken_places.len() == r.units.len()
+        let loose = || (r.formations.get(r.current_formation())).is_some_and(|f| !f.organized);
+        (r.broken() || loose()) && r.broken_places.len() == r.units.len()
+    }
+
+    /// Has each member of the organization at `r`, in a formation that
+    /// isn't organized, keep where it stands from its leader as it sets
+    /// off; one away from it keeps where it last stood while with it
+    /// ([movement#unorganized-regiment-routes]).
+    ///
+    /// [movement#unorganized-regiment-routes]: ../../../docs/spec/movement.toml
+    fn loosen_formation(&mut self, r: usize) {
+        let o = &self.organizations[r];
+        let organized = (o.formations.get(o.current_formation())).is_none_or(|f| f.organized);
+        if organized || o.broken() {
+            return;
+        }
+        let before = std::mem::take(&mut self.organizations[r].broken_places);
+        self.break_formation(r);
+        let o = &mut self.organizations[r];
+        if before.len() == o.units.len() {
+            for (p, &u) in o.units.iter().enumerate() {
+                if self.units[u].with == Some(false) {
+                    o.broken_places[p] = before[p];
+                }
+            }
+        }
+    }
+
+    /// Where the member at `u` of the organization at `r`, in a `herding`
+    /// formation, first walks to as it sets off: a random spot of its own
+    /// within [`HERD_MILLING`] of where it stands, moved to the nearest
+    /// spot it can stand on ([movement#herding-formation-routes]).
+    ///
+    /// [movement#herding-formation-routes]: ../../../docs/spec/movement.toml
+    fn milling_spot(&mut self, r: usize, u: usize) -> Option<[f32; 2]> {
+        let angle = self.chance() * std::f32::consts::TAU;
+        let by = self.chance() * HERD_MILLING;
+        let [x, y] = self.units[u].position;
+        let spot = [x + by * libm::cosf(angle), y + by * libm::sinf(angle)];
+        let domain = self.units[u].domain;
+        (self.standing_spot(r, spot, HERD_MILLING))
+            .filter(|&s| self.pathing.passable(Tile::at(s), domain))
     }
 
     /// Where each of an organization's members has its place, by unit: set
@@ -3727,6 +3788,62 @@ mod tests {
         w.units[1].position = [12.0, 10.0];
         w.take_places(0);
         assert_eq!(w.units[1].course.goal, Some([13.0, 30.0]));
+    }
+
+    /// [`world`] in a herding formation, sent 20 north.
+    fn herd_set_off(herding: bool) -> World {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        let f = &mut w.organizations[0].formations[0];
+        (f.organized, f.herding) = (false, herding);
+        w.organizations[0].control_range = 10.0;
+        move_to(&mut w, 7, 0, [10.0, 30.0]);
+        w.plan_pending();
+        w
+    }
+
+    #[test]
+    fn a_herds_member_mills_about_then_takes_up_the_route_moved_by_where_it_stood() {
+        let w = herd_set_off(true);
+        assert!(w.unorganized(0));
+        let l = w.pacer_unit(0).unwrap();
+        let m = 1 - l;
+        let (lead, unit) = (&w.units[l].course, &w.units[m].course);
+        // Its first point is a spot of its own near where it stands.
+        let start = w.units[m].position;
+        let &mill = unit.path.last().unwrap();
+        assert!(
+            distance(mill, start) <= super::HERD_MILLING + 1e-4,
+            "{mill:?}"
+        );
+        assert_eq!(unit.sources.len(), unit.path.len());
+        // The rest is the leader's route moved by where it stood from it.
+        let [dx, dy] = crate::displacement(w.units[l].position, start);
+        let moved: Vec<[f32; 2]> = (lead.path.iter()).map(|p| [p[0] + dx, p[1] + dy]).collect();
+        assert_eq!(unit.path[..unit.path.len() - 1], moved[..]);
+        // The leader goes straight along its route.
+        assert!(w.units[l].from == w.units[l].position);
+    }
+
+    #[test]
+    fn a_regiment_in_a_formation_that_isnt_organized_or_herding_doesnt_mill_about() {
+        let w = herd_set_off(false);
+        assert!(w.unorganized(0));
+        let l = w.pacer_unit(0).unwrap();
+        let (lead, unit) = (&w.units[l].course, &w.units[1 - l].course);
+        assert_eq!(unit.path.len(), lead.path.len());
+        let [dx, dy] = crate::displacement(w.units[l].position, w.units[1 - l].position);
+        assert!(near(
+            unit.path[0],
+            [lead.path[0][0] + dx, lead.path[0][1] + dy]
+        ));
+    }
+
+    #[test]
+    fn an_organized_formation_keeps_its_places() {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        move_to(&mut w, 7, 0, [10.0, 30.0]);
+        w.plan_pending();
+        assert!(!w.unorganized(0));
     }
 
     #[test]

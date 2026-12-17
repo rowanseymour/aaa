@@ -496,6 +496,8 @@ mod tests {
             id: id.into(),
             offsets: vec![[0.0, 0.0]],
             aggressive: false,
+            organized: true,
+            herding: false,
         }
     }
 

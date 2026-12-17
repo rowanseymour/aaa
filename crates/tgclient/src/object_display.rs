@@ -3660,6 +3660,8 @@ mod tests {
                 id: Id::from("line"),
                 slots: vec![positions(3), positions(1), positions(2)],
                 aggressive: false,
+                organized: true,
+                herding: false,
                 effect: Default::default(),
                 types: Vec::new(),
             }],

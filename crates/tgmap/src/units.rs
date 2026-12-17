@@ -521,6 +521,10 @@ pub struct Formation {
     /// Whether an organization standing or moving in it takes on enemies that
     /// come within its operational range, or runs into.
     pub aggressive: bool,
+    /// Whether its members keep their places in it.
+    pub organized: bool,
+    /// Whether its members mill about as they set off on each leg.
+    pub herding: bool,
 }
 
 /// The owned organizations whose members can all move, and the owned units that
@@ -794,6 +798,11 @@ fn organization(
     if members.is_empty() {
         return None;
     }
+    // Arranged as they stand, they keep the way the layout's formation
+    // moves.
+    let (organized, herding) = (places.as_ref())
+        .and_then(|p| p.layout.formations.get(p.formation))
+        .map_or((true, false), |f| (f.organized, f.herding));
     let arranged = places.and_then(|p| {
         let a = arrange(&p, members.len())?;
         Some((p.layout, slot_properties(&p), a))
@@ -803,7 +812,11 @@ fn organization(
     let retreat = arranged.as_ref().and_then(|(l, _, _)| l.retreat);
     let (slots, (formations, formation, primary)) = match arranged {
         Some((_, slots, a)) => (slots, a),
-        None => (Vec::new(), (vec![as_placed(&members, facing)], 0, None)),
+        None => {
+            let mut placed = as_placed(&members, facing);
+            (placed.organized, placed.herding) = (organized, herding);
+            (Vec::new(), (vec![placed], 0, None))
+        }
     };
     Some(Organization {
         id,
@@ -1160,6 +1173,8 @@ fn one_place(ranges: Ranges) -> Organization {
         formations: vec![Formation {
             id: String::new(),
             aggressive: false,
+            organized: true,
+            herding: false,
             offsets: vec![[0.0, 0.0]],
         }],
         formation: 0,
@@ -1222,6 +1237,8 @@ fn arrange(places: &Places, members: usize) -> Option<(Vec<Formation>, usize, Op
             (all.len() == filled.len()).then(|| Formation {
                 id: f.id.to_string(),
                 aggressive: f.aggressive,
+                organized: f.organized,
+                herding: f.herding,
                 offsets: all
                     .into_iter()
                     .zip(filled)
@@ -1254,6 +1271,8 @@ fn as_placed(members: &[Member], facing: [f32; 2]) -> Formation {
     Formation {
         id: String::new(),
         aggressive: false,
+        organized: true,
+        herding: false,
         offsets: members
             .iter()
             .map(|m| crate::to_local(centre, facing, m.position))
@@ -1297,6 +1316,8 @@ mod tests {
         let formation = |id: &str, dy: f32| LayoutFormation {
             id: Id::from(id),
             aggressive: false,
+            organized: true,
+            herding: false,
             effect: Default::default(),
             types: Vec::new(),
             slots: vec![

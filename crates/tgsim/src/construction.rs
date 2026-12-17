@@ -985,6 +985,8 @@ pub(crate) mod tests {
                 id: "line".into(),
                 offsets: (0..7).map(|i| [i as f32 - 3.0, 0.0]).collect(),
                 aggressive: false,
+                organized: true,
+                herding: false,
             }],
             template: "regiment".into(),
             primary: Some(6),

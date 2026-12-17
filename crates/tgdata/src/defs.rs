@@ -2378,6 +2378,9 @@ pub struct Formation {
     /// Whether its members keep their places in it.
     #[serde(default)]
     pub organized: bool,
+    /// Whether its members mill about as they set off on each leg.
+    #[serde(default)]
+    pub herding: bool,
     /// The [`GroupFormation`] a group of regiments all in it takes.
     pub group_formation_ids: Option<Id>,
 }
