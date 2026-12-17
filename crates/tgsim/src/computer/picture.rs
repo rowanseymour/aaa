@@ -324,7 +324,7 @@ impl<'w> Picture<'w> {
         let mut cache = self.land.borrow_mut();
         let regions = &self.world.regions;
         let out = cache.entry(from).or_insert_with(|| {
-            let land = |r: usize| regions.regions[r].island.is_some();
+            let land = |r: usize| regions.kind(r) == tgmap::RegionKind::Land;
             regions.travel_through(from, land).into()
         });
         out.clone()

@@ -3,7 +3,6 @@
 
 use tgdata::Id;
 use tgdata::sai::Recruiting;
-use tgmap::{Domain, RegionKind};
 
 use super::economy::find_spot;
 use super::picture::{Picture, combat_value};
@@ -208,9 +207,9 @@ fn need(r: &Recruiting, ratio: f32) -> f32 {
 /// for it, give or take.
 fn drop_region(planner: &mut Planner, picture: &Picture, to: usize, r: &Recruiting) -> usize {
     let regions = &picture.world.regions;
-    // Land joined to it, or for a fight over water, water.
-    let ground = |n: usize| (regions.regions[n].island, regions.kind(n));
-    let steps = regions.steps_through(to, |n| ground(n) == ground(to));
+    // Its own island: land joined to it, or for a fight over water, water.
+    let island = regions.regions[to].island;
+    let steps = regions.steps_through(to, |n| regions.regions[n].island == island);
     let (min, max) = (
         r.recruit_by_air_target_search_min_ratio,
         r.recruit_by_air_target_search_max_ratio,
@@ -237,20 +236,9 @@ pub(super) fn landing(picture: &Picture, from: [f32; 2], r: &Recruiting) -> Opti
     let world = picture.world;
     let regions = &world.regions;
     let home = picture.region(from);
-    // Its own land mass, or for one on water, its own body of water.
-    let shore = |n: usize| match home {
-        Some(h) if regions.kind(h) == RegionKind::Water => {
-            regions.kind(n) == RegionKind::Water
-                && world
-                    .pathing
-                    .joined(Domain::Naval, from, regions.regions[n].centre)
-        }
-        Some(h) => {
-            regions.regions[h].island.is_some()
-                && regions.regions[n].island == regions.regions[h].island
-        }
-        None => false,
-    };
+    // Its own island, which for one on water is its own body of water.
+    let island = home.and_then(|h| regions.regions[h].island);
+    let shore = |n: usize| island.is_some() && regions.regions[n].island == island;
     let mut best: Option<(f32, usize)> = None;
     for &region in regions.main_island() {
         let mut cost = crate::distance(from, picture.centre(region));
