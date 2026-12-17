@@ -256,6 +256,7 @@ impl World {
                 lands: self.time + p.time_left,
                 fired: p.fired_at,
                 bombard: p.reason == Some(3),
+                saved_as: Some(f.id),
             });
         }
     }
@@ -719,6 +720,8 @@ mod tests {
         );
         assert_eq!((p.lands, p.fired, p.damage), (100.5, 99.5, 30.0));
         assert!(p.bombard());
+        // So a save writes it back as the same thing.
+        assert_eq!(p.saved_as, Some(99));
         run(&mut w, 0.5 - crate::TICK / 2.0);
         assert_eq!(w.units[1].health, 100.0);
         run(&mut w, crate::TICK);

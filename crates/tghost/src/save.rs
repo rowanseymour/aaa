@@ -107,6 +107,10 @@ impl Saving<'_> {
         self.world.light(&mut file.sun, self.world.time);
         let explored = self.explored_by_bit(&file);
         explored_tiles(&mut file, &explored);
+        let shells: HashMap<u32, Thing> = (std::mem::take(&mut file.things).into_iter())
+            .filter(|t| t.actor().and_then(Actor::projectile).is_some())
+            .map(|t| (t.head.id, t))
+            .collect();
         file.things = self.things()?;
         self.fog_marks(&mut file, &explored);
         for thing in &mut file.things {
@@ -116,7 +120,7 @@ impl Saving<'_> {
         airfields::put_air(self.world, &air, &mut file.things, &mut file.sorties);
         schedule_minds(&mut file.updatables, &mut file.things);
         fly_planes(&mut file.updatables, &mut file.things);
-        self.shells(&mut file);
+        self.shells(&mut file, shells);
         let things = (file.things.iter()).flat_map(|t| std::iter::once(t).chain(t.members()));
         let ids: Vec<u32> = things.map(|t| t.head.id).collect();
         cover_ids(&mut file.ids, ids)?;
@@ -1004,12 +1008,19 @@ impl Saving<'_> {
     /// every-tick queue so that it flies on and lands after loading
     /// ([saved-games#save-shell]). One whose weapon has no id or projectile
     /// can't be named again, and one that never lands has no flight to
-    /// keep, so neither is written.
+    /// keep, so neither is written. One that flies on from the `saved`
+    /// shells, by thing id, is written over its record there, keeping all
+    /// that its flight doesn't change ([saved-games#load-shell-fields]).
     ///
     /// [saved-games#save-shell]: ../../../docs/spec/saved-games.toml
-    fn shells(&self, file: &mut MapFile) {
+    /// [saved-games#load-shell-fields]: ../../../docs/spec/saved-games.toml
+    fn shells(&self, file: &mut MapFile, mut saved: HashMap<u32, Thing>) {
         let world = self.world;
         let now = world.time;
+        let scheduled: HashSet<i32> = (file.updatables.periodic.iter().flatten())
+            .flat_map(|q| q.slots.iter().flatten())
+            .map(|u| u.updatable_id)
+            .collect();
         let Some([every_tick, ..]) = file.updatables.periodic.as_mut() else {
             return;
         };
@@ -1017,8 +1028,13 @@ impl Saving<'_> {
             return;
         };
         let things = (file.things.iter()).flat_map(|t| std::iter::once(t).chain(t.members()));
-        let mut next = things
-            .map(|t| t.head.id & (ID_SLOTS - 1))
+        let taken: HashSet<u32> = things.map(|t| t.head.id).collect();
+        // A kept shell's id can't go to another thing as well.
+        saved.retain(|id, _| !taken.contains(id));
+        let kept =
+            (world.flying.iter()).filter_map(|p| p.saved_as.filter(|id| saved.contains_key(id)));
+        let mut next = (taken.iter().copied().chain(kept))
+            .map(|id| id & (ID_SLOTS - 1))
             .max()
             .map_or(1, |s| s + 1);
         let id_of = |t: Target| match t {
@@ -1030,63 +1046,90 @@ impl Saving<'_> {
             let (Some(template), Some(ability)) = (&shot.projectile, &shot.id) else {
                 continue;
             };
-            let flight = p.lands - p.fired;
+            let record = p.saved_as.and_then(|id| saved.remove(&id));
+            let was = record
+                .as_ref()
+                .and_then(|t| t.actor()?.projectile().cloned());
+            // Its whole flight never changes once fired.
+            let flight = was.as_ref().map_or(p.lands - p.fired, |w| w.flight_time);
             if !(flight > 0.0 && flight.is_finite()) {
                 continue;
             }
-            let along = ((now - p.fired) / flight).clamp(0.0, 1.0);
+            let left = (p.lands - now).max(0.0);
+            let along = ((flight - left) / flight).clamp(0.0, 1.0);
             let lerp = |a: f32, b: f32| a + (b - a) * along;
             let here = [lerp(p.set_off[0], p.at[0]), lerp(p.set_off[1], p.at[1])];
+            // A saved one's shooter or target that isn't in the save stays
+            // named as it was.
             let target = match (p.target, p.regiment) {
                 (Some(t), _) => id_of(t),
                 (None, Some(r)) => world.organizations[r].id,
-                (None, None) => 0,
+                (None, None) => was.as_ref().map_or(0, |w| w.target),
             };
-            let updatable = Updatable {
-                version: 1,
-                id: file.updatables.count as i32,
+            let shooter = p.from.map(id_of).or(was.as_ref().map(|w| w.shooter));
+            // A point as saved, its height included, while it's where it was.
+            let kept_at = |at: [f32; 2], saved: Option<[f32; 3]>| match saved {
+                Some(s) if [s[0], s[1]] == at => s,
+                _ => self.standing_at(at, Domain::Land),
             };
-            file.updatables.count += 1;
-            slot.push(Update {
-                updatable_id: updatable.id,
-                argument: 0,
-            });
+            let updatable = match was.as_ref().map(|w| w.updatable) {
+                Some(u) if u.id >= 0 && scheduled.contains(&u.id) => u,
+                _ => {
+                    let updatable = Updatable {
+                        version: 1,
+                        id: file.updatables.count as i32,
+                    };
+                    file.updatables.count += 1;
+                    slot.push(Update {
+                        updatable_id: updatable.id,
+                        argument: 0,
+                    });
+                    updatable
+                }
+            };
             let projectile = Projectile {
                 updatable,
                 version: PROJECTILE_VERSION,
                 // One with no known shooter names none.
-                shooter: p.from.map_or(0, id_of),
+                shooter: shooter.unwrap_or(0),
                 target,
-                start: self.standing_at(p.set_off, Domain::Land),
-                end: self.standing_at(p.at, Domain::Land),
+                start: kept_at(p.set_off, was.as_ref().map(|w| w.start)),
+                end: kept_at(p.at, was.as_ref().map(|w| w.end)),
                 ability: ability.to_string(),
                 damage: Some(p.damage),
-                time_left: (p.lands - now).max(0.0),
+                time_left: left,
                 flight_time: flight,
                 fired_at: p.fired,
                 old: None,
                 reason: Some(if p.bombard() { BOMBARDMENT } else { ATTACK }),
             };
-            let generation = (file.ids.generations.get(next as usize)).map_or(0, |&g| u32::from(g));
-            let id = next | generation << 16;
-            next += 1;
             let at = (self.standing_at(here, Domain::Land), [0.0, -1.0]);
-            let mut thing = new_thing(id, template.as_str(), p.by, at, Vec::new());
-            thing.head.created = p.fired;
-            if let Some(actor) = thing.actor_mut() {
-                // Its projectile alone: a shell has no body.
-                actor.states = NEW_THING;
-                (actor.components, actor.template_components) = (0, 0);
-                if let State::Decoded {
-                    components,
-                    trailer,
-                } = &mut actor.state
-                {
-                    components.clear();
-                    trailer.main_component = 1;
+            let thing = match record {
+                Some(record) => over_shell(record, projectile, at.0),
+                None => {
+                    let generation =
+                        (file.ids.generations.get(next as usize)).map_or(0, |&g| u32::from(g));
+                    let id = next | generation << 16;
+                    next += 1;
+                    let mut thing = new_thing(id, template.as_str(), p.by, at, Vec::new());
+                    thing.head.created = p.fired;
+                    if let Some(actor) = thing.actor_mut() {
+                        // Its projectile alone: a shell has no body.
+                        actor.states = NEW_THING;
+                        (actor.components, actor.template_components) = (0, 0);
+                        if let State::Decoded {
+                            components,
+                            trailer,
+                        } = &mut actor.state
+                        {
+                            components.clear();
+                            trailer.main_component = 1;
+                        }
+                        add_component(actor, Component::Projectile(projectile));
+                    }
+                    thing
                 }
-                add_component(actor, Component::Projectile(projectile));
-            }
+            };
             file.things.push(thing);
         }
     }
@@ -1100,6 +1143,17 @@ impl Saving<'_> {
         };
         [at[0], at[1], z]
     }
+}
+
+/// A saved shell's `record` with its flight now `projectile`, standing
+/// `at`: all else in it, such as its sight, is kept.
+fn over_shell(mut record: Thing, projectile: Projectile, at: [f32; 3]) -> Thing {
+    record.head.position = at;
+    if let Some(actor) = record.actor_mut() {
+        remove_components(actor, &["Projectile"]);
+        add_component(actor, Component::Projectile(projectile));
+    }
+    record
 }
 
 /// A record of an actor of `template`: its head at `at` and facing its
@@ -1892,6 +1946,48 @@ mod tests {
         give_mind(&mut mixed, &templates());
         minds_together(&mut mixed, &templates());
         assert_eq!(minds(&mixed), [false, false, false]);
+    }
+
+    #[test]
+    fn a_saved_shell_keeps_its_record_as_its_flight_goes_on() {
+        // `saved-games#load-shell-fields`, `saved-games#save-shell-sight`
+        let flight = |left: f32| Projectile {
+            updatable: Updatable { version: 1, id: 5 },
+            version: PROJECTILE_VERSION,
+            shooter: 2,
+            target: 3,
+            start: [0.0, 0.0, 1.0],
+            end: [10.0, 0.0, 4.0],
+            ability: "rocket".into(),
+            damage: Some(20.0),
+            time_left: left,
+            flight_time: 0.6,
+            fired_at: 99.4,
+            old: None,
+            reason: Some(ATTACK),
+        };
+        let sight = Component::Framed {
+            bit: bit_of("Detection").trailing_zeros(),
+            data: vec![1, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0],
+        };
+        let mut record = new_thing(70, "rocket_projectile", 2, Default::default(), Vec::new());
+        record.head.flags = 1 << 8;
+        let actor = record.actor_mut().unwrap();
+        remove_components(actor, &["Body"]);
+        add_component(actor, sight.clone());
+        add_component(actor, Component::Projectile(flight(0.5)));
+        let bits = (actor.components, actor.template_components);
+
+        let written = over_shell(record, flight(0.25), [5.0, 0.0, 3.0]);
+        assert_eq!((written.head.id, written.head.flags), (70, 1 << 8));
+        assert_eq!(written.head.position, [5.0, 0.0, 3.0]);
+        let actor = written.actor().unwrap();
+        assert_eq!((actor.components, actor.template_components), bits);
+        assert_eq!(actor.projectile(), Some(&flight(0.25)));
+        let State::Decoded { components, .. } = &actor.state else {
+            panic!("undecoded");
+        };
+        assert!(components.contains(&sight));
     }
 
     #[test]

@@ -1500,6 +1500,7 @@ impl World {
             lands: self.time + seconds,
             fired: self.time,
             bombard: self.bombards(s, weapon),
+            saved_as: None,
         }
     }
 
