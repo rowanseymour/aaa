@@ -254,6 +254,8 @@ pub struct Planner {
     pending: HashMap<Key, f32>,
     /// The goal each unit served last think.
     serving: HashMap<Member, Key>,
+    /// What each goal carried out last planning think set its units to.
+    works: HashMap<Key, Work>,
     /// The enemy things it saw.
     known: Vec<Known>,
     /// What each kind of goal keeps from think to think, which only its
@@ -287,6 +289,7 @@ impl Planner {
             carried: HashMap::new(),
             pending: HashMap::new(),
             serving: HashMap::new(),
+            works: HashMap::new(),
             known: Vec::new(),
             flares: Default::default(),
             economy: Default::default(),
@@ -337,6 +340,18 @@ impl Planner {
     /// Whether goal `key` was carried out at its last planning think.
     pub(super) fn carried_out(&self, key: &Key) -> bool {
         self.carried.contains_key(key)
+    }
+
+    /// Has goal `key` count as carried out from now on, keeping its random
+    /// amount if it was already.
+    pub(super) fn keep_carried(&mut self, key: Key) {
+        self.carried.entry(key).or_insert(0.0);
+    }
+
+    /// What goal `key`, carried out at its last planning think, set its
+    /// units to.
+    pub(super) fn carried_work(&self, key: &Key) -> Option<&Work> {
+        self.works.get(key)
     }
 
     /// Every mood of its profile.
@@ -432,7 +447,7 @@ impl Planner {
     fn new_mood(&mut self) {
         self.serving.retain(|_, k| !k.remade_by_mood());
         self.carried.retain(|k, _| !k.remade_by_mood());
-        self.fighting.new_mood(Key::remade_by_mood);
+        self.fighting.new_mood();
     }
 
     /// One planning think's orders, and its gifts to allies, which go
@@ -522,7 +537,17 @@ impl Planner {
             .collect();
         self.pending.clear();
         self.serving = chosen.serving;
+        self.works = chosen.works;
         self.fighting.explored(chosen.explored);
+        // Each carried out on its recover goal has been given its recover
+        // orders ([computer-players#retreat-mark]).
+        //
+        // [computer-players#retreat-mark]: ../../../../docs/spec/computer-players.toml
+        for key in self.works.keys() {
+            if let &Key::Recover(r) = key {
+                self.fighting.mark(picture.world, r);
+            }
+        }
         // What's cut from the orders given wasn't sent.
         let given = self.profile.max_ge_commands;
         let struck = chosen.struck.into_iter().filter(|&(_, n)| n <= given);
