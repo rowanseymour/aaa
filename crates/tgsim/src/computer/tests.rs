@@ -1772,6 +1772,36 @@ fn it_explores_where_an_enemy_building_it_has_never_seen_stands() {
 }
 
 #[test]
+fn the_island_counts_as_explored_by_the_share_of_each_region_seen() {
+    let mut w = allies();
+    let sight = tgdata::Sight {
+        range: 15.0,
+        remote: 0.0,
+    };
+    w.rules.sights.insert(Id::from("squad"), sight);
+    w.set_fog(tgdata::FogSetting::Full);
+    w.tick();
+    let island = w.regions.main_island().to_vec();
+    let shares = |w: &World, player| {
+        let picture = super::picture::Picture::new(w, player, &mut Vec::new());
+        let shares = super::fighting::explored_shares(&picture, &island);
+        island
+            .iter()
+            .map(|&r| shares[r].unwrap())
+            .collect::<Vec<_>>()
+    };
+    let seen = shares(&w, 1);
+    assert!(seen.iter().all(|&s| s < 1.0), "{seen:?}");
+    // Its ally's ground isn't its own: player 3 sees what player 1 does
+    // only through sharing.
+    assert_ne!(shares(&w, 3), seen);
+    // Under the Explored setting all of it counts from the start.
+    w.set_fog(tgdata::FogSetting::Explored);
+    w.tick();
+    assert!(shares(&w, 1).iter().all(|&s| s == 1.0));
+}
+
+#[test]
 fn an_explore_flare_draws_its_explorer() {
     let mut w = allies();
     let sight = tgdata::Sight {
@@ -1877,6 +1907,8 @@ fn a_change_of_mood_lets_its_explorers_go() {
     kept.ids = Some(Id::from("kept"));
     let deep = &mut kept.goal_engine.exploration.deep_goals;
     (deep.move_rate_mult, deep.sight_mult, deep.cv_mult) = (0.0, 0.0, 0.0);
+    // Its priority doesn't slide as the map is explored.
+    deep.min_priority = deep.base_priority;
     let priority = deep.base_priority;
     scouts(&mut kept, "squad", -priority);
     let held = |moods: Vec<Ego>| {
