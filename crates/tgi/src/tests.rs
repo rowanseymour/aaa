@@ -866,6 +866,38 @@ fn a_section_its_template_has_written_twice_rejects_the_file() {
 }
 ";
     assert!(rejection(&format!("{widget}{nested}")).is_some());
+    // As do the sections nested in a block naming another template than
+    // the one it fills in.
+    let retemplated = "
+[Template Base]
+[Template Other Template=Base]
+[Template Thing]
+{
+    [Ability Template=Base]
+    {
+        [View]
+        {
+            [Child]
+        }
+    }
+}
+[Game Template=Thing]
+{
+    [Ability Template=Other]
+    {
+        [View]
+        {
+            [Child]
+            [Child]
+        }
+    }
+}
+";
+    let why = rejection(retemplated).unwrap_or_default();
+    assert!(
+        why.starts_with("[Child] at line") && why.contains("written twice"),
+        "{why}"
+    );
     // Lists, children the template doesn't have, and blocks with no
     // template keep every copy.
     for (header, repeat) in [
