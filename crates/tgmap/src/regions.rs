@@ -50,6 +50,8 @@ pub struct Regions {
     pub(crate) tiles: Vec<u32>,
     /// Each region's kind of ground.
     kinds: Vec<RegionKind>,
+    /// Whether each region is a bottleneck: see [`Regions::bottleneck`].
+    bottlenecks: Vec<bool>,
 }
 
 impl Regions {
@@ -132,8 +134,10 @@ impl Regions {
             side: pathing.side,
             tiles,
             kinds: Vec::new(),
+            bottlenecks: Vec::new(),
         };
         out.find_islands(pathing, terrains);
+        out.find_bottlenecks(pathing.area_rules().bottleneck_depth);
         out
     }
 
@@ -186,6 +190,55 @@ impl Regions {
     /// Region `r`'s kind of ground.
     pub fn kind(&self, r: usize) -> RegionKind {
         self.kinds[r]
+    }
+
+    /// Whether region `r` is a bottleneck: two of its neighbours on its
+    /// island can't reach each other around it within the data's depth
+    /// (computer-players#bottleneck-regions).
+    pub fn bottleneck(&self, r: usize) -> bool {
+        self.bottlenecks.get(r).copied().unwrap_or(false)
+    }
+
+    /// Marks each land region whose neighbours on its island can't all
+    /// reach each other within `depth` steps over that island without it.
+    fn find_bottlenecks(&mut self, depth: u32) {
+        let count = self.regions.len();
+        let mut steps = vec![None; count];
+        let mut queue = VecDeque::new();
+        self.bottlenecks = (0..count)
+            .map(|r| {
+                let Some(island) = self.regions[r].island else {
+                    return false;
+                };
+                let on_island = |n: usize| self.regions[n].island == Some(island);
+                let mut around: Vec<usize> = (self.regions[r].neighbours.iter())
+                    .map(|&(n, _)| n)
+                    .filter(|&n| n != r && on_island(n))
+                    .collect();
+                around.sort_unstable();
+                around.dedup();
+                // A map's stored neighbours needn't be listed both ways, so
+                // each neighbour is searched from.
+                around.iter().any(|&from| {
+                    steps.fill(None);
+                    steps[from] = Some(0);
+                    queue.clear();
+                    queue.push_back(from);
+                    while let Some(at) = queue.pop_front() {
+                        let Some(s) = steps[at].filter(|&s| s < depth) else {
+                            continue;
+                        };
+                        for &(n, _) in &self.regions[at].neighbours {
+                            if n != r && steps[n].is_none() && on_island(n) {
+                                steps[n] = Some(s + 1);
+                                queue.push_back(n);
+                            }
+                        }
+                    }
+                    around.iter().any(|&b| steps[b].is_none())
+                })
+            })
+            .collect();
     }
 
     /// The region `at` is in, if any.
@@ -489,5 +542,73 @@ mod tests {
         assert_eq!(blocked, [f32::INFINITY, f32::INFINITY, 0.0]);
         assert_eq!(regions.at([58.0, 3.0]), Some(2));
         assert_eq!(regions.main_island(), [0, 1, 2]);
+    }
+
+    /// `count` regions in a ring round a map, each next to the one before
+    /// and after it, plus `extra` neighbour pairs.
+    fn ring(count: usize, extra: &[(usize, usize)]) -> Regions {
+        let pathing = Pathing::uniform(64, Domain::Land);
+        let mut laid: Vec<Region> = (0..count)
+            .map(|i| {
+                let a = i as f32 / count as f32 * std::f32::consts::TAU;
+                Region {
+                    centre: [64.0 + 50.0 * libm::cosf(a), 64.0 + 50.0 * libm::sinf(a)],
+                    neighbours: Vec::new(),
+                    island: None,
+                }
+            })
+            .collect();
+        let pairs = (0..count).map(|i| (i, (i + 1) % count));
+        for (a, b) in pairs.chain(extra.iter().copied()) {
+            laid[a].neighbours.push((b, 1.0));
+            laid[b].neighbours.push((a, 1.0));
+        }
+        Regions::laid_out(&pathing, laid)
+    }
+
+    #[test]
+    fn a_region_is_a_bottleneck_when_its_neighbours_go_far_round_it() {
+        // Round a ring of 7, a region's two neighbours are 5 steps apart
+        // the other way, the data's depth; round a ring of 8, 6, past it.
+        let small = ring(7, &[]);
+        assert!((0..7).all(|r| !small.bottleneck(r)));
+        let large = ring(8, &[]);
+        assert!((0..8).all(|r| large.bottleneck(r)));
+        // A spoke across the ring gives each region a shorter way round.
+        let spoked = ring(8, &[(0, 4), (2, 6)]);
+        assert!((0..8).all(|r| !spoked.bottleneck(r)));
+    }
+
+    #[test]
+    fn a_region_on_a_chain_is_a_bottleneck_and_its_ends_are_not() {
+        // Cutting a ring open at 0–7 leaves a chain.
+        let mut regions = ring(8, &[]);
+        regions.regions[0].neighbours.retain(|&(n, _)| n != 7);
+        regions.regions[7].neighbours.retain(|&(n, _)| n != 0);
+        regions.find_bottlenecks(5);
+        assert!(!regions.bottleneck(0) && !regions.bottleneck(7));
+        assert!((1..7).all(|r| regions.bottleneck(r)));
+    }
+
+    #[test]
+    fn neighbours_across_water_dont_make_a_bottleneck() {
+        let mut pathing = Pathing::uniform(24, Domain::Land);
+        for y in 0..24 {
+            for x in 10..15 {
+                pathing.set(Tile::new(x, y), Domain::Naval);
+            }
+        }
+        let at = |x: i32| Region {
+            centre: Tile::new(x, 5).centre(),
+            neighbours: Vec::new(),
+            island: None,
+        };
+        let mut laid = vec![at(2), at(12), at(20)];
+        laid[0].neighbours = vec![(1, 1.0)];
+        laid[1].neighbours = vec![(0, 1.0), (2, 1.0)];
+        laid[2].neighbours = vec![(1, 1.0)];
+        let regions = Regions::laid_out(&pathing, laid);
+        assert_eq!(regions.kind(1), RegionKind::Water);
+        assert!((0..3).all(|r| !regions.bottleneck(r)));
     }
 }
