@@ -188,7 +188,8 @@ pub(crate) struct Look {
     /// The ids of what's selected.
     pub(crate) selected: Vec<u32>,
     pub(crate) buttons: Vec<UiButton>,
-    /// What the tooltip of the button under the pointer says.
+    /// What the tooltip of what's under the pointer says: an action grid
+    /// button's, or any other part's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) tip: Option<Tooltip>,
     pub(crate) things: Vec<Thing>,
@@ -232,6 +233,22 @@ impl Tooltip {
         }
     }
 
+    /// A hint's: its part's name, or else its first line, then its lines.
+    fn hinted((name, mut lines): (Option<String>, Vec<String>)) -> Option<Tooltip> {
+        let title = match name {
+            Some(name) => name,
+            None if lines.is_empty() => return None,
+            None => lines.remove(0),
+        };
+        Some(Tooltip {
+            title,
+            help: None,
+            rows: Vec::new(),
+            notes: lines,
+            why: None,
+        })
+    }
+
     fn lines(&self) -> impl Iterator<Item = String> + '_ {
         let said = [Some(&self.title), self.help.as_ref()]
             .into_iter()
@@ -255,9 +272,13 @@ impl Look {
         let said = said.then(|| std::mem::take(&mut world.resource_mut::<Said>().heard));
         let selected = selected(world);
         let buttons = interface::ui(world).buttons;
-        let tip = (world.get_resource::<crate::actions::Said>())
-            .and_then(|said| said.0.as_ref())
-            .map(Tooltip::of);
+        let grid = (world.get_resource::<crate::actions::Said>()).and_then(|said| said.0.clone());
+        let tip = match grid {
+            Some(tip) => Some(Tooltip::of(&tip)),
+            None => (crate::ui::hinted_words(world))
+                .or_else(|| Some((None, crate::ui::tooltip_words(world)?)))
+                .and_then(Tooltip::hinted),
+        };
         Ok(Look {
             time,
             paused,
