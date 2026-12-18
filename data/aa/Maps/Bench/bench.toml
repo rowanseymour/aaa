@@ -1,0 +1,93 @@
+# The battle tools/bench.py times: two armies on open ground beside a pond,
+# all in the opening view, sent at each other as the map loads and stopped
+# at a set time, so that every run plays the same match.
+#
+# `bench.rmp` is made from this with:
+#
+#     cargo run -p tgmake -- data/aa/Maps/Bench/bench.toml data/aa/Maps/Bench/bench.rmp
+
+title = "Bench"
+description = "Two armies meet beside a pond."
+tiles = 64
+biome = "temperate_grassland"
+ground = "temperate_grass01"
+height = 4.0
+# Seconds of game time from the start to the end of the match.
+ends_after = 180.0
+
+# The view looks across the map's diagonal, so the armies face each other
+# along it: the near one to the south-east, the far one to the north-west,
+# each in rows running from the south-west, and the pond to their left.
+[view]
+at = [64.0, 64.0]
+zoom = 1.4
+
+[sun]
+direction = [0.45, 0.35, -0.82]
+diffuse = [0.95, 0.92, 0.85]
+ambient = [0.45, 0.45, 0.5]
+specular = [0.3, 0.3, 0.3]
+
+[[ponds]]
+centre = [44.9, 44.9]
+radius = 7.0
+depth = 3.0
+water = "temperate_shallows01"
+shore = "temperate_shore01"
+
+[[scenery]]
+template = "temperate_trees"
+at = [
+  [88.0, 84.0], [84.0, 90.0], [92.0, 90.0], [90.0, 78.0], [20.0, 30.0],
+  [26.0, 22.0], [30.0, 16.0], [100.0, 100.0], [106.0, 96.0], [96.0, 106.0],
+]
+
+[[scenery]]
+template = "temperate_talltrees"
+at = [[80.0, 96.0], [94.0, 72.0], [36.0, 34.0], [30.0, 100.0], [100.0, 30.0]]
+
+[[scenery]]
+template = "temperate_bush"
+at = [[52.0, 40.0], [40.0, 54.0], [86.0, 80.0], [78.0, 88.0], [56.0, 30.0]]
+
+[[scenery]]
+template = "temperate_rocks"
+at = [[50.0, 36.0], [36.0, 50.0], [84.0, 74.0]]
+
+# Each side's regiments in the order they're listed, row by row; each is
+# sent at the one in the same place in the other side's list. No computer
+# player steers either side.
+[[sides]]
+name = "kingdom_1"
+nation = "nation_usa"
+color = "blue"
+playable = true
+
+[[sides.rows]]
+template = "regiment_usa_infantry"
+from = [60.11, 43.13]
+step = [4.95, 4.95]
+count = 6
+
+[[sides.rows]]
+template = "regiment_usa_tank_light"
+from = [65.77, 37.49]
+step = [4.95, 4.95]
+count = 6
+
+[[sides]]
+name = "kingdom_2"
+nation = "nation_ger"
+color = "red"
+
+[[sides.rows]]
+template = "regiment_ger_infantry"
+from = [43.13, 60.11]
+step = [4.95, 4.95]
+count = 6
+
+[[sides.rows]]
+template = "regiment_ger_tank_light"
+from = [37.49, 65.77]
+step = [4.95, 4.95]
+count = 6

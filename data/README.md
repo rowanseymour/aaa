@@ -1,8 +1,9 @@
 # Data
 
 What this project adds to the game's data: what its own interface draws
-with, such as its fonts, and stand-ins for what the game's data names but
-doesn't hold. They're laid out and written as the game's are, so they're read
+with, such as its fonts, stand-ins for what the game's data names but
+doesn't hold, and maps of its own, each made by `tgmake` from the
+description beside it. They're laid out and written as the game's are, so they're read
 the same way, after the game's own: a path or id the game has is the game's.
 Name new ones so they can't clash, e.g. starting `modern_`.
 

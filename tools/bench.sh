@@ -1,12 +1,10 @@
 #!/bin/bash
-# Times a battle in AA's second tutorial: raises a row of regiments for
-# each side and sends each at the one opposite, as tools/bench.py does
-# over the game's driving port. For comparing how long the game takes
-# before and after a change.
+# Times the battle tools/bench.py plays, on this project's bench map, for
+# comparing how long the game takes before and after a change.
 #
 #   tools/bench.sh "/path/to/Axis and Allies 2004" [game seconds]
 #
-# plays the game seconds (default 600) at once, with no window, and prints
+# plays up to the game seconds (default 600) at once, with no window, and prints
 # how long the sim alone took, from the file its --perf kept.
 #
 #   tools/bench.sh --tracy "/path/to/Axis and Allies 2004" [seconds]
