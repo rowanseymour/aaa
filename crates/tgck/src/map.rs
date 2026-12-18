@@ -240,7 +240,9 @@ impl<R: Read + Seek> Map<R> {
     }
 
     pub fn world(&mut self) -> Result<World> {
-        World::parse(&self.read(SectionName::World)?)
+        let world = World::parse(&self.read(SectionName::World)?)?;
+        self.world_version = Some(world.version);
+        Ok(world)
     }
 
     pub fn ids(&mut self) -> Result<IdManager> {
@@ -287,7 +289,9 @@ impl<R: Read + Seek> Map<R> {
     }
 
     pub fn header(&mut self) -> Result<MapHeader> {
-        MapHeader::parse(&self.read(SectionName::MapHeader)?)
+        let header = MapHeader::parse(&self.read(SectionName::MapHeader)?)?;
+        self.saved = Some(header.rules.saved_game());
+        Ok(header)
     }
 
     pub fn objectives(&mut self) -> Result<Objectives> {
@@ -374,20 +378,9 @@ impl HeightMap {
         let max = cur.f32()?;
         let default = cur.f32()?;
         let resolution_bits = cur.u32()?;
-        let count = cur.u32()? as usize;
-        let side = count.isqrt();
-        if side * side != count {
-            return Err(Error::Corrupt(format!(
-                "height map has {count} vertices, not a square"
-            )));
-        }
-        let heights = cur
-            .bytes(count * 4)?
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|&c| f32::from_le_bytes(c))
-            .collect();
+        let heights = cur.list(Cursor::f32)?;
+        let count = heights.len();
+        let side = square_side("height map", "vertices", count)?;
         let layer = cur.bytes(count)?.to_vec();
         Ok(HeightMap {
             version,
@@ -512,12 +505,7 @@ impl Terrain {
             let biome = cur.string()?;
             let names = cur.strings()?;
             let count = cur.u32()? as usize;
-            let side = count.isqrt();
-            if side * side != count {
-                return Err(Error::Corrupt(format!(
-                    "TERRAIN has {count} tiles, not a square"
-                )));
-            }
+            let side = square_side("TERRAIN", "tiles", count)?;
             let size = cur.u32()? as usize;
             let expected = tile_size(version);
             if size != expected {
@@ -622,6 +610,17 @@ impl Terrain {
 }
 
 /// Bytes per TERRAIN tile in a version.
+/// The side of a square grid of `count` cells.
+fn square_side(what: &str, cells: &str, count: usize) -> Result<usize> {
+    let side = count.isqrt();
+    if side * side != count {
+        return Err(Error::Corrupt(format!(
+            "{what} has {count} {cells}, not a square"
+        )));
+    }
+    Ok(side)
+}
+
 fn tile_size(version: u32) -> usize {
     match version {
         Terrain::WIDE_TILE_VERSION.. => 8,

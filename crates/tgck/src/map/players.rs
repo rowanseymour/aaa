@@ -444,8 +444,7 @@ impl Kingdom {
         cur.expect("recruits version", 1)?;
         let recruits = cur.list(Recruit::parse)?;
         let current_recruit = cur.i32()?;
-        let has_faction = cur.bool("faction flag")?;
-        let faction = cur.optional(has_faction, Faction::parse)?;
+        let faction = cur.flagged("faction flag", Faction::parse)?;
         let nation = cur.string()?;
         let objectives = cur.pairs(Cursor::u32)?;
         let outcome = cur.u32()?;
@@ -534,10 +533,7 @@ impl Kingdom {
         w.u32(1);
         w.list("recruits", &self.recruits, |w, r| r.write(w))?;
         w.i32(self.current_recruit);
-        w.bool(self.faction.is_some());
-        if let Some(faction) = &self.faction {
-            faction.write(w)?;
-        }
+        w.flagged(self.faction.as_ref(), |w, f| f.write(w))?;
         w.string(&self.nation)?;
         w.pairs("objectives", &self.objectives, Writer::u32)?;
         w.u32(self.outcome);

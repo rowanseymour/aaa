@@ -202,11 +202,17 @@ impl<'a> Cursor<'a> {
     ) -> Result<Vec<Option<T>>> {
         let n = self.u32()?;
         (0..n)
-            .map(|index| {
-                let present = self.bool(what)?;
-                self.optional(present, |cur| item(cur, index))
-            })
+            .map(|index| self.flagged(what, |cur| item(cur, index)))
             .collect()
+    }
+    /// A presence flag, then the value if it's set.
+    pub(crate) fn flagged<T>(
+        &mut self,
+        what: &str,
+        read: impl FnOnce(&mut Cursor<'a>) -> Result<T>,
+    ) -> Result<Option<T>> {
+        let present = self.bool(what)?;
+        self.optional(present, read)
     }
     pub(crate) fn u32s(&mut self) -> Result<Vec<u32>> {
         self.list(Cursor::u32)
@@ -357,12 +363,18 @@ impl Writer {
     ) -> Result<()> {
         self.count(what, slots.len())?;
         for (index, slot) in (0..).zip(slots) {
-            self.bool(slot.is_some());
-            if let Some(slot) = slot {
-                item(self, slot, index)?;
-            }
+            self.flagged(slot.as_ref(), |w, slot| item(w, slot, index))?;
         }
         Ok(())
+    }
+    /// The inverse of [`Cursor::flagged`].
+    pub(crate) fn flagged<T, W: Written>(
+        &mut self,
+        value: Option<T>,
+        write: impl FnOnce(&mut Writer, T) -> W,
+    ) -> Result<()> {
+        self.bool(value.is_some());
+        value.map_or(Ok(()), |v| write(self, v).written())
     }
     /// The inverse of [`Cursor::u32s`].
     pub(crate) fn u32s(&mut self, what: &str, vs: &[u32]) -> Result<()> {

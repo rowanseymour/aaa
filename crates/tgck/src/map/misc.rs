@@ -97,11 +97,10 @@ impl MiscData {
             "game_counter",
             self.game_counter,
             |w, counter| {
-                w.bool(counter.is_some());
-                if let Some(counter) = counter {
+                w.flagged(counter, |w, counter| {
                     w.f32(counter.start_time);
                     w.f32(counter.duration);
-                }
+                })
             },
         )?;
         Ok(w.0)

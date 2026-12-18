@@ -126,10 +126,7 @@ impl Command {
             formation: cur.optional(v >= 1, Cursor::string)?,
             layout: cur.optional(flags & Self::LAYOUT != 0, |cur| {
                 let start = cur.pos();
-                cur.string()?;
-                cur.expect("layout version", 0)?;
-                cur.string()?;
-                cur.strings()?;
+                super::flight::Layout::parse(cur)?;
                 Ok(cur.since(start).to_vec())
             })?,
             property: cur.optional(v >= 2, Cursor::string)?,
@@ -190,8 +187,7 @@ impl MindBase {
             attack_target: cur.optional(v >= 1, Cursor::u32)?,
             states: cur.optional(v >= 1, Cursor::strings)?,
             command: cur.optional(v >= 3, |cur| {
-                let has = cur.bool("mind's command flag")?;
-                cur.optional(has, Command::parse)
+                cur.flagged("mind's command flag", Command::parse)
             })?,
         })
     }
@@ -214,8 +210,7 @@ impl MindBase {
             w.strings("states", s)
         })?;
         w.optional(v >= 3, "mind's command", self.command.as_ref(), |w, c| {
-            w.bool(c.is_some());
-            c.as_ref().map_or(Ok(()), |c| c.write(w))
+            w.flagged(c.as_ref(), |w, c| c.write(w))
         })
     }
 }

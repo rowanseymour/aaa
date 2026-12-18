@@ -239,7 +239,7 @@ pub struct Block<T> {
 }
 
 /// A leg to fly (`aai_move`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Fly {
     /// Whether it has a leg to start.
     pub start: bool,
@@ -371,21 +371,6 @@ impl<T: Default> Block<T> {
             activity: 0,
             version,
             state: T::default(),
-        }
-    }
-}
-
-impl Default for Fly {
-    fn default() -> Self {
-        Fly {
-            start: false,
-            thing: 0,
-            to: [0.0; 3],
-            way: [0.0; 3],
-            asks_way: false,
-            speed: 0.0,
-            with_sortie: false,
-            old: None,
         }
     }
 }
@@ -624,6 +609,17 @@ impl Layout {
     }
 }
 
+/// One amount for each resource, after a version that's always 0.
+pub(super) fn resource_amounts(cur: &mut Cursor) -> Result<Vec<f32>> {
+    cur.expect("resource amounts version", 0)?;
+    cur.list(Cursor::f32)
+}
+
+pub(super) fn write_resource_amounts(w: &mut Writer, amounts: &[f32]) -> Result<()> {
+    w.u32(0);
+    w.f32_list("resource amounts", amounts)
+}
+
 /// The Transport component: a unit bringing others onto the map.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Transport {
@@ -658,17 +654,10 @@ pub struct Transport {
 impl Transport {
     pub(super) fn parse(cur: &mut Cursor) -> Result<Self> {
         let version = cur.version("transport", 0..=6)?;
-        let amounts = |cur: &mut Cursor| {
-            cur.expect("resource amounts version", 0)?;
-            cur.list(Cursor::f32)
-        };
         Ok(Transport {
             version,
             template: cur.string()?,
-            layout: {
-                let has = cur.bool("transport's layout flag")?;
-                cur.optional(has, Layout::parse)?
-            },
+            layout: cur.flagged("transport's layout flag", Layout::parse)?,
             destination: cur.f32s()?,
             started: cur.bool("transport's started flag")?,
             assigned: cur.bool("transport's assigned flag")?,
@@ -677,11 +666,10 @@ impl Transport {
             old: cur.optional(version == 0, Cursor::u32s)?,
             last_delivered: cur.optional(version >= 4, Cursor::u32)?,
             next_slot: cur.u32()?,
-            cargo_cost: amounts(cur)?,
-            cargo_upkeep: amounts(cur)?,
+            cargo_cost: resource_amounts(cur)?,
+            cargo_upkeep: resource_amounts(cur)?,
             summon: cur.optional(version >= 3, |cur| {
-                let has = cur.bool("transport's summon flag")?;
-                cur.optional(has, Cursor::f32s)
+                cur.flagged("transport's summon flag", Cursor::f32s)
             })?,
             delivered_name: cur.optional(version >= 5, Cursor::string)?,
             hq: cur.optional(version >= 6, Cursor::u32)?,
@@ -692,10 +680,7 @@ impl Transport {
         let v = self.version;
         w.u32(v);
         w.string(&self.template)?;
-        w.bool(self.layout.is_some());
-        if let Some(layout) = &self.layout {
-            layout.write(w)?;
-        }
+        w.flagged(self.layout.as_ref(), |w, l| l.write(w))?;
         w.f32s(&self.destination);
         w.bool(self.started);
         w.bool(self.assigned);
@@ -714,15 +699,10 @@ impl Transport {
             Writer::u32,
         )?;
         w.u32(self.next_slot);
-        for amounts in [&self.cargo_cost, &self.cargo_upkeep] {
-            w.u32(0);
-            w.f32_list("resource amounts", amounts)?;
-        }
+        write_resource_amounts(w, &self.cargo_cost)?;
+        write_resource_amounts(w, &self.cargo_upkeep)?;
         w.optional(v >= 3, "transport's summon", self.summon, |w, summon| {
-            w.bool(summon.is_some());
-            if let Some(at) = summon {
-                w.f32s(&at);
-            }
+            w.flagged(summon, |w, at| w.f32s(&at))
         })?;
         let name = self.delivered_name.as_deref();
         w.optional(v >= 5, "transport's delivered name", name, |w, n| {
