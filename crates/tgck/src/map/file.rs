@@ -7,41 +7,150 @@ use std::path::Path;
 use super::flight::Sortie;
 use super::{
     HeightMap, IdManager, Kingdoms, Map, MapHeader, MiscData, MountainHeightMap, Objectives,
-    RestrictionGroups, SectionName, Sun, Team, Terrain, Thing, Triggers, Updatables, World,
-    WorldRules, players, write_things,
+    RestrictionGroups, SectionCodec, Sun, Team, Terrain, Thing, Triggers, Updatables, World,
+    WorldRules, write_things,
 };
 use crate::container::{self, Section};
-use crate::{Error, Result};
+use crate::{Context, Error, Result};
 
-/// Every section of a map, decoded, each field holding what the [`Map`]
-/// accessor of its name reads. [`MapFile::to_bytes`] writes them back in the
-/// order and with the compression they were read with, so a map that's
-/// loaded and saved unchanged holds the same section payloads.
-#[derive(Debug, Clone)]
-pub struct MapFile {
-    pub header: MapHeader,
-    pub data_version: u32,
-    pub world: World,
-    pub rules: WorldRules,
-    pub terrain: Terrain,
-    pub height_map: HeightMap,
-    pub mountain_height_map: MountainHeightMap,
-    pub ids: IdManager,
-    pub restriction_groups: RestrictionGroups,
-    pub teams: Vec<Option<Team>>,
-    pub objectives: Objectives,
-    pub kingdoms: Kingdoms,
-    pub things: Vec<Thing>,
-    pub used_required_objects: Option<Vec<Thing>>,
-    pub triggers: Triggers,
-    pub sun: Sun,
-    pub updatables: Updatables,
-    pub misc_data: MiscData,
+/// Declares [`MapFile`] and [`SectionName`], and how [`Map::load`] and
+/// [`MapFile::to_bytes`] read and write each section, from one entry per
+/// section: the field that holds it, its type, and its variant and name.
+///
+/// An entry's type is read with [`Map::section`], or the [`Map`] accessor
+/// named by `read`, and written as a [`SectionCodec`]; an entry `paired`
+/// with an index section is a list of things, written by [`ThingPairs`].
+/// Sections are read in the order of the entries, so that the first one a
+/// broken map can't read is the one its error names.
+macro_rules! map_file {
+    ($(
+        $(#[$doc:meta])*
+        $field:ident: $ty:ty = $variant:ident $name:literal
+            $(, read $read:ident)?
+            $(, paired $index:ident $index_name:literal)?;
+    )*) => {
+        /// A section of a map, as [`MapFile`] decodes it.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub(super) enum SectionName {
+            $($variant, $($index,)?)*
+        }
+
+        impl SectionName {
+            const ALL: &[SectionName] = &[$(SectionName::$variant, $(SectionName::$index,)?)*];
+
+            pub(super) fn name(self) -> &'static str {
+                match self {
+                    $(
+                        SectionName::$variant => $name,
+                        $(SectionName::$index => $index_name,)?
+                    )*
+                }
+            }
+        }
+
+        /// Every section of a map, decoded, each field holding what the
+        /// [`Map`] accessor of its name reads. [`MapFile::to_bytes`] writes
+        /// them back in the order and with the compression they were read
+        /// with, so a map that's loaded and saved unchanged holds the same
+        /// section payloads.
+        #[derive(Debug, Clone)]
+        pub struct MapFile {
+            $($(#[$doc])* pub $field: $ty,)*
+            /// The sections in file order, for their names and compression.
+            sections: Vec<Section>,
+        }
+
+        impl<R: Read + Seek> Map<R> {
+            /// Decodes every section; a section that isn't known is an
+            /// error, so nothing is lost when the map is written back.
+            pub fn load(&mut self) -> Result<MapFile> {
+                let sections = self.sections().to_vec();
+                if let Some(s) = sections.iter().find(|s| SectionName::of(&s.name).is_none()) {
+                    return Err(Error::Corrupt(format!(
+                        "section {:?} isn't decoded",
+                        s.name
+                    )));
+                }
+                Ok(MapFile {
+                    $($field: in_section(
+                        SectionName::$variant,
+                        map_file!(@read self $($read)?),
+                    )?,)*
+                    sections,
+                })
+            }
+        }
+
+        impl MapFile {
+            /// [`MapFile::section_bytes`], with the pairs of thing sections
+            /// kept in `things` so that each pair is encoded once for both
+            /// its sections.
+            fn encode(&self, name: &str, things: &mut ThingPairs) -> Result<Vec<u8>> {
+                let section = SectionName::of(name)
+                    .ok_or_else(|| Error::Unwritable(format!("section {name:?}")))?;
+                let ctx = Context::world(self.world.version, self.header.rules.saved_game());
+                match section {
+                    $(map_file!(@arm $variant $($index)?) => {
+                        map_file!(@encode self, ctx, things, section, $field $variant $($index)?)
+                    })*
+                }
+            }
+        }
+    };
+    (@read $map:ident) => { $map.section() };
+    (@read $map:ident $read:ident) => { $map.$read() };
+    (@arm $variant:ident) => { SectionName::$variant };
+    (@arm $variant:ident $index:ident) => { SectionName::$variant | SectionName::$index };
+    (@encode $file:ident, $ctx:ident, $things:ident, $section:ident, $field:ident $variant:ident) => {
+        $file.$field.to_bytes($ctx)
+    };
+    (@encode
+        $file:ident, $ctx:ident, $things:ident, $section:ident,
+        $field:ident $variant:ident $index:ident
+    ) => {{
+        let half = if $section == SectionName::$index { Half::Index } else { Half::Data };
+        let listed = Listed::things(&$file.$field).ok_or_else(|| {
+            Error::Unwritable(format!("{} without its things", $section.name()))
+        })?;
+        $things.take(SectionName::$variant, listed, half, $ctx)
+    }};
+}
+
+map_file! {
+    header: MapHeader = MapHeader "MAP_HEADER", read header;
+    data_version: u32 = Map "MAP";
+    world: World = World "GWORLD", read world;
+    rules: WorldRules = Rules "RULES";
+    terrain: Terrain = Terrain "TERRAIN";
+    height_map: HeightMap = HeightMap "HEIGHT_MAP";
+    mountain_height_map: MountainHeightMap = MountainHeightMap "MOUNTAIN_HEIGHT_MAP";
+    ids: IdManager = Ids "IDMGR";
+    restriction_groups: RestrictionGroups = RestrictionGroups "RESTRICTION_GROUPS";
+    teams: Vec<Option<Team>> = Teams "TEAMS";
+    objectives: Objectives = Objectives "OBJECTIVES";
+    kingdoms: Kingdoms = Kingdoms "KINGDOMS";
+    things: Vec<Thing> = Things "DYNAMIC_THINGS", read things,
+        paired ThingsIndex "DYNAMIC_THINGS_INDEX";
+    used_required_objects: Option<Vec<Thing>> = UsedRequiredObjects "USED_REQUIRED_OBJECTS",
+        read used_required_objects, paired UsedRequiredObjectsIndex "USED_REQUIRED_OBJECTS_INDEX";
+    triggers: Triggers = Triggers "TRIGGERS";
+    sun: Sun = Sun "SUN";
+    updatables: Updatables = Updatables "UPDATABLES";
+    misc_data: MiscData = MiscData "MISC_DATA";
     /// DENIZEN_GROUPS: the sorties under way.
-    pub sorties: Vec<Sortie>,
-    pub strings: String,
-    /// The sections in file order, for their names and compression.
-    sections: Vec<Section>,
+    sorties: Vec<Sortie> = DenizenGroups "DENIZEN_GROUPS";
+    strings: String = Strings "MAPSTRINGS", read strings;
+}
+
+impl SectionName {
+    /// The section `name` is, ignoring ASCII case as the container's lookups
+    /// do.
+    fn of(name: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|s| s.name().eq_ignore_ascii_case(name))
+    }
 }
 
 impl MapFile {
@@ -76,46 +185,6 @@ impl MapFile {
         self.encode(name, &mut ThingPairs::default())
     }
 
-    /// [`MapFile::section_bytes`], with the pairs of thing sections kept in
-    /// `things` so that each pair is encoded once for both its sections.
-    fn encode(&self, name: &str, things: &mut ThingPairs) -> Result<Vec<u8>> {
-        let world_version = self.world.version;
-        let mut used_required = |half| {
-            let objects = self.used_required_objects.as_deref().ok_or_else(|| {
-                Error::Unwritable(format!("{name} without used required objects"))
-            })?;
-            ThingPairs::take(&mut things.used_required, objects, half)
-        };
-        let section =
-            SectionName::of(name).ok_or_else(|| Error::Unwritable(format!("section {name:?}")))?;
-        Ok(match section {
-            SectionName::Map => self.data_version.to_le_bytes().to_vec(),
-            SectionName::MapHeader => self.header.to_bytes()?,
-            SectionName::World => self.world.to_bytes()?,
-            SectionName::Rules => self.rules.to_bytes()?,
-            SectionName::Terrain => self.terrain.to_bytes()?,
-            SectionName::HeightMap => self.height_map.to_bytes()?,
-            SectionName::MountainHeightMap => self.mountain_height_map.to_bytes(world_version)?,
-            SectionName::Ids => self.ids.to_bytes()?,
-            SectionName::RestrictionGroups => self.restriction_groups.to_bytes()?,
-            SectionName::Teams => players::write_teams(&self.teams)?,
-            SectionName::Objectives => self.objectives.to_bytes()?,
-            SectionName::Kingdoms => self.kingdoms.to_bytes(world_version)?,
-            SectionName::Things => ThingPairs::take(&mut things.things, &self.things, Half::Data)?,
-            SectionName::ThingsIndex => {
-                ThingPairs::take(&mut things.things, &self.things, Half::Index)?
-            }
-            SectionName::UsedRequiredObjects => used_required(Half::Data)?,
-            SectionName::UsedRequiredObjectsIndex => used_required(Half::Index)?,
-            SectionName::Triggers => self.triggers.to_bytes()?,
-            SectionName::DenizenGroups => Sortie::write_all(&self.sorties)?,
-            SectionName::Sun => self.sun.to_bytes()?,
-            SectionName::Updatables => self.updatables.to_bytes(world_version)?,
-            SectionName::MiscData => self.misc_data.to_bytes(world_version)?,
-            SectionName::Strings => super::write_strings(&self.strings)?,
-        })
-    }
-
     pub fn sections(&self) -> &[Section] {
         &self.sections
     }
@@ -127,13 +196,28 @@ impl MapFile {
     }
 }
 
-/// The pairs of thing sections a save has encoded, each half kept until
-/// its own section is written.
-#[derive(Default)]
-struct ThingPairs {
-    things: Option<(Vec<u8>, Vec<u8>)>,
-    used_required: Option<(Vec<u8>, Vec<u8>)>,
+/// A field of things that [`write_things`] saves as a pair of sections.
+trait Listed {
+    /// None where the map has no such list.
+    fn things(&self) -> Option<&[Thing]>;
 }
+
+impl Listed for Vec<Thing> {
+    fn things(&self) -> Option<&[Thing]> {
+        Some(self)
+    }
+}
+
+impl Listed for Option<Vec<Thing>> {
+    fn things(&self) -> Option<&[Thing]> {
+        self.as_deref()
+    }
+}
+
+/// The pairs of thing sections a save has encoded, each by the section of
+/// its data, and each half kept until its own section is written.
+#[derive(Default)]
+struct ThingPairs(Vec<(SectionName, (Vec<u8>, Vec<u8>))>);
 
 /// Which section of a pair [`write_things`] encodes.
 #[derive(Clone, Copy)]
@@ -143,66 +227,27 @@ enum Half {
 }
 
 impl ThingPairs {
-    /// One half of `pair`, encoding `things` into it first if it's empty.
+    /// One half of the pair whose data is in `section`, encoding `things`
+    /// into it first if it hasn't been.
     fn take(
-        pair: &mut Option<(Vec<u8>, Vec<u8>)>,
+        &mut self,
+        section: SectionName,
         things: &[Thing],
         half: Half,
+        ctx: Context,
     ) -> Result<Vec<u8>> {
-        let (index, data) = match pair {
-            Some(pair) => pair,
-            None => pair.insert(write_things(things)?),
+        let i = match self.0.iter().position(|(s, _)| *s == section) {
+            Some(i) => i,
+            None => {
+                self.0.push((section, write_things(things, ctx)?));
+                self.0.len() - 1
+            }
         };
+        let (index, data) = &mut self.0[i].1;
         Ok(std::mem::take(match half {
             Half::Index => index,
             Half::Data => data,
         }))
-    }
-}
-
-impl<R: Read + Seek> Map<R> {
-    /// Decodes every section; a section that isn't known is an error, so
-    /// nothing is lost when the map is written back.
-    pub fn load(&mut self) -> Result<MapFile> {
-        let sections = self.sections().to_vec();
-        if let Some(s) = sections.iter().find(|s| SectionName::of(&s.name).is_none()) {
-            return Err(Error::Corrupt(format!(
-                "section {:?} isn't decoded",
-                s.name
-            )));
-        }
-        Ok(MapFile {
-            header: in_section(SectionName::MapHeader, self.header())?,
-            data_version: in_section(SectionName::Map, self.data_version())?,
-            world: in_section(SectionName::World, self.world())?,
-            rules: in_section(SectionName::Rules, self.rules())?,
-            terrain: in_section(SectionName::Terrain, self.terrain())?,
-            height_map: in_section(SectionName::HeightMap, self.height_map())?,
-            mountain_height_map: in_section(
-                SectionName::MountainHeightMap,
-                self.mountain_height_map(),
-            )?,
-            ids: in_section(SectionName::Ids, self.ids())?,
-            restriction_groups: in_section(
-                SectionName::RestrictionGroups,
-                self.restriction_groups(),
-            )?,
-            teams: in_section(SectionName::Teams, self.teams())?,
-            objectives: in_section(SectionName::Objectives, self.objectives())?,
-            kingdoms: in_section(SectionName::Kingdoms, self.kingdoms())?,
-            things: in_section(SectionName::Things, self.things())?,
-            used_required_objects: in_section(
-                SectionName::UsedRequiredObjects,
-                self.used_required_objects(),
-            )?,
-            triggers: in_section(SectionName::Triggers, self.triggers())?,
-            sun: in_section(SectionName::Sun, self.sun())?,
-            updatables: in_section(SectionName::Updatables, self.updatables())?,
-            misc_data: in_section(SectionName::MiscData, self.misc_data())?,
-            sorties: in_section(SectionName::DenizenGroups, self.sorties())?,
-            strings: in_section(SectionName::Strings, self.strings())?,
-            sections,
-        })
     }
 }
 
@@ -248,17 +293,24 @@ mod tests {
             ("MAP", vec![0; 4], false),
             (
                 "MAP_HEADER",
-                header::tests::header(7, 13).to_bytes().unwrap(),
+                header::tests::header(7, 13)
+                    .to_bytes(Context::default())
+                    .unwrap(),
                 true,
             ),
             (
                 "GWORLD",
-                players::tests::world(WORLD).to_bytes().unwrap(),
+                players::tests::world(WORLD)
+                    .to_bytes(Context::default())
+                    .unwrap(),
                 true,
             ),
             (
                 "RULES",
-                header::tests::header(7, 13).rules.to_bytes().unwrap(),
+                header::tests::header(7, 13)
+                    .rules
+                    .to_bytes(Context::default())
+                    .unwrap(),
                 true,
             ),
             ("TERRAIN", terrain, true),
@@ -270,13 +322,23 @@ mod tests {
                     next_slot: 1,
                     generations: vec![0],
                 }
-                .to_bytes()
+                .to_bytes(Context::default())
                 .unwrap(),
                 true,
             ),
             ("RESTRICTION_GROUPS", vec![0; 12], true),
-            ("TEAMS", players::write_teams(&[]).unwrap(), true),
-            ("OBJECTIVES", objectives.to_bytes().unwrap(), true),
+            (
+                "TEAMS",
+                Vec::<Option<Team>>::new()
+                    .to_bytes(Context::default())
+                    .unwrap(),
+                true,
+            ),
+            (
+                "OBJECTIVES",
+                objectives.to_bytes(Context::default()).unwrap(),
+                true,
+            ),
             ("KINGDOMS", vec![0; 8], true),
             ("USED_REQUIRED_OBJECTS", used, true),
             ("USED_REQUIRED_OBJECTS_INDEX", used_index, true),
@@ -284,7 +346,9 @@ mod tests {
             ("DYNAMIC_THINGS_INDEX", index, true),
             (
                 "TRIGGERS",
-                triggers::tests::triggers(5).to_bytes().unwrap(),
+                triggers::tests::triggers(5)
+                    .to_bytes(Context::default())
+                    .unwrap(),
                 true,
             ),
             ("DENIZEN_GROUPS", 0u32.to_le_bytes().to_vec(), true),
@@ -292,7 +356,9 @@ mod tests {
             ("UPDATABLES", updatables(), true),
             (
                 "MISC_DATA",
-                misc::tests::misc(WORLD).to_bytes(WORLD).unwrap(),
+                misc::tests::misc(WORLD)
+                    .to_bytes(Context::world(WORLD, false))
+                    .unwrap(),
                 true,
             ),
             ("MAPSTRINGS", b"[strings]\n".to_vec(), true),
@@ -309,7 +375,7 @@ mod tests {
             delayed: [queue(1), queue(1)],
             periodic: Some([queue(1), queue(1), queue(1)]),
         }
-        .to_bytes(WORLD)
+        .to_bytes(Context::world(WORLD, false))
         .unwrap()
     }
 

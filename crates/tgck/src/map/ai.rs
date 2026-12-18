@@ -191,7 +191,7 @@ mod tests {
     ) {
         let mut w = Writer::default();
         write(value, &mut w).unwrap();
-        let mut cur = Cursor::new(&w.0);
+        let mut cur = Cursor::new(&w.buf);
         assert_eq!(&parse(&mut cur).unwrap(), value);
         cur.finish("test").unwrap();
     }
@@ -238,7 +238,7 @@ mod tests {
 
         let mut w = Writer::default();
         AiMap { data: None }.write(&mut w).unwrap();
-        assert_eq!(w.0, [0, 0, 0, 0, 0], "a version and a clear flag");
+        assert_eq!(w.buf, [0, 0, 0, 0, 0], "a version and a clear flag");
     }
 
     #[test]
@@ -262,6 +262,6 @@ mod tests {
         let mut w = Writer::default();
         w.u32(0);
         w.u32(u32::MAX);
-        assert!(ShoreMesh::parse(&mut Cursor::new(&w.0)).is_err());
+        assert!(ShoreMesh::parse(&mut Cursor::new(&w.buf)).is_err());
     }
 }

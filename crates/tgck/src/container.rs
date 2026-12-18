@@ -199,15 +199,15 @@ pub fn write(out: &mut impl Write, sections: &[(&Section, &[u8])]) -> Result<()>
         }
         name.iter().for_each(|&u| table.u16(u));
         table.bytes(&[0; SECTION_NAME_LEN][name.len() * 2..]);
-        table.u64(w.0.len() as u64);
+        table.u64(w.buf.len() as u64);
         table.u64(stored.len() as u64);
         table.u32(section.flags);
         table.u32(section.unknown);
         table.u64(payload.len() as u64);
         w.bytes(&stored);
     }
-    w.bytes(&table.0);
-    out.write_all(&w.0)?;
+    w.bytes(&table.buf);
+    out.write_all(&w.buf)?;
     Ok(())
 }
 

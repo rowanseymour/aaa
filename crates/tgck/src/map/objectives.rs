@@ -2,6 +2,7 @@
 //!
 //! [`rmp.ksy`]: ../../../../docs/formats/rmp.ksy
 
+use super::{SectionCodec, SectionName};
 use crate::{Context, Cursor, Result, Writer};
 
 /// The OBJECTIVES section, the `objectives` of `rmp.ksy`.
@@ -21,9 +22,12 @@ pub struct Objective {
     pub primary: bool,
 }
 
-impl Objectives {
-    pub fn parse(data: &[u8], saved: bool) -> Result<Self> {
-        Cursor::whole_in(data, "OBJECTIVES", Context::saved(saved), |cur| {
+impl SectionCodec for Objectives {
+    const SECTION: SectionName = SectionName::Objectives;
+    const IN_SAVE: bool = true;
+
+    fn parse(data: &[u8], ctx: Context) -> Result<Self> {
+        Cursor::whole_in(data, "OBJECTIVES", ctx, |cur| {
             let objectives = cur.list(|cur| {
                 cur.expect("objective version", 0)?;
                 let name = cur.string()?;
@@ -43,8 +47,8 @@ impl Objectives {
         })
     }
 
-    pub fn to_bytes(&self) -> Result<Vec<u8>> {
-        let mut w = Writer::default();
+    fn to_bytes(&self, ctx: Context) -> Result<Vec<u8>> {
+        let mut w = Writer::new_in(ctx);
         w.list("objectives", &self.objectives, |w, objective| {
             w.u32(0);
             w.string(&objective.name)?;
@@ -54,7 +58,7 @@ impl Objectives {
             Ok(())
         })?;
         w.u32(self.next_number);
-        Ok(w.0)
+        Ok(w.buf)
     }
 }
 
@@ -84,8 +88,11 @@ mod tests {
                 next_number: 5,
             },
         ] {
-            let bytes = objectives.to_bytes().unwrap();
-            assert_eq!(Objectives::parse(&bytes, false).unwrap(), objectives);
+            let bytes = objectives.to_bytes(Context::default()).unwrap();
+            assert_eq!(
+                Objectives::parse(&bytes, Context::saved(false)).unwrap(),
+                objectives
+            );
         }
     }
 
@@ -102,7 +109,7 @@ mod tests {
         want.string("objective_2").unwrap();
         want.u8(0);
         want.u32(3);
-        assert_eq!(objectives.to_bytes().unwrap(), want.0);
+        assert_eq!(objectives.to_bytes(Context::default()).unwrap(), want.buf);
     }
 
     #[test]
@@ -111,12 +118,12 @@ mod tests {
             objectives: vec![objective(0, true)],
             next_number: 1,
         }
-        .to_bytes()
+        .to_bytes(Context::default())
         .unwrap();
         bytes.push(0);
-        assert!(Objectives::parse(&bytes, false).is_err());
+        assert!(Objectives::parse(&bytes, Context::saved(false)).is_err());
         bytes.pop();
         bytes[4] = 1;
-        assert!(Objectives::parse(&bytes, false).is_err());
+        assert!(Objectives::parse(&bytes, Context::saved(false)).is_err());
     }
 }

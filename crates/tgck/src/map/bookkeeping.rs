@@ -3,7 +3,8 @@
 //!
 //! [`rmp.ksy`]: ../../../../docs/formats/rmp.ksy
 
-use crate::{Cursor, Result, Writer, check_version};
+use super::{SectionCodec, SectionName};
+use crate::{Context, Cursor, Result, Writer, check_version};
 
 /// The IDMGR section, the `id_manager` of `rmp.ksy`.
 #[derive(Debug, Clone, PartialEq)]
@@ -14,9 +15,13 @@ pub struct IdManager {
 
 impl IdManager {
     const CAPACITY: u32 = 0x10000;
+}
 
-    pub fn parse(data: &[u8]) -> Result<Self> {
-        Cursor::whole(data, "IDMGR", |cur| {
+impl SectionCodec for IdManager {
+    const SECTION: SectionName = SectionName::Ids;
+
+    fn parse(data: &[u8], ctx: Context) -> Result<Self> {
+        Cursor::whole_in(data, "IDMGR", ctx, |cur| {
             cur.expect("IDMGR version", 0)?;
             let next_slot = cur.u32()?;
             let highest_slot = cur.u32()?;
@@ -31,14 +36,14 @@ impl IdManager {
         })
     }
 
-    pub fn to_bytes(&self) -> Result<Vec<u8>> {
-        let mut w = Writer::default();
+    fn to_bytes(&self, ctx: Context) -> Result<Vec<u8>> {
+        let mut w = Writer::new_in(ctx);
         w.u32(0);
         w.u32(self.next_slot);
         w.count("generations", self.generations.len())?;
         w.u32(Self::CAPACITY);
         self.generations.iter().for_each(|&g| w.u16(g));
-        Ok(w.0)
+        Ok(w.buf)
     }
 }
 
@@ -78,10 +83,15 @@ impl Updatables {
             Self::MIN_WORLD_VERSION..=u32::MAX,
         )
     }
+}
 
-    pub fn parse(data: &[u8], world_version: u32) -> Result<Self> {
-        Self::check_world(world_version)?;
-        Cursor::whole(data, "UPDATABLES", |cur| {
+impl SectionCodec for Updatables {
+    const SECTION: SectionName = SectionName::Updatables;
+    const IN_WORLD: bool = true;
+
+    fn parse(data: &[u8], ctx: Context) -> Result<Self> {
+        let world_version = Self::check_world(ctx.world_version())?;
+        Cursor::whole_in(data, "UPDATABLES", ctx, |cur| {
             Ok(Updatables {
                 count: cur.u32()?,
                 delayed: [UpdateQueue::parse(cur)?, UpdateQueue::parse(cur)?],
@@ -96,9 +106,9 @@ impl Updatables {
         })
     }
 
-    pub fn to_bytes(&self, world_version: u32) -> Result<Vec<u8>> {
-        Self::check_world(world_version)?;
-        let mut w = Writer::default();
+    fn to_bytes(&self, ctx: Context) -> Result<Vec<u8>> {
+        let world_version = Self::check_world(ctx.world_version())?;
+        let mut w = Writer::new_in(ctx);
         w.u32(self.count);
         self.delayed.iter().try_for_each(|q| q.write(&mut w))?;
         w.optional(
@@ -107,7 +117,7 @@ impl Updatables {
             self.periodic.as_ref(),
             |w, queues| queues.iter().try_for_each(|q| q.write(w)),
         )?;
-        Ok(w.0)
+        Ok(w.buf)
     }
 }
 
@@ -152,14 +162,20 @@ mod tests {
             next_slot: 4,
             generations: vec![0, 1, 2],
         };
-        let bytes = ids.to_bytes().unwrap();
+        let bytes = ids.to_bytes(Context::default()).unwrap();
         assert_eq!(bytes.len(), 16 + 6);
         assert_eq!(&bytes[8..16], &[3, 0, 0, 0, 0, 0, 1, 0]);
-        assert_eq!(IdManager::parse(&bytes).unwrap(), ids);
+        assert_eq!(IdManager::parse(&bytes, Context::default()).unwrap(), ids);
         let mut wrong = bytes.clone();
         wrong[14] = 2;
-        assert!(IdManager::parse(&wrong).is_err(), "capacity");
-        assert!(IdManager::parse(&bytes[..21]).is_err(), "truncated");
+        assert!(
+            IdManager::parse(&wrong, Context::default()).is_err(),
+            "capacity"
+        );
+        assert!(
+            IdManager::parse(&bytes[..21], Context::default()).is_err(),
+            "truncated"
+        );
     }
 
     fn queue(slots: usize) -> UpdateQueue {
@@ -183,17 +199,19 @@ mod tests {
                 delayed: [queue(97), queue(80)],
                 periodic,
             };
-            let bytes = updatables.to_bytes(world_version).unwrap();
+            let bytes = updatables
+                .to_bytes(Context::world(world_version, false))
+                .unwrap();
             assert_eq!(
-                Updatables::parse(&bytes, world_version).unwrap(),
+                Updatables::parse(&bytes, Context::world(world_version, false)).unwrap(),
                 updatables
             );
             assert!(
                 updatables
                     .to_bytes(if world_version < Updatables::PERIODIC_WORLD_VERSION {
-                        Updatables::PERIODIC_WORLD_VERSION
+                        Context::world(Updatables::PERIODIC_WORLD_VERSION, false)
                     } else {
-                        Updatables::PERIODIC_WORLD_VERSION - 1
+                        Context::world(Updatables::PERIODIC_WORLD_VERSION - 1, false)
                     })
                     .is_err()
             );
@@ -205,6 +223,6 @@ mod tests {
         let mut w = Writer::default();
         queue(2).write(&mut w).unwrap();
         let want = [0u32, 0, 2, 1, 50, 0, 0];
-        assert_eq!(w.0, want.map(u32::to_le_bytes).concat());
+        assert_eq!(w.buf, want.map(u32::to_le_bytes).concat());
     }
 }

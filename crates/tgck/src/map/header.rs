@@ -3,7 +3,8 @@
 //!
 //! [`rmp.ksy`]: ../../../../docs/formats/rmp.ksy
 
-use crate::{Cursor, Error, Result, Writer};
+use super::{SectionCodec, SectionName};
+use crate::{Context, Cursor, Error, Result, Writer};
 
 /// The MAP_HEADER section, the `map_header` of `rmp.ksy`.
 #[derive(Debug, Clone, PartialEq)]
@@ -135,9 +136,13 @@ impl MapHeader {
     pub(crate) fn read_start(cur: &mut Cursor) -> Result<(u32, WorldRules)> {
         Ok((cur.version("map header", 4..=7)?, WorldRules::read(cur)?))
     }
+}
 
-    pub fn parse(data: &[u8]) -> Result<Self> {
-        Cursor::whole(data, "MAP_HEADER", |cur| {
+impl SectionCodec for MapHeader {
+    const SECTION: SectionName = SectionName::MapHeader;
+
+    fn parse(data: &[u8], ctx: Context) -> Result<Self> {
+        Cursor::whole_in(data, "MAP_HEADER", ctx, |cur| {
             let (version, rules) = Self::read_start(cur)?;
             cur.ctx.saved = rules.saved_game();
             let parameters = WorldParameters::parse(cur)?;
@@ -185,8 +190,8 @@ impl MapHeader {
         })
     }
 
-    pub fn to_bytes(&self) -> Result<Vec<u8>> {
-        let mut w = Writer::default();
+    fn to_bytes(&self, ctx: Context) -> Result<Vec<u8>> {
+        let mut w = Writer::new_in(ctx);
         let version = self.version;
         w.u32(version);
         self.rules.write(&mut w)?;
@@ -222,23 +227,26 @@ impl MapHeader {
         }
         w.u8(0);
         self.creator.write(&mut w)?;
-        Ok(w.0)
+        Ok(w.buf)
+    }
+}
+
+impl SectionCodec for WorldRules {
+    const SECTION: SectionName = SectionName::Rules;
+
+    fn parse(data: &[u8], ctx: Context) -> Result<Self> {
+        Cursor::whole_in(data, "RULES", ctx, Self::read)
+    }
+
+    fn to_bytes(&self, ctx: Context) -> Result<Vec<u8>> {
+        let mut w = Writer::new_in(ctx);
+        self.write(&mut w)?;
+        Ok(w.buf)
     }
 }
 
 impl WorldRules {
     const VERSION: u32 = 4;
-
-    /// Parses the RULES section.
-    pub fn parse(data: &[u8]) -> Result<Self> {
-        Cursor::whole(data, "RULES", Self::read)
-    }
-
-    pub fn to_bytes(&self) -> Result<Vec<u8>> {
-        let mut w = Writer::default();
-        self.write(&mut w)?;
-        Ok(w.0)
-    }
 
     pub(super) fn read(cur: &mut Cursor) -> Result<Self> {
         cur.expect("world rules version", Self::VERSION)?;
@@ -536,8 +544,11 @@ pub(super) mod tests {
     fn round_trips_each_version() {
         for (version, parameters_version) in [(7, 13), (6, 12), (4, 11)] {
             let header = header(version, parameters_version);
-            let bytes = header.to_bytes().unwrap();
-            assert_eq!(MapHeader::parse(&bytes).unwrap(), header);
+            let bytes = header.to_bytes(Context::default()).unwrap();
+            assert_eq!(
+                MapHeader::parse(&bytes, Context::default()).unwrap(),
+                header
+            );
         }
     }
 
@@ -551,11 +562,20 @@ pub(super) mod tests {
             parameters.teams[0].display_text = Some("Allies".into());
             parameters.kingdoms[0].display_text = Some("Germany".into());
         }
-        let bytes = header.to_bytes().unwrap();
-        assert_eq!(MapHeader::parse(&bytes).unwrap(), header);
+        let bytes = header.to_bytes(Context::default()).unwrap();
+        assert_eq!(
+            MapHeader::parse(&bytes, Context::default()).unwrap(),
+            header
+        );
         // The same bytes as a map's leave text over.
         header.rules.map_type = 0;
-        assert!(MapHeader::parse(&header.to_bytes().unwrap()).is_err());
+        assert!(
+            MapHeader::parse(
+                &header.to_bytes(Context::default()).unwrap(),
+                Context::default()
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -574,20 +594,30 @@ pub(super) mod tests {
         want.f32(500.0);
         want.string("DifficultyLevel").unwrap();
         want.bytes(&[0, 3, 0, 0, 0, 1, 0, 0, 0]);
-        assert_eq!(w.0, want.0);
-        assert_eq!(rules().to_bytes().unwrap(), want.0, "as RULES");
-        assert_eq!(WorldRules::parse(&want.0).unwrap(), rules());
+        assert_eq!(w.buf, want.buf);
+        assert_eq!(
+            rules().to_bytes(Context::default()).unwrap(),
+            want.buf,
+            "as RULES"
+        );
+        assert_eq!(
+            WorldRules::parse(&want.buf, Context::default()).unwrap(),
+            rules()
+        );
         want.u8(0);
-        assert!(WorldRules::parse(&want.0).is_err(), "trailing byte");
+        assert!(
+            WorldRules::parse(&want.buf, Context::default()).is_err(),
+            "trailing byte"
+        );
     }
 
     #[test]
     fn refuses_fields_the_version_lacks() {
         let mut header = header(6, 12);
         header.size = Some([1.0, 1.0]);
-        assert!(header.to_bytes().is_err());
-        let mut bytes = self::header(7, 13).to_bytes().unwrap();
+        assert!(header.to_bytes(Context::default()).is_err());
+        let mut bytes = self::header(7, 13).to_bytes(Context::default()).unwrap();
         bytes.push(0);
-        assert!(MapHeader::parse(&bytes).is_err());
+        assert!(MapHeader::parse(&bytes, Context::default()).is_err());
     }
 }

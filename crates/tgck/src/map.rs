@@ -35,6 +35,7 @@ pub use actor::{
 pub use ai::{AiBlock, AiBlockLink, AiBlockSide, AiData, AiMap, AiRegion, ShoreMesh, ShoreTile};
 pub use bookkeeping::{IdManager, Updatables, Update, UpdateQueue};
 pub use file::MapFile;
+use file::SectionName;
 pub use flight::{
     Aircraft, AircraftMind, Attack, Block, DropRun, Escort, Flight, FlightPath, FlightPiece,
     FlightStates, Fly, Guard, Home, Landing, Layout, Recon, Sortie, TakeOff, Transport,
@@ -66,62 +67,20 @@ pub const CELL_SIZE: f32 = (1 << RESOLUTION_BITS) as f32;
 /// The `resolution_bits` of maps whose grid is [`CELL_SIZE`] apart.
 pub const RESOLUTION_BITS: u32 = 1;
 
-/// Declares [`SectionName`] from each section's variant and name, so a
-/// section is named in one place.
-macro_rules! section_names {
-    ($($variant:ident = $name:literal,)*) => {
-        /// A section of a map, as [`MapFile`] decodes it.
-        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-        enum SectionName {
-            $($variant,)*
-        }
+/// A section's decoded contents, which read and write themselves in the
+/// [`Context`] of their map.
+trait SectionCodec: Sized {
+    /// The section it's decoded from.
+    const SECTION: SectionName;
+    /// Whether its layout follows the world version, so that [`Map`] reads
+    /// GWORLD for it only if it does.
+    const IN_WORLD: bool = false;
+    /// Whether it's laid out differently in a saved game, so that [`Map`]
+    /// reads MAP_HEADER for it only if it is.
+    const IN_SAVE: bool = false;
 
-        impl SectionName {
-            const ALL: &[SectionName] = &[$(SectionName::$variant,)*];
-
-            fn name(self) -> &'static str {
-                match self {
-                    $(SectionName::$variant => $name,)*
-                }
-            }
-        }
-    };
-}
-
-section_names! {
-    Map = "MAP",
-    MapHeader = "MAP_HEADER",
-    World = "GWORLD",
-    Rules = "RULES",
-    Terrain = "TERRAIN",
-    HeightMap = "HEIGHT_MAP",
-    MountainHeightMap = "MOUNTAIN_HEIGHT_MAP",
-    Ids = "IDMGR",
-    RestrictionGroups = "RESTRICTION_GROUPS",
-    Teams = "TEAMS",
-    Objectives = "OBJECTIVES",
-    Kingdoms = "KINGDOMS",
-    Things = "DYNAMIC_THINGS",
-    ThingsIndex = "DYNAMIC_THINGS_INDEX",
-    UsedRequiredObjects = "USED_REQUIRED_OBJECTS",
-    UsedRequiredObjectsIndex = "USED_REQUIRED_OBJECTS_INDEX",
-    Triggers = "TRIGGERS",
-    DenizenGroups = "DENIZEN_GROUPS",
-    Sun = "SUN",
-    Updatables = "UPDATABLES",
-    MiscData = "MISC_DATA",
-    Strings = "MAPSTRINGS",
-}
-
-impl SectionName {
-    /// The section `name` is, ignoring ASCII case as the container's lookups
-    /// do.
-    fn of(name: &str) -> Option<Self> {
-        Self::ALL
-            .iter()
-            .copied()
-            .find(|s| s.name().eq_ignore_ascii_case(name))
-    }
+    fn parse(data: &[u8], ctx: Context) -> Result<Self>;
+    fn to_bytes(&self, ctx: Context) -> Result<Vec<u8>>;
 }
 
 pub struct Map<R> {
@@ -166,17 +125,30 @@ impl<R: Read + Seek> Map<R> {
         self.container.read_named(section.name())
     }
 
+    /// The section `T` is decoded from, read in as much of the map's
+    /// [`Context`] as `T` needs.
+    fn section<T: SectionCodec>(&mut self) -> Result<T> {
+        let world_version = T::IN_WORLD.then(|| self.world_version()).transpose()?;
+        let saved = T::IN_SAVE && self.saved_game()?;
+        T::parse(
+            &self.read(T::SECTION)?,
+            Context {
+                saved,
+                world_version,
+            },
+        )
+    }
+
     pub fn height_map(&mut self) -> Result<HeightMap> {
-        HeightMap::parse(&self.read(SectionName::HeightMap)?)
+        self.section()
     }
 
     pub fn mountain_height_map(&mut self) -> Result<MountainHeightMap> {
-        let world_version = self.world_version()?;
-        MountainHeightMap::parse(&self.read(SectionName::MountainHeightMap)?, world_version)
+        self.section()
     }
 
     pub fn terrain(&mut self) -> Result<Terrain> {
-        Terrain::parse(&self.read(SectionName::Terrain)?)
+        self.section()
     }
 
     pub fn things(&mut self) -> Result<Vec<Thing>> {
@@ -202,15 +174,10 @@ impl<R: Read + Seek> Map<R> {
 
     /// The things in the `data` section, sized by the `index` section.
     fn thing_list(&mut self, data: SectionName, index: SectionName) -> Result<Vec<Thing>> {
-        let ctx = self.world_context()?;
+        let ctx = Context::world(self.world_version()?, self.saved_game()?);
         let index = self.read(index)?;
         let bytes = self.read(data)?;
         parse_things(data.name(), &index, &bytes, ctx)
-    }
-
-    /// What sections whose layout follows the world version are read in.
-    fn world_context(&mut self) -> Result<Context> {
-        Ok(Context::world(self.world_version()?, self.saved_game()?))
     }
 
     /// The world version, which decides the layout of some sections;
@@ -240,72 +207,65 @@ impl<R: Read + Seek> Map<R> {
     }
 
     pub fn world(&mut self) -> Result<World> {
-        let world = World::parse(&self.read(SectionName::World)?)?;
+        let world: World = self.section()?;
         self.world_version = Some(world.version);
         Ok(world)
     }
 
     pub fn ids(&mut self) -> Result<IdManager> {
-        IdManager::parse(&self.read(SectionName::Ids)?)
+        self.section()
     }
 
     pub fn updatables(&mut self) -> Result<Updatables> {
-        let world_version = self.world_version()?;
-        Updatables::parse(&self.read(SectionName::Updatables)?, world_version)
+        self.section()
     }
 
     pub fn restriction_groups(&mut self) -> Result<RestrictionGroups> {
-        let saved = self.saved_game()?;
-        RestrictionGroups::parse(&self.read(SectionName::RestrictionGroups)?, saved)
+        self.section()
     }
 
     pub fn rules(&mut self) -> Result<WorldRules> {
-        WorldRules::parse(&self.read(SectionName::Rules)?)
+        self.section()
     }
 
     pub fn misc_data(&mut self) -> Result<MiscData> {
-        let world_version = self.world_version()?;
-        MiscData::parse(&self.read(SectionName::MiscData)?, world_version)
+        self.section()
     }
 
     /// The map resource's data version (MAP).
     pub fn data_version(&mut self) -> Result<u32> {
-        misc::parse_data_version(&self.read(SectionName::Map)?)
+        self.section()
     }
 
     /// The sorties under way (DENIZEN_GROUPS).
     pub fn sorties(&mut self) -> Result<Vec<Sortie>> {
-        Sortie::parse_all(&self.read(SectionName::DenizenGroups)?)
+        self.section()
     }
 
     pub fn teams(&mut self) -> Result<Vec<Option<Team>>> {
-        let saved = self.saved_game()?;
-        players::parse_teams(&self.read(SectionName::Teams)?, saved)
+        self.section()
     }
 
     pub fn kingdoms(&mut self) -> Result<Kingdoms> {
-        let ctx = self.world_context()?;
-        Kingdoms::parse(&self.read(SectionName::Kingdoms)?, ctx)
+        self.section()
     }
 
     pub fn header(&mut self) -> Result<MapHeader> {
-        let header = MapHeader::parse(&self.read(SectionName::MapHeader)?)?;
+        let header: MapHeader = self.section()?;
         self.saved = Some(header.rules.saved_game());
         Ok(header)
     }
 
     pub fn objectives(&mut self) -> Result<Objectives> {
-        let saved = self.saved_game()?;
-        Objectives::parse(&self.read(SectionName::Objectives)?, saved)
+        self.section()
     }
 
     pub fn triggers(&mut self) -> Result<Triggers> {
-        let saved = self.saved_game()?;
-        Triggers::parse(&self.read(SectionName::Triggers)?, saved)
+        self.section()
     }
 
     pub fn sun(&mut self) -> Result<Sun> {
-        Sun::parse(&self.read(SectionName::Sun)?)
+        self.section()
     }
 
     /// The MAPSTRINGS section's bytes.
@@ -330,8 +290,7 @@ impl<R: Read + Seek> Map<R> {
     fn read_strings(&mut self) -> Result<&str> {
         if self.strings.is_none() {
             let bytes = self.string_table()?;
-            // Windows-1252 in practice; Latin-1 is identical for everything but 0x80..0x9F.
-            self.strings = Some(bytes.iter().map(|&b| b as char).collect());
+            self.strings = Some(String::parse(&bytes, Context::default())?);
         }
         Ok(self.strings.as_deref().unwrap_or_default())
     }
@@ -367,11 +326,29 @@ pub struct HeightMap {
     pub layer: Vec<u8>,
 }
 
-impl HeightMap {
-    pub fn parse(data: &[u8]) -> Result<Self> {
-        Cursor::whole(data, "height map", HeightMap::read)
+impl SectionCodec for HeightMap {
+    const SECTION: SectionName = SectionName::HeightMap;
+
+    fn parse(data: &[u8], ctx: Context) -> Result<Self> {
+        Cursor::whole_in(data, "height map", ctx, HeightMap::read)
     }
 
+    fn to_bytes(&self, ctx: Context) -> Result<Vec<u8>> {
+        let count = self.heights.len();
+        if self.side * self.side != count || self.layer.len() != count {
+            return Err(Error::Unwritable(format!(
+                "height map of side {} with {count} heights and {} layer bytes",
+                self.side,
+                self.layer.len()
+            )));
+        }
+        let mut w = Writer::new_in(ctx);
+        self.write(&mut w)?;
+        Ok(w.buf)
+    }
+}
+
+impl HeightMap {
     fn read(cur: &mut Cursor) -> Result<Self> {
         let version = cur.u32()?;
         let min = cur.f32()?;
@@ -396,20 +373,6 @@ impl HeightMap {
 
     pub fn at(&self, x: usize, y: usize) -> f32 {
         self.heights[y * self.side + x]
-    }
-
-    pub fn to_bytes(&self) -> Result<Vec<u8>> {
-        let count = self.heights.len();
-        if self.side * self.side != count || self.layer.len() != count {
-            return Err(Error::Unwritable(format!(
-                "height map of side {} with {count} heights and {} layer bytes",
-                self.side,
-                self.layer.len()
-            )));
-        }
-        let mut w = Writer::default();
-        self.write(&mut w)?;
-        Ok(w.0)
     }
 
     fn write(&self, w: &mut Writer) -> Result<()> {
@@ -437,10 +400,15 @@ impl MountainHeightMap {
     /// The world version from which the section ends with the
     /// cutscene-mode flag.
     const CUTSCENE_WORLD_VERSION: u32 = 10;
+}
 
-    pub fn parse(data: &[u8], world_version: u32) -> Result<Self> {
-        let has_flag = world_version >= Self::CUTSCENE_WORLD_VERSION;
-        Cursor::whole(data, "MOUNTAIN_HEIGHT_MAP", |cur| {
+impl SectionCodec for MountainHeightMap {
+    const SECTION: SectionName = SectionName::MountainHeightMap;
+    const IN_WORLD: bool = true;
+
+    fn parse(data: &[u8], ctx: Context) -> Result<Self> {
+        let has_flag = ctx.world_version() >= Self::CUTSCENE_WORLD_VERSION;
+        Cursor::whole_in(data, "MOUNTAIN_HEIGHT_MAP", ctx, |cur| {
             Ok(MountainHeightMap {
                 map: HeightMap::read(cur)?,
                 cutscene_mode: cur.optional(has_flag, |cur| cur.bool("cutscene mode"))?,
@@ -448,21 +416,29 @@ impl MountainHeightMap {
         })
     }
 
-    pub fn to_bytes(&self, world_version: u32) -> Result<Vec<u8>> {
-        let has_flag = world_version >= Self::CUTSCENE_WORLD_VERSION;
-        let mut w = Writer::default();
+    fn to_bytes(&self, ctx: Context) -> Result<Vec<u8>> {
+        let mut w = Writer::new_in(ctx);
+        let has_flag = w.world_version() >= Self::CUTSCENE_WORLD_VERSION;
         self.map.write(&mut w)?;
         w.optional(has_flag, "cutscene mode", self.cutscene_mode, Writer::bool)?;
-        Ok(w.0)
+        Ok(w.buf)
     }
 }
 
-/// The MAPSTRINGS section holding `text`, one byte per character as
-/// [`Map::strings`] reads it.
-pub fn write_strings(text: &str) -> Result<Vec<u8>> {
-    text.chars()
-        .map(|c| u8::try_from(c).map_err(|_| Error::Unwritable(format!("{c:?} in MAPSTRINGS"))))
-        .collect()
+/// The MAPSTRINGS section's text, one character per byte.
+impl SectionCodec for String {
+    const SECTION: SectionName = SectionName::Strings;
+
+    fn parse(data: &[u8], _: Context) -> Result<Self> {
+        // Windows-1252 in practice; Latin-1 is identical for everything but 0x80..0x9F.
+        Ok(data.iter().map(|&b| b as char).collect())
+    }
+
+    fn to_bytes(&self, _: Context) -> Result<Vec<u8>> {
+        self.chars()
+            .map(|c| u8::try_from(c).map_err(|_| Error::Unwritable(format!("{c:?} in MAPSTRINGS"))))
+            .collect()
+    }
 }
 
 /// The TERRAIN section, the `terrain` of `rmp.ksy`.
@@ -498,8 +474,20 @@ impl Terrain {
     /// The first version whose tiles take 8 bytes.
     const WIDE_TILE_VERSION: u32 = 7;
 
-    pub fn parse(data: &[u8]) -> Result<Self> {
-        Cursor::whole(data, "TERRAIN", |cur| {
+    pub fn at(&self, x: usize, y: usize) -> &Tile {
+        &self.tiles[y * self.side + x]
+    }
+
+    pub fn name_of(&self, tile: &Tile) -> &str {
+        &self.names[tile.terrain as usize]
+    }
+}
+
+impl SectionCodec for Terrain {
+    const SECTION: SectionName = SectionName::Terrain;
+
+    fn parse(data: &[u8], ctx: Context) -> Result<Self> {
+        Cursor::whole_in(data, "TERRAIN", ctx, |cur| {
             let version = cur.version("TERRAIN", 0..=Self::MAX_VERSION)?;
             let resolution_bits = cur.u32()?;
             let biome = cur.string()?;
@@ -565,16 +553,8 @@ impl Terrain {
         })
     }
 
-    pub fn at(&self, x: usize, y: usize) -> &Tile {
-        &self.tiles[y * self.side + x]
-    }
-
-    pub fn name_of(&self, tile: &Tile) -> &str {
-        &self.names[tile.terrain as usize]
-    }
-
-    pub fn to_bytes(&self) -> Result<Vec<u8>> {
-        let mut w = Writer::default();
+    fn to_bytes(&self, ctx: Context) -> Result<Vec<u8>> {
+        let mut w = Writer::new_in(ctx);
         w.u32(self.version);
         w.u32(self.resolution_bits);
         w.string(&self.biome)?;
@@ -605,7 +585,7 @@ impl Terrain {
             self.shore_mesh.as_ref(),
             |w, m| m.write(w),
         )?;
-        Ok(w.0)
+        Ok(w.buf)
     }
 }
 
@@ -662,9 +642,13 @@ pub struct Overlay {
 
 impl Sun {
     const MAX_VERSION: u32 = 2;
+}
 
-    pub fn parse(data: &[u8]) -> Result<Self> {
-        Cursor::whole(data, "SUN", |cur| {
+impl SectionCodec for Sun {
+    const SECTION: SectionName = SectionName::Sun;
+
+    fn parse(data: &[u8], ctx: Context) -> Result<Self> {
+        Cursor::whole_in(data, "SUN", ctx, |cur| {
             let version = cur.version("sun", 0..=Self::MAX_VERSION)?;
             Ok(Sun {
                 version,
@@ -688,8 +672,8 @@ impl Sun {
         })
     }
 
-    pub fn to_bytes(&self) -> Result<Vec<u8>> {
-        let mut w = Writer::default();
+    fn to_bytes(&self, ctx: Context) -> Result<Vec<u8>> {
+        let mut w = Writer::new_in(ctx);
         w.u32(self.version);
         self.updatable.write(&mut w);
         for v in [
@@ -722,7 +706,7 @@ impl Sun {
                 }
             },
         )?;
-        Ok(w.0)
+        Ok(w.buf)
     }
 }
 
@@ -906,25 +890,25 @@ fn parse_things(name: &str, index: &[u8], data: &[u8], ctx: Context) -> Result<V
 
 /// The DYNAMIC_THINGS_INDEX and DYNAMIC_THINGS sections holding `things`, or
 /// the like pair of USED_REQUIRED_OBJECTS sections.
-pub fn write_things(things: &[Thing]) -> Result<(Vec<u8>, Vec<u8>)> {
-    let mut data = Writer::default();
+fn write_things(things: &[Thing], ctx: Context) -> Result<(Vec<u8>, Vec<u8>)> {
+    let mut data = Writer::new_in(ctx);
     data.u32(0);
     data.u32(THINGS_VERSION);
     let mut sizes = Vec::with_capacity(things.len());
     for thing in things {
-        let start = data.0.len();
+        let start = data.buf.len();
         thing.write(&mut data, ReadAs::Listed)?;
-        let size = data.0.len() - start;
+        let size = data.buf.len() - start;
         sizes.push(
             u32::try_from(size).map_err(|_| {
                 Error::Unwritable(format!("thing {} of {size} bytes", thing.head.id))
             })?,
         );
     }
-    let mut index = Writer::default();
+    let mut index = Writer::new_in(ctx);
     index.u32(0);
     index.u32s("things", &sizes)?;
-    Ok((index.0, data.0))
+    Ok((index.buf, data.buf))
 }
 
 /// A `thing_head` of `rmp.ksy`.
@@ -1321,14 +1305,16 @@ mod tests {
         };
         let mut w = Writer::default();
         placement.write(&mut w).unwrap();
-        let mut cur = Cursor::new(&w.0);
+        let mut cur = Cursor::new(&w.buf);
         assert_eq!(Placement::parse(&mut cur).unwrap(), placement);
         assert!(cur.at_end());
     }
 
     /// A map's MAP_HEADER, which says the file isn't a saved game.
     fn map_header() -> Vec<u8> {
-        header::tests::header(7, 13).to_bytes().unwrap()
+        header::tests::header(7, 13)
+            .to_bytes(Context::default())
+            .unwrap()
     }
 
     pub(super) fn height_section(side: u32, water_at: usize) -> Vec<u8> {
@@ -1424,10 +1410,13 @@ mod tests {
 
     #[test]
     fn parses_terrain_v7_and_v6() {
-        let v7 = Terrain::parse(&terrain_section(
-            7,
-            &[&[1, 0, 0, 0, 3, 0, 0x21, 0], &[0; 8], &[0; 8], &[0; 8]],
-        ))
+        let v7 = Terrain::parse(
+            &terrain_section(
+                7,
+                &[&[1, 0, 0, 0, 3, 0, 0x21, 0], &[0; 8], &[0; 8], &[0; 8]],
+            ),
+            Context::default(),
+        )
         .unwrap();
         assert_eq!(
             (v7.biome.as_str(), v7.side, v7.names.len()),
@@ -1448,26 +1437,30 @@ mod tests {
         assert_eq!(v7.ai_map, Some(AiMap { data: None }));
         assert_eq!(v7.shore_mesh, Some(ShoreMesh::default()));
         assert_eq!(
-            v7.to_bytes().unwrap(),
+            v7.to_bytes(Context::default()).unwrap(),
             terrain_section(
                 7,
                 &[&[1, 0, 0, 0, 3, 0, 0x21, 0], &[0; 8], &[0; 8], &[0; 8]]
             )
         );
 
-        let v6 = Terrain::parse(&terrain_section(
-            6,
-            &[&[1, 0x21, 0, 0, 3, 0], &[0; 6], &[0; 6], &[0; 6]],
-        ))
+        let v6 = Terrain::parse(
+            &terrain_section(6, &[&[1, 0x21, 0, 0, 3, 0], &[0; 6], &[0; 6], &[0; 6]]),
+            Context::default(),
+        )
         .unwrap();
         assert_eq!(v6.at(0, 0), v7.at(0, 0));
 
         assert!(
-            Terrain::parse(&terrain_section(7, &[&[9, 0, 0, 0, 0, 0, 0, 0]])).is_err(),
+            Terrain::parse(
+                &terrain_section(7, &[&[9, 0, 0, 0, 0, 0, 0, 0]]),
+                Context::default()
+            )
+            .is_err(),
             "bad terrain index"
         );
         assert!(
-            Terrain::parse(&terrain_section(6, &[&[0; 8]])).is_err(),
+            Terrain::parse(&terrain_section(6, &[&[0; 8]]), Context::default()).is_err(),
             "wrong tile size"
         );
     }
@@ -1494,7 +1487,7 @@ mod tests {
     fn parses_sun() {
         let b = sun_section(2);
         assert_eq!(b.len(), 134);
-        let sun = Sun::parse(&b).unwrap();
+        let sun = Sun::parse(&b, Context::default()).unwrap();
         assert_eq!((sun.version, sun.direction), (2, [0.6, 0.0, -0.8]));
         assert_eq!((sun.updatable.version, sun.updatable.id), (1, -1));
         assert_eq!((sun.diffuse, sun.ambient), ([1.0; 3], [0.8; 3]));
@@ -1505,12 +1498,15 @@ mod tests {
             (letterbox.on, letterbox.duration, fade.on),
             (true, 1.5, false)
         );
-        assert!(Sun::parse(&b[..40]).is_err(), "truncated");
         assert!(
-            Sun::parse(&[&b[..], &[0]].concat()).is_err(),
+            Sun::parse(&b[..40], Context::default()).is_err(),
+            "truncated"
+        );
+        assert!(
+            Sun::parse(&[&b[..], &[0]].concat(), Context::default()).is_err(),
             "trailing byte"
         );
-        let v0 = Sun::parse(&sun_section(0)).unwrap();
+        let v0 = Sun::parse(&sun_section(0), Context::default()).unwrap();
         assert!(v0.overlays.is_none());
     }
 
@@ -1570,13 +1566,19 @@ mod tests {
         owned.actor_mut().unwrap().kingdom = 3;
         assert_eq!(owned.actor().map(|a| a.kingdom), Some(3));
         assert!(t[1].clone().actor_mut().is_none());
-        assert_eq!(write_things(&t).unwrap(), (index, things));
+        assert_eq!(
+            write_things(&t, Context::default()).unwrap(),
+            (index, things)
+        );
 
         // Saved as they are, they'd read back as something else.
         for (i, class) in [(0, SCENERY), (1, ACTOR), (1, 99)] {
             let mut t = t.clone();
             t[i].head.class = class;
-            assert!(matches!(write_things(&t), Err(Error::Unwritable(_))));
+            assert!(matches!(
+                write_things(&t, Context::default()),
+                Err(Error::Unwritable(_))
+            ));
         }
     }
 
@@ -1720,7 +1722,10 @@ mod tests {
             assert_eq!(area.bounds, [-5.0, -50.0, 5.0, 50.0]);
             assert_eq!(area.inside, [(7, 0), (9, 1)]);
         }
-        assert_eq!(write_things(&things).unwrap(), (index, data));
+        assert_eq!(
+            write_things(&things, Context::default()).unwrap(),
+            (index, data)
+        );
     }
 
     #[test]
@@ -1768,14 +1773,19 @@ mod tests {
             let parsed = map.mountain_height_map().unwrap();
             assert_eq!(parsed.cutscene_mode, want);
             assert_eq!(parsed.map.side, 3);
-            assert_eq!(parsed.to_bytes(world_version).unwrap(), mountain);
+            assert_eq!(
+                parsed
+                    .to_bytes(Context::world(world_version, false))
+                    .unwrap(),
+                mountain
+            );
         }
     }
 
     #[test]
     fn writes_strings_back() {
         let text = "[Text]\n{\n\tname_3954 = \"Stettin\"\n\tteam_0 = \"K\u{f6}nigsberg\"\n}\n";
-        let bytes = write_strings(text).unwrap();
+        let bytes = text.to_string().to_bytes(Context::default()).unwrap();
         assert_eq!(bytes.len(), text.chars().count());
         assert!(bytes.contains(&0xf6), "one byte per character");
         let container = build_container(&[
@@ -1789,12 +1799,15 @@ mod tests {
         );
         assert_eq!(map.strings().unwrap(), text);
         assert_eq!(map.string("name_0").unwrap(), None);
-        assert!(write_strings("\u{2019}").is_err(), "beyond one byte");
+        assert!(
+            "\u{2019}".to_string().to_bytes(Context::default()).is_err(),
+            "beyond one byte"
+        );
     }
 
     #[test]
     fn reads_used_required_objects() {
-        let (index, data) = write_things(&[]).unwrap();
+        let (index, data) = write_things(&[], Context::default()).unwrap();
         assert_eq!(data, [0, 0, 0, 0, 11, 0, 0, 0]);
         let bytes = build_container(&[
             ("MAP_HEADER", &map_header(), true),
@@ -1829,12 +1842,18 @@ mod tests {
     #[test]
     fn writes_sections_back() {
         let hm = height_section(3, 4);
-        assert_eq!(HeightMap::parse(&hm).unwrap().to_bytes().unwrap(), hm);
-        let mut short = HeightMap::parse(&hm).unwrap();
+        assert_eq!(
+            HeightMap::parse(&hm, Context::default())
+                .unwrap()
+                .to_bytes(Context::default())
+                .unwrap(),
+            hm
+        );
+        let mut short = HeightMap::parse(&hm, Context::default()).unwrap();
         short.layer.pop();
-        assert!(short.to_bytes().is_err());
+        assert!(short.to_bytes(Context::default()).is_err());
         assert!(
-            HeightMap::parse(&[&hm[..], &[0]].concat()).is_err(),
+            HeightMap::parse(&[&hm[..], &[0]].concat(), Context::default()).is_err(),
             "trailing byte"
         );
         for (version, tile) in [
@@ -1842,13 +1861,19 @@ mod tests {
             (6, &[1, 0x21, 2, 0, 3, 9]),
         ] {
             let terrain = terrain_section(version, &[tile; 4]);
-            let parsed = Terrain::parse(&terrain).unwrap();
+            let parsed = Terrain::parse(&terrain, Context::default()).unwrap();
             assert_eq!(parsed.at(0, 0).padding, 9);
-            assert_eq!(parsed.to_bytes().unwrap(), terrain);
+            assert_eq!(parsed.to_bytes(Context::default()).unwrap(), terrain);
         }
         for version in [0, 2] {
             let sun = sun_section(version);
-            assert_eq!(Sun::parse(&sun).unwrap().to_bytes().unwrap(), sun);
+            assert_eq!(
+                Sun::parse(&sun, Context::default())
+                    .unwrap()
+                    .to_bytes(Context::default())
+                    .unwrap(),
+                sun
+            );
         }
     }
 }

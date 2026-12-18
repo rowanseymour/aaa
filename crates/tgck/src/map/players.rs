@@ -3,7 +3,7 @@
 //!
 //! [`rmp.ksy`]: ../../../../docs/formats/rmp.ksy
 
-use super::{Actor, Head, KINGDOM, Placement, Property, TEAM};
+use super::{Actor, Head, KINGDOM, Placement, Property, SectionCodec, SectionName, TEAM};
 use crate::{Context, Cursor, Error, Result, Writer};
 
 /// The GWORLD section, the `gworld` of `rmp.ksy`.
@@ -44,9 +44,12 @@ pub struct RestrictionGroup {
     pub required_technologies: Vec<String>,
 }
 
-impl RestrictionGroups {
-    pub fn parse(data: &[u8], saved: bool) -> Result<Self> {
-        Cursor::whole_in(data, "RESTRICTION_GROUPS", Context::saved(saved), |cur| {
+impl SectionCodec for RestrictionGroups {
+    const SECTION: SectionName = SectionName::RestrictionGroups;
+    const IN_SAVE: bool = true;
+
+    fn parse(data: &[u8], ctx: Context) -> Result<Self> {
+        Cursor::whole_in(data, "RESTRICTION_GROUPS", ctx, |cur| {
             cur.expect("restriction groups version", 0)?;
             let next_number = cur.u32()?;
             let groups = cur.list(|cur| {
@@ -73,8 +76,8 @@ impl RestrictionGroups {
         })
     }
 
-    pub fn to_bytes(&self) -> Result<Vec<u8>> {
-        let mut w = Writer::default();
+    fn to_bytes(&self, ctx: Context) -> Result<Vec<u8>> {
+        let mut w = Writer::new_in(ctx);
         w.u32(0);
         w.u32(self.next_number);
         w.list("groups", &self.groups, |w, group| {
@@ -89,7 +92,7 @@ impl RestrictionGroups {
             w.strings("required technologies", &group.required_technologies)?;
             Ok(())
         })?;
-        Ok(w.0)
+        Ok(w.buf)
     }
 }
 
@@ -100,9 +103,13 @@ impl RestrictionGroup {
 impl World {
     /// The newest version the game reads, which it saves at.
     pub const MAX_VERSION: u32 = 28;
+}
 
-    pub fn parse(data: &[u8]) -> Result<Self> {
-        Cursor::whole(data, "GWORLD", |cur| {
+impl SectionCodec for World {
+    const SECTION: SectionName = SectionName::World;
+
+    fn parse(data: &[u8], ctx: Context) -> Result<Self> {
+        Cursor::whole_in(data, "GWORLD", ctx, |cur| {
             let version = cur.version("world", 0..=Self::MAX_VERSION)?;
             Ok(World {
                 version,
@@ -121,8 +128,8 @@ impl World {
         })
     }
 
-    pub fn to_bytes(&self) -> Result<Vec<u8>> {
-        let mut w = Writer::default();
+    fn to_bytes(&self, ctx: Context) -> Result<Vec<u8>> {
+        let mut w = Writer::new_in(ctx);
         let v = self.version;
         w.u32(v);
         w.u32(self.rng_seed);
@@ -144,7 +151,7 @@ impl World {
         ] {
             w.optional(has, what, value, Writer::u32)?;
         }
-        Ok(w.0)
+        Ok(w.buf)
     }
 }
 
@@ -163,17 +170,22 @@ pub struct Team {
     pub restriction_group: Option<String>,
 }
 
-pub(super) fn parse_teams(data: &[u8], saved: bool) -> Result<Vec<Option<Team>>> {
-    Cursor::whole_in(data, "TEAMS", Context::saved(saved), |cur| {
-        cur.slots("team presence", Team::parse)
-    })
-}
+/// The TEAMS section, each slot's team if it has one.
+impl SectionCodec for Vec<Option<Team>> {
+    const SECTION: SectionName = SectionName::Teams;
+    const IN_SAVE: bool = true;
 
-/// The TEAMS section holding `teams`.
-pub(super) fn write_teams(teams: &[Option<Team>]) -> Result<Vec<u8>> {
-    let mut w = Writer::default();
-    w.slots("teams", teams, |w, team, index| team.write(w, index))?;
-    Ok(w.0)
+    fn parse(data: &[u8], ctx: Context) -> Result<Self> {
+        Cursor::whole_in(data, "TEAMS", ctx, |cur| {
+            cur.slots("team presence", Team::parse)
+        })
+    }
+
+    fn to_bytes(&self, ctx: Context) -> Result<Vec<u8>> {
+        let mut w = Writer::new_in(ctx);
+        w.slots("teams", self, |w, team, index| team.write(w, index))?;
+        Ok(w.buf)
+    }
 }
 
 fn parse_head(cur: &mut Cursor, class: u32) -> Result<Head> {
@@ -394,8 +406,12 @@ pub struct Ability {
 /// The world version from which kingdoms save an updatable id.
 const UPDATABLE_WORLD_VERSION: u32 = 22;
 
-impl Kingdoms {
-    pub(super) fn parse(data: &[u8], ctx: Context) -> Result<Self> {
+impl SectionCodec for Kingdoms {
+    const SECTION: SectionName = SectionName::Kingdoms;
+    const IN_WORLD: bool = true;
+    const IN_SAVE: bool = true;
+
+    fn parse(data: &[u8], ctx: Context) -> Result<Self> {
         Cursor::whole_in(data, "KINGDOMS", ctx, |cur| {
             let majors = cur.u32()?;
             let kingdoms = cur.slots("kingdom presence", Kingdom::parse)?;
@@ -403,13 +419,13 @@ impl Kingdoms {
         })
     }
 
-    pub fn to_bytes(&self, world_version: u32) -> Result<Vec<u8>> {
-        let mut w = Writer::default();
+    fn to_bytes(&self, ctx: Context) -> Result<Vec<u8>> {
+        let mut w = Writer::new_in(ctx);
         w.u32(self.majors);
         w.slots("kingdoms", &self.kingdoms, |w, kingdom, index| {
-            kingdom.write(w, world_version, index)
+            kingdom.write(w, index)
         })?;
-        Ok(w.0)
+        Ok(w.buf)
     }
 }
 
@@ -497,7 +513,7 @@ impl Kingdom {
         })
     }
 
-    fn write(&self, w: &mut Writer, world_version: u32, index: u32) -> Result<()> {
+    fn write(&self, w: &mut Writer, index: u32) -> Result<()> {
         let v = self.version;
         if self.head.class != KINGDOM {
             return Err(Error::Unwritable(format!(
@@ -508,7 +524,7 @@ impl Kingdom {
         self.head.write(w)?;
         self.placement.write(w)?;
         self.actor.write(w)?;
-        let has_updatable = world_version >= UPDATABLE_WORLD_VERSION;
+        let has_updatable = w.world_version() >= UPDATABLE_WORLD_VERSION;
         w.optional(
             has_updatable,
             "kingdom's updatable id",
@@ -881,19 +897,22 @@ pub(super) mod tests {
                 required_technologies: Vec::new(),
             }],
         };
-        let bytes = groups.to_bytes().unwrap();
+        let bytes = groups.to_bytes(Context::default()).unwrap();
         assert_eq!(
             &bytes[..16],
             &[0, 0, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 0]
         );
-        assert_eq!(RestrictionGroups::parse(&bytes, false).unwrap(), groups);
+        assert_eq!(
+            RestrictionGroups::parse(&bytes, Context::saved(false)).unwrap(),
+            groups
+        );
         let empty = [0; 12];
-        let parsed = RestrictionGroups::parse(&empty, false).unwrap();
-        assert_eq!(parsed.to_bytes().unwrap(), empty);
+        let parsed = RestrictionGroups::parse(&empty, Context::saved(false)).unwrap();
+        assert_eq!(parsed.to_bytes(Context::default()).unwrap(), empty);
         let mut old = bytes.clone();
         old[12] = 3;
         assert!(
-            RestrictionGroups::parse(&old, false).is_err(),
+            RestrictionGroups::parse(&old, Context::saved(false)).is_err(),
             "laid out differently"
         );
     }
@@ -902,17 +921,20 @@ pub(super) mod tests {
     fn round_trips_world() {
         for (version, len) in [(21, 44), (27, 48)] {
             let world = world(version);
-            let bytes = world.to_bytes().unwrap();
+            let bytes = world.to_bytes(Context::default()).unwrap();
             assert_eq!(bytes.len(), len);
             assert_eq!(&bytes[20..24], &[0, 0, 0x80, 0x3d], "1/16 s per tick");
-            assert_eq!(World::parse(&bytes).unwrap(), world);
+            assert_eq!(World::parse(&bytes, Context::default()).unwrap(), world);
         }
-        let mut bytes = world(28).to_bytes().unwrap();
+        let mut bytes = world(28).to_bytes(Context::default()).unwrap();
         bytes[0] = 29;
-        assert!(World::parse(&bytes).is_err(), "newer than the game");
+        assert!(
+            World::parse(&bytes, Context::default()).is_err(),
+            "newer than the game"
+        );
         let mut wrong = world(21);
         wrong.next_structure_queue_item_id = Some(0);
-        assert!(wrong.to_bytes().is_err());
+        assert!(wrong.to_bytes(Context::default()).is_err());
     }
 
     fn head(w: &mut Writer, template: &str, class: u32, id: u32) {
@@ -943,7 +965,7 @@ pub(super) mod tests {
         w.u32s("test", &[1, 3]).unwrap();
         w.string("restriction_group_0000").unwrap();
         w.u8(0);
-        let teams = parse_teams(&w.0, false).unwrap();
+        let teams = Vec::<Option<Team>>::parse(&w.buf, Context::default()).unwrap();
         let team = teams[0].as_ref().unwrap();
         assert_eq!((team.head.id, team.display_name.as_str()), (30, "team_0"));
         assert_eq!(team.kingdom_relations, [3, 2]);
@@ -952,7 +974,7 @@ pub(super) mod tests {
             Some("restriction_group_0000")
         );
         assert!(teams[1].is_none());
-        assert_eq!(write_teams(&teams).unwrap(), w.0);
+        assert_eq!(teams.to_bytes(Context::default()).unwrap(), w.buf);
     }
 
     /// A version 20 kingdom record, a major one if it has a faction.
@@ -1164,7 +1186,7 @@ pub(super) mod tests {
         for recruit in recruits {
             let mut w = Writer::default();
             recruit.write(&mut w).unwrap();
-            let mut cur = Cursor::new(&w.0);
+            let mut cur = Cursor::new(&w.buf);
             assert_eq!(Recruit::parse(&mut cur).unwrap(), recruit);
             assert!(cur.at_end());
         }
@@ -1182,7 +1204,7 @@ pub(super) mod tests {
         w.u8(1);
         kingdom(&mut w, 3, None);
 
-        let kingdoms = Kingdoms::parse(&w.0, Context::world(28, false)).unwrap();
+        let kingdoms = Kingdoms::parse(&w.buf, Context::world(28, false)).unwrap();
         assert_eq!(kingdoms.majors, 1);
         let present: Vec<_> = kingdoms.kingdoms.iter().map(Option::is_some).collect();
         assert_eq!(present, [true, false, false, true]);
@@ -1224,19 +1246,22 @@ pub(super) mod tests {
         assert_eq!((last.major_index, last.faction.is_none()), (-1, true));
         assert!(last.stats.is_none(), "independents have no stats");
         assert_eq!(last.instance_numbers.as_ref().unwrap()[0].1, 3);
-        assert_eq!(kingdoms.to_bytes(28).unwrap(), w.0);
+        assert_eq!(kingdoms.to_bytes(Context::world(28, false)).unwrap(), w.buf);
         assert_eq!(
-            Kingdoms::parse(&w.0, Context::world(28, false)).unwrap(),
+            Kingdoms::parse(&w.buf, Context::world(28, false)).unwrap(),
             kingdoms
         );
         assert!(
-            kingdoms.to_bytes(21).is_err(),
+            kingdoms.to_bytes(Context::world(21, false)).is_err(),
             "updatable ids need world 22"
         );
 
         // A kingdom reads back only with its own class.
         let mut wrong = kingdoms.clone();
         wrong.kingdoms[0].as_mut().unwrap().head.class = super::super::ACTOR;
-        assert!(matches!(wrong.to_bytes(28), Err(Error::Unwritable(_))));
+        assert!(matches!(
+            wrong.to_bytes(Context::world(28, false)),
+            Err(Error::Unwritable(_))
+        ));
     }
 }
