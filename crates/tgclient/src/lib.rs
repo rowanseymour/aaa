@@ -976,6 +976,7 @@ fn plays(app: &mut App) {
                     actions::act.after(keys::send).before(carry_out),
                     actions::back_out,
                     actions::fill_slots,
+                    actions::name_slots,
                     button_flashes::follow,
                     actions::sound_slots,
                     actions::hover,

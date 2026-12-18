@@ -49,9 +49,15 @@ pub(crate) fn shot_taken(taken: On<Taken>, mut console: ResMut<Console>) {
 
 pub(crate) fn ui(world: &mut World) -> String {
     let (buttons, unnamed) = crate::drive::buttons(world);
-    let line = |b: &crate::drive::Seen| match b.chosen {
-        true => format!("{}  # chosen", b.id),
-        false => b.id.clone(),
+    let whys = crate::actions::whys(world);
+    let why = |b: &crate::drive::Seen| {
+        let slot = world.get::<crate::actions::Slot>(b.entity)?;
+        whys[slot.0].as_deref()
+    };
+    let line = |b: &crate::drive::Seen| match (b.chosen, why(b)) {
+        (_, Some(why)) => format!("{}  # dimmed: {why}", b.id),
+        (true, None) => format!("{}  # chosen", b.id),
+        (false, None) => b.id.clone(),
     };
     let mut lines: Vec<String> = buttons.iter().map(line).collect();
     if unnamed > 0 {

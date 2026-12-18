@@ -98,7 +98,6 @@ pub fn spawn(mut commands: Commands) {
                     grid.spawn((
                         Slot(s),
                         Button,
-                        ui::called(format!("action.{}", s + 1)),
                         Asks::new(widget(s)),
                         Hovered::default(),
                         Pickable::default(),

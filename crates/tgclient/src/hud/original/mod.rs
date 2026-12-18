@@ -1126,8 +1126,6 @@ impl Built {
                 Asks::new(crate::actions::widget(slot)),
                 on_screen(self.at),
                 Button,
-                // As ours are, so a script works with either.
-                crate::ui::called(format!("action.{}", slot + 1)),
                 Hovered::default(),
                 Visibility::Hidden,
                 Blocks,

@@ -16,7 +16,7 @@ How lines are written, and how scripts and a port feed them in, is in [the conso
 | `exec file` | runs the commands in a file, a line at a time | ✓ |  |
 | `quit` | ends the program | ✓ |  |
 | `screenshot file.png` | saves what the window shows to a file, answering once it's written | ✓ |  |
-| `ui` | lists the ids of the buttons on screen that can be pressed, and which are chosen |  |  |
+| `ui` | lists the ids of the buttons on screen that can be pressed, which are chosen, and why any dimmed are |  |  |
 | `click button [left \| right]` | presses a button, by its id, with the left mouse button or the right; ui lists them |  |  |
 | `drag from to` | drags a part of the interface onto another, by their ids, e.g. lobby.side1 (a lobby's first slot) onto lobby.team.team-2 (a team's header) |  |  |
 | `slide slider share` | moves a slider, by its id, e.g. random.terrain.1 (a random map's first terrain), from 0 at its start to 1 at its end |  |  |

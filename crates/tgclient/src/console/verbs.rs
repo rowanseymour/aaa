@@ -127,7 +127,7 @@ pub(crate) const VERBS: &[Verb] = &[
     verb(
         "ui",
         "",
-        "lists the ids of the buttons on screen that can be pressed, and which are chosen",
+        "lists the ids of the buttons on screen that can be pressed, which are chosen, and why any dimmed are",
         |world, args, _| no_args(args).map(|_| ui(world)),
     ),
     verb(

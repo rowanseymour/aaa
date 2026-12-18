@@ -36,10 +36,10 @@ make it, for it to come out) is `tools/play.py`'s, not the caller's.
 |---|---|---|
 | `select <thing>...` | `mouse left` on the first, `mouse shift-left` on the rest | it's selected |
 | `move <thing>... <thing\|x y>` | select them, `mouse right` on the target | the order shows on them |
-| `attack <thing>... <thing\|x y>` | select them, `click action.attack`, `mouse left` on the target | the order shows on them |
+| `attack <thing>... <thing\|x y>` | select them, `click action.kill`, `mouse left` on the target | the order shows on them |
 | `order <action> <thing>... <thing\|x y>` | select them, `click action.<action>`, `mouse left` on the target | the order shows on them |
-| `recruit <template> <building> [<thing\|x y>]` | select the building, `click action.deploy`, `click action.recruit.<template>`, a place if it's delivered | the new organization is on the map, with its id |
-| `build <template> <builder> <x y>` | select the builder, `click action.build`, `click action.build.<template>`, `mouse left` | the site is laid, with its id |
+| `recruit <template> <building> [<thing\|x y>]` | select the building, `click action.recruit`, `click action.recruit.<template>`, a place if it's delivered | the new organization is on the map, with its id |
+| `build <template> <builder> <x y>` | select the builder, `click action.construct`, `click action.construct.<template>`, `mouse left` | the site is laid, with its id |
 | `research <technology> <building>` | select the building, `click action.research`, `click action.research.<technology>` | it's begun |
 | `press <button>`, `click <thing\|x y>` | the one press, for what nothing above covers | it's made |
 | `wait <seconds\|what>` | none | the time's gone, or what's named has come about |
@@ -73,23 +73,15 @@ player winning leaves a screenshot, a save and the game's log.
 
 | Id | Where it's made | Named instead by |
 |---|---|---|
-| `action.N` | [`actions`](../crates/tgclient/src/actions/mod.rs), drawn by both HUDs | what fills the slot, below |
 | `object.slot.N`, `object.unit.N`, `object.queued.N` | each HUD's object display | the template in it, with `:n` for the nth of several |
 | `special_op.N` | each HUD's special operations | the operation's id in the data |
 | `mission.N` | the campaign screen | the map's name |
 
-The action grid needs the most work, and it's in one place. `fill_slots` already knows what each
-slot holds, as an `Entry`: an order by its command id, a menu, a template to recruit or build, or
-a technology. So the slot's id can come from that, and both HUDs take it from there.
-
-- An order or a menu takes the data's command name: `action.move`, `action.deploy`,
-  `action.research`.
-- An entry on a menu takes the template or technology id: `action.recruit.usa_truck_supply`,
-  `action.build.<template>`.
-- Cancel, rally and the team commands take fixed names.
-
-`ui` lists the names, with why each dimmed one is dimmed, which is what a playtester most wants
-to know.
+The action grid's buttons are named by what fills them, in the data's own words: an order or
+menu by its command, such as `action.kill` or `action.recruit`, and an entry of a menu by its
+template or technology too, such as `action.recruit.usa-truck-supply`.
+[`called`](../crates/tgclient/src/actions/press.rs) names them, for both HUDs. `ui` lists the
+names, with why each dimmed one is dimmed, which is what a playtester most wants to know.
 
 A button that does the same thing has the same name under our interface and the original, so
 `tools/play.py` works the same under either. Where one HUD has a button the other doesn't, the
@@ -112,7 +104,7 @@ objective take-city active: Take the city of Tobruk
 objective hold-ridge completed: Hold the ridge
 said 205.0 narrator: Use the engineers to build a bunker.
 selected @4097 usa_hq_corps
-buttons action.move action.deploy action.pack(dimmed: can't while under fire)
+buttons action.move action.recruit action.pack(dimmed: can't while under fire)
 mine @4097 usa_hq_corps 132 88 health 100
 mine @9120 usa_truck_supply 150 70 health 80 moving
 seen @8140 ger_bunker_coastal 77 138 health 40 enemy
