@@ -24,7 +24,7 @@ use crate::ui::{ButtonId, Chosen, Covers, Hint};
 
 /// A button on screen that can be pressed.
 pub struct Seen {
-    entity: Entity,
+    pub(crate) entity: Entity,
     pub id: String,
     /// The current choice of its group, or switched on.
     pub chosen: bool,

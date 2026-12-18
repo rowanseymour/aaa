@@ -30,6 +30,7 @@ pub(crate) use card_buttons::{
 pub(crate) use layout::{air_bases, allied, allies, builder, builds, contents, lit};
 pub(crate) use looks::{Looks, Quantity, setup};
 pub(crate) use press::{act, widget};
+pub(crate) use tips::whys;
 pub(crate) use tips::{Said, Tip, fill, hover, tell};
 
 use bevy::prelude::*;
@@ -367,6 +368,8 @@ pub struct Shown {
     pub faces: [Option<Face>; SLOTS],
     /// The commands each slot's button sends, as the game names them.
     pub(crate) carries: [Vec<String>; SLOTS],
+    /// What scripts call each slot's button, by what it does.
+    pub(crate) names: [Option<String>; SLOTS],
     /// What the player lacks for each recruit the menu offers, and how
     /// each research it lists stands.
     lacks: Vec<Lacking>,
@@ -503,6 +506,26 @@ pub fn sound_slots(
     }
 }
 
+/// Names the grid's buttons, of either interface, by what's in them; an
+/// empty one goes without.
+pub fn name_slots(
+    shown: Res<Shown>,
+    slots: Query<(Entity, &Slot, Option<&crate::ui::ButtonId>)>,
+    mut commands: Commands,
+) {
+    if !shown.is_changed() {
+        return;
+    }
+    for (id, slot, called) in &slots {
+        match (&shown.names[slot.0], called) {
+            (Some(name), Some(called)) if *name == called.0 => {}
+            (Some(name), _) => _ = commands.entity(id).insert(crate::ui::called(name.clone())),
+            (None, Some(_)) => _ = commands.entity(id).remove::<crate::ui::ButtonId>(),
+            (None, None) => {}
+        }
+    }
+}
+
 /// Fills the grid's slots for the page and the selection, for its keys
 /// and whichever interface draws it.
 pub fn fill_slots(
@@ -562,6 +585,15 @@ pub fn fill_slots(
     let menu = looks.menu(&sim.0, recruiter(&sim.0, &selection));
     let list = building.map_or(&[][..], |b| sim.0.research_list(b));
     let builds = builds(&sim.0, selected);
+    // The ally page's buttons are named for the sides they're for.
+    let allies: Vec<String> = (allies(&sim.0, local.0).into_iter())
+        .filter_map(|side| sim.0.sides.player(side))
+        .map(|p| p.name.clone())
+        .collect();
+    let escorted = match building {
+        Some(b) => sim.0.buildings[b].airbase.escort,
+        None => layout::escorted(&sim.0, selected).unwrap_or(false),
+    };
     for slot in 0..SLOTS {
         let entry = now.entries[slot]
             .filter(|e| !matches!(e, Entry::Recruit(i) if *i >= menu.len()))
@@ -571,6 +603,12 @@ pub fn fill_slots(
             // Leaving out its widget's name.
             names.pop();
             now.carries[slot] = names;
+            now.names[slot] = press::called(
+                entry,
+                (menu, &builds, &looks.team),
+                list,
+                (&allies, escorted),
+            );
         }
     }
     shown.set_if_neq(now);

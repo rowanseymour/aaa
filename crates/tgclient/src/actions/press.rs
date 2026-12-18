@@ -75,6 +75,56 @@ pub(crate) fn bound(
     names
 }
 
+/// What a script calls the button holding `entry`, by what it does in the
+/// data's own words: `action.` and its command, then for an entry of a
+/// menu, the template or technology it's for. Both interfaces' grids go by
+/// it, so a script works with either.
+pub(crate) fn called(
+    entry: Entry,
+    (menu, builds, team): (&[Recruit], &[Id], &[TeamCommand]),
+    researches: &[tgdata::Research],
+    (allies, escorted): (&[String], bool),
+) -> Option<String> {
+    let command = |ids: &CommandId| ids.as_str().to_string();
+    let parts: Vec<String> = match entry {
+        Entry::Order(i) => vec![command(&ORDERS[i].0)],
+        Entry::Cancel | Entry::TeamCancel => vec!["cancel".into()],
+        Entry::Open(Menu::Deploy) => vec![command(&DEPLOY)],
+        Entry::Open(Menu::Location) => vec![command(&DEPLOY_TO_LOCATION)],
+        Entry::Open(Menu::Research) => vec![command(&RESEARCH)],
+        Entry::Open(Menu::Build) => vec![command(&CONSTRUCT)],
+        Entry::Recruit(i) => {
+            let recruit = menu.get(i)?;
+            let opens = match recruit.menu {
+                Menu::Location => DEPLOY_TO_LOCATION,
+                _ => DEPLOY,
+            };
+            vec![command(&opens), recruit.id.clone()]
+        }
+        Entry::Research(i) => vec![
+            command(&RESEARCH),
+            researches.get(i)?.technology.to_string(),
+        ],
+        Entry::Pack => vec![command(&PACK)],
+        Entry::Sell => vec![command(&SELL)],
+        Entry::Rally => vec![command(&RALLY)],
+        Entry::AirAttack => vec![command(&AIR_ATTACK)],
+        Entry::AirRecon => vec![command(&AIR_RECON)],
+        // The switch that shows, which turns it the other way.
+        Entry::Escort => vec![command(if escorted { &ESCORT_OFF } else { &ESCORT_ON })],
+        Entry::CommandAll => vec!["command_all".into()],
+        Entry::Build(i) => vec![command(&CONSTRUCT), builds.get(i)?.to_string()],
+        Entry::CancelSite => vec![command(&CANCEL_LOOK)],
+        Entry::CancelFlare => vec![command(&CANCEL_FLARE)],
+        Entry::TeamCommands => vec!["team".into()],
+        Entry::AllAllies => vec!["ally".into(), "all".into()],
+        Entry::Ally(n) => vec!["ally".into(), allies.get(n)?.clone()],
+        Entry::Team(i) => vec!["team".into(), command(&team.get(i)?.ids)],
+    };
+    let parts: Vec<String> = parts.iter().map(|p| crate::ui::slug(p)).collect();
+    Some(format!("action.{}", parts.join(".")))
+}
+
 /// What pressing a button reads and changes.
 #[derive(SystemParam)]
 pub struct Presser<'w, 's> {
@@ -648,6 +698,64 @@ pub(super) fn sell_command(building: usize) -> tgsim::Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn buttons_are_called_by_what_they_do_in_the_data_s_words() {
+        let recruit = |id: &str, menu| Recruit {
+            id: id.into(),
+            menu,
+            look: super::super::looks::Look {
+                name: String::new(),
+                help: None,
+                disabled: None,
+                icon: None,
+            },
+            economy: Vec::new(),
+            costed: false,
+            organization: None,
+        };
+        let menu = [
+            recruit("usa_truck_supply", Menu::Deploy),
+            recruit("regiment_usa_airborne", Menu::Location),
+        ];
+        let builds = [Id::from("usa_bunker")];
+        let allies = ["Kingdom 2".to_string()];
+        let called =
+            |entry, escorted| called(entry, (&menu, &builds, &[]), &[], (&allies, escorted));
+        let attack = ORDERS
+            .iter()
+            .position(|(c, _)| *c == CommandId::Kill)
+            .unwrap();
+        assert_eq!(called(Entry::Order(attack), false).unwrap(), "action.kill");
+        assert_eq!(
+            called(Entry::Open(Menu::Deploy), false).unwrap(),
+            "action.recruit"
+        );
+        assert_eq!(
+            called(Entry::Recruit(0), false).unwrap(),
+            "action.recruit.usa-truck-supply"
+        );
+        assert_eq!(
+            called(Entry::Recruit(1), false).unwrap(),
+            "action.recruit-location.regiment-usa-airborne"
+        );
+        assert_eq!(
+            called(Entry::Build(0), false).unwrap(),
+            "action.construct.usa-bunker"
+        );
+        assert_eq!(
+            called(Entry::Rally, false).unwrap(),
+            "action.set-rally-point"
+        );
+        // The switch that shows, which turns the escort the other way.
+        assert_eq!(called(Entry::Escort, true).unwrap(), "action.escort-off");
+        assert_eq!(
+            called(Entry::Ally(0), false).unwrap(),
+            "action.ally.kingdom-2"
+        );
+        // What's gone from its menu has no button to call.
+        assert_eq!(called(Entry::Recruit(2), false), None);
+    }
 
     #[test]
     fn command_all_shows_for_an_hq_first_and_acts_on_one_alone() {

@@ -208,6 +208,63 @@ pub fn tell(
     }
 }
 
+/// Why each of the grid's buttons that can't do anything now can't, as
+/// its tooltip says; for the console, which says it beside their names.
+pub(crate) fn whys(world: &mut World) -> [Option<String>; super::SLOTS] {
+    use bevy::ecs::system::RunSystemOnce;
+    world.run_system_once(dimmed).unwrap_or_default()
+}
+
+/// [`whys`], as a system.
+#[allow(clippy::too_many_arguments)]
+fn dimmed(
+    page: Res<Page>,
+    selection: Res<Selection>,
+    sim: Res<Sim>,
+    looks: Res<Looks>,
+    shown: Res<Shown>,
+    local: Res<Local>,
+    refusal: Res<Refusal>,
+    bindings: Res<Bindings>,
+    log: Option<Res<crate::messages::MessageLog>>,
+) -> [Option<String>; super::SLOTS] {
+    let mut whys: [Option<String>; super::SLOTS] = Default::default();
+    if !shown.commanded {
+        return whys;
+    }
+    let (selected, building) = match crate::selection::commanded(&sim.0, local.0, &selection) {
+        true => (selection.organizations(), selection.building()),
+        false => (&[][..], None),
+    };
+    let theirs = selected.is_empty() && building.is_none();
+    let grounds = Grounds {
+        page: *page,
+        sim: &sim.0,
+        looks: &looks,
+        shown: &shown,
+        selected,
+        building,
+        recruiter: super::recruiter(&sim.0, &selection).filter(|_| !theirs),
+        refusal: &refusal,
+        bindings: &bindings,
+        ally_names: &[],
+        log: log.as_deref(),
+    };
+    for (slot, why) in whys.iter_mut().enumerate() {
+        let dim = shown.faces[slot].as_ref().is_some_and(|f| !f.ready);
+        if let Some(entry) = shown.entries[slot].filter(|_| dim) {
+            let tip = grounds.of(slot, entry);
+            // A greyed technology's says only what it wants, as its title.
+            let wants = || {
+                let Marked { before, key, after } = tip.title.clone();
+                before + &key + &after
+            };
+            *why = Some(tip.why.clone().unwrap_or_else(wants));
+        }
+    }
+    whys
+}
+
 /// What a grid button's tooltip is worked out from.
 struct Grounds<'a> {
     page: Page,
