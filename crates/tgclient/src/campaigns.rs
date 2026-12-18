@@ -402,7 +402,7 @@ fn spawn(
             commands
                 .spawn((
                     crate::ui::list_item(node),
-                    called(format!("mission.{i}")),
+                    called(mission_name(m)),
                     MissionChoice(i),
                     ChildOf(list),
                     children![coloured(m.name.clone(), Font::Body, colour)],
@@ -780,9 +780,36 @@ fn launch(
         .set(Screen::Loading);
 }
 
+/// What scripts call a mission's entry: by the map it's played on, or
+/// the video it shows, as the data names the file.
+fn mission_name(mission: &tgdata::Mission) -> String {
+    let (tgdata::MissionKind::Playable(path)
+    | tgdata::MissionKind::Cutscene(path)
+    | tgdata::MissionKind::Cinematic(path)) = &mission.kind;
+    let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+    format!("mission.{}", crate::ui::slug(stem))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mission_is_named_by_its_map_or_video() {
+        let mission = |kind| tgdata::Mission {
+            name: "El Alamein".into(),
+            kind,
+            loading_pictures: None,
+            success: String::new(),
+            failure: String::new(),
+            last: false,
+        };
+        let map = tgdata::MissionKind::Playable("Maps/Campaign/allies01_el_alamein.rmp".into());
+        assert_eq!(mission_name(&mission(map)), "mission.allies01-el-alamein");
+        let video = tgdata::MissionKind::Cinematic("Movies\\Intro.bik".into());
+        assert_eq!(mission_name(&mission(video)), "mission.intro");
+    }
 
     fn campaign(missions: usize) -> Campaign {
         let mission = tgdata::Mission {

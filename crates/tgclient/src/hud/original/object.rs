@@ -775,6 +775,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
         let across = number("max_queue_widgets_horizontal").unwrap_or(3).max(1);
         let at = panel.bounds(self.area);
         let queue = self.shows.detail.queued.clone();
+        let names = shown::named("object.queued", queue.iter().map(|t| Some(t.as_str())));
         let child = |name: &str| panel.child(name);
         let (Some(current), Some(progress), Some(waiting)) =
             (child("CurrentButton"), child("Progress"), child("Queue"))
@@ -789,7 +790,8 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
         let parts = self.painter.paint(self.s, current, at, &[]);
         let picture = queue.first().and_then(|t| self.shows.picture(t));
         self.show(&parts, "UnitButtonDecal/Decal", picture);
-        self.button(&parts, Queued(of, 0), held(0), "object.queued.1");
+        let first = names.first().cloned().flatten().unwrap_or_default();
+        self.button(&parts, Queued(of, 0), held(0), &first);
         let parts = self
             .painter
             .paint(self.s, progress, at, &["TargetPercentage"]);
@@ -808,7 +810,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
             let parts = self.painter.paint(self.s, button, within, &[]);
             let picture = self.shows.picture(template);
             self.show(&parts, "UnitButtonDecal/Decal", picture);
-            let id = format!("object.queued.{}", place + 1);
+            let id = names[place].clone().unwrap_or_default();
             self.button(&parts, Queued(of, place), held(place), &id);
         }
         if queue.len() > most
@@ -845,6 +847,13 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
             separation,
             Vec2::new(at.width(), at.height()),
         );
+        let sim = self.shows.sim;
+        let names = shown::named(
+            "object.unit",
+            places
+                .iter()
+                .map(|&(u, _)| Some(sim.units[u].template.as_str())),
+        );
         for (n, (u, place)) in places.into_iter().enumerate() {
             let within = moved(at, place.x, place.y);
             let parts = self.painter.paint(
@@ -863,7 +872,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
             self.fill(&parts, "Health/StatusBar", Fill::Unit(u));
             self.says(&parts, "", Says::Unit(u));
             if let Some(mut button) = self.entity(&parts, "") {
-                let id = format!("object.unit.{}", n + 1);
+                let id = names[n].clone().unwrap_or_default();
                 shown::shows_alone(&mut button, Some(Target::Unit(u)), &id);
                 shown::centres(&mut button, Says::Unit(u));
             }
@@ -905,7 +914,9 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
         let size = place.bounds(at);
         let area = Vec2::new(at.width(), at.height());
         let slot = Vec2::new(size.width(), size.height());
-        for (i, held) in self.shows.detail.slots.clone().into_iter().enumerate() {
+        let slots = self.shows.detail.slots.clone();
+        let names = self.shows.place_names(&slots, building);
+        for (i, held) in slots.into_iter().enumerate() {
             let step = shown::spread(i, count, area, slot);
             let within = moved(at, step.x, step.y);
             // A banner where there's an organization and a picture where
@@ -930,7 +941,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
             };
             let held = self.shows.held(held, building);
             if let Some(mut card) = self.entity(&parts, "") {
-                held.hook(&mut card, i);
+                held.hook(&mut card, names[i].as_ref());
             }
             match held {
                 shown::Holding::Organization(r) => {

@@ -1006,6 +1006,7 @@ fn plays(app: &mut App) {
                     formations::light,
                     formations::press.after(keys::send).before(carry_out),
                     formations::show,
+                    formations::name,
                 )
                     .chain(),
                 resource_bar::show.after(actions::hover),

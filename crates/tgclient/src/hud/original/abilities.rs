@@ -104,6 +104,8 @@ pub struct Charged;
 /// An operation's button ready to spawn.
 pub(super) struct Built {
     index: usize,
+    /// What scripts call it.
+    id: String,
     at: Rect,
     name: Marked,
     frames: Vec<Face>,
@@ -238,6 +240,7 @@ fn one(
     });
     Built {
         index: op.index,
+        id: format!("special_op.{}", crate::ui::slug(op.id.as_str())),
         at: reach(at),
         name: bindings.marked(&action(op.index), &op.name),
         frames,
@@ -265,8 +268,7 @@ impl Built {
             Hint(String::new()),
             on_screen(at),
             Button,
-            // As ours are, so a script works with either.
-            crate::ui::called(format!("special_op.{}", index + 1)),
+            crate::ui::called(self.id),
             Hovered::default(),
             Blocks,
             RelativeCursorPosition::default(),
