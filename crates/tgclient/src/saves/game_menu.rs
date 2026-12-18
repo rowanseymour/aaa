@@ -126,7 +126,10 @@ fn save(world: &mut World, file: PathBuf, shown: String) {
     let title = file.file_stem().unwrap_or_default().to_string_lossy();
     let written = saved(world, &title).and_then(|bytes| crate::saved::write_whole(&file, bytes));
     let (kind, said) = match written {
-        Ok(()) => ("GENERIC_EVENT", words.saved_game.replacen("%s", &shown, 1)),
+        Ok(()) => {
+            world.insert_resource(super::SavedAs(file.clone()));
+            ("GENERIC_EVENT", words.saved_game.replacen("%s", &shown, 1))
+        }
         Err(e) => {
             error!("saving {}: {e}", file.display());
             (
