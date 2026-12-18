@@ -1,6 +1,6 @@
 #!/bin/sh
 # Rebuilds the README's screenshots in docs/screenshots/: those from the game
-# each set up by a script of console commands, and the editor's with a window
+# each set up by a script of commands, and the editor's with a window
 # open on an object. Name some to rebuild only those. K2's, named k2-*, are
 # shot from the folder K2_INSTALL names, and skipped without it.
 #
@@ -12,7 +12,7 @@
 # drew before. The shots, and for each scene that differs an image of where,
 # go in target/screenshots-compare/. TAKES sets how many shots each build
 # takes of a scene (default 2); more catch rarer flickers. The ref's game has
-# to understand the console commands the scenes below use.
+# to understand the script commands the scenes below use.
 #
 #   tools/screenshots.sh --compare main "/path/to/Axis and Allies 2004" [name...]
 #

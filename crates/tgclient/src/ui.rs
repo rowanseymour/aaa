@@ -1220,8 +1220,6 @@ pub mod layer {
     pub const HINT: i32 = 300;
     /// A video playing outside a match, over everything.
     pub const VIDEO: i32 = 400;
-    /// The console.
-    pub const CONSOLE: i32 = 1000;
 }
 
 /// Dims the whole screen under a [`dialog`] on top of it, drawn at

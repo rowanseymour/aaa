@@ -286,7 +286,7 @@ pub(crate) struct Nickname(pub(crate) String);
 #[derive(Resource, Clone, Copy, PartialEq, Default)]
 pub(crate) struct NicknameSet(pub(crate) bool);
 
-/// Whether the console's verbs for developing the game, and the driving
+/// Whether the script commands for developing the game, and the driving
 /// port's cheats, may run, as asked on the command line.
 #[derive(Resource, Clone, Copy, Default)]
 pub(crate) struct Dev(pub(crate) bool);
@@ -1127,27 +1127,26 @@ fn plays(app: &mut App) {
         .add_systems(Last, orders::leave_on_exit);
 }
 
-/// Whether none of the console, the pause menu and the loading screen is
-/// up, so the match takes the keyboard and mouse. The chat bar takes only
+/// Whether neither the pause menu nor the loading screen is up, so the
+/// match takes the keyboard and mouse. The chat bar takes only
 /// the keyboard, so what reads keys checks it as well.
 fn takes_input(
-    console: Res<console::Console>,
     menu: Res<pause::PauseMenu>,
     displays: Res<displays::Displays>,
     loading: Query<(), With<LoadingScreen>>,
     sim: Option<Res<Sim>>,
     fixed: Res<Time<Fixed>>,
 ) -> bool {
-    keys_heard(console, menu)
+    keys_heard(menu)
         && displays::closed(Some(displays))
         && loading.is_empty()
         && curtains::input_free(sim, fixed)
 }
 
-/// Whether keys reach the match's hotkeys: neither the console nor the
-/// pause menu is up. Which of them are heard is [`keys::send`]'s to say.
-pub(crate) fn keys_heard(console: Res<console::Console>, menu: Res<pause::PauseMenu>) -> bool {
-    console::closed(console) && pause::closed(menu)
+/// Whether keys reach the match's hotkeys: the pause menu isn't up. Which
+/// of them are heard is [`keys::send`]'s to say.
+pub(crate) fn keys_heard(menu: Res<pause::PauseMenu>) -> bool {
+    pause::closed(menu)
 }
 
 /// Whether the match has the keyboard: neither the chat bar nor the

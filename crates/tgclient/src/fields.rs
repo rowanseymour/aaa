@@ -90,11 +90,8 @@ fn type_in(
     keys: Res<ButtonInput<KeyCode>>,
     mut focused: ResMut<Focused>,
     mut fields: Query<&mut Field>,
-    console: Option<Res<crate::console::Console>>,
 ) {
-    // What's typed in the console is the console's.
-    let under = console.is_some_and(|c| !crate::console::closed(c));
-    let field = focused.0.filter(|_| !under);
+    let field = focused.0;
     let Some(mut typed) = field.and_then(|f| fields.get_mut(f).ok()) else {
         // Gone with its screen.
         if focused.0.is_some_and(|f| !fields.contains(f)) {

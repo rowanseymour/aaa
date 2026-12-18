@@ -1008,13 +1008,12 @@ fn keys<C: Connected>(
     keys: Res<ButtonInput<KeyCode>>,
     mut dialog: ResMut<Dialog>,
     mut orders: ResMut<C>,
-    console: Res<crate::console::Console>,
     asked: Query<(), With<confirm::Question>>,
     options: Query<(), With<crate::options::Page>>,
 ) {
-    // Not under the console, a question asked over the dialog, or the
-    // options, whose nickname takes what's typed.
-    let under = !crate::console::closed(console) || !asked.is_empty() || !options.is_empty();
+    // Not under a question asked over the dialog, or the options, whose
+    // nickname takes what's typed.
+    let under = !asked.is_empty() || !options.is_empty();
     if dialog.opened.is_none() || under {
         presses.clear();
         return;

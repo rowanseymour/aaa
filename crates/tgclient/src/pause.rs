@@ -12,7 +12,7 @@ use crate::loading::LoadingScreen;
 use crate::marks::SelectionBox;
 use crate::options::Options;
 use crate::ui::{self, Font};
-use crate::{Focus, Local, Orders, Screen, Sim, console};
+use crate::{Focus, Local, Orders, Screen, Sim};
 use crate::{confirm, menu};
 use tgsim::Action;
 
@@ -281,7 +281,6 @@ impl Plugin for PausePlugin {
                     // Escape's own asking comes with its press.
                     note_press.after(crate::keys::send),
                     toggle
-                        .run_if(console::closed)
                         .run_if(crate::keys_free)
                         .run_if(crate::displays::closed)
                         // It goes over the menu, which would open unseen.
@@ -687,7 +686,7 @@ mod tests {
         .insert_resource(crate::confirm::Words::default())
         .add_message::<Intent>()
         .init_resource::<ButtonInput<KeyCode>>()
-        .init_resource::<console::Console>()
+        .init_resource::<crate::console::Console>()
         .init_resource::<Page>()
         .init_resource::<crate::special_ops::Armed>()
         .init_resource::<Focus>()

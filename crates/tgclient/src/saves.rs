@@ -47,7 +47,7 @@ impl Plugin for SavesPlugin {
                 // Each asks for the dialog, as one before it can close it;
                 // and ahead of the game menu, whose Escape it takes first.
                 (
-                    escape.run_if(crate::console::closed),
+                    escape,
                     hold_keyboard.run_if(resource_exists::<Dialog>),
                     follow_typing.run_if(resource_exists::<Dialog>),
                     show_selection.run_if(resource_exists_and_changed::<Dialog>),

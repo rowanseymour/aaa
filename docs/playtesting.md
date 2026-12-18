@@ -134,13 +134,13 @@ didn't know.
 
 ### The driving interface
 
-The console is for people: its replies are text to read, and a script that drives the game
-through it has to scrape that text, telling one refusal from another by its wording, and can
-only ask what's changed. So the game serves `tools/play.py` an interface of its own:
+A script of commands only says text, which a driver has to scrape, telling one refusal from
+another by its wording, and can only ask what's changed. So the game serves `tools/play.py` an
+interface of its own:
 
 - **Transport**: JSON lines on a port of its own (`--drive PORT`), a request a line and a reply a
-  line, in a match no other machine shares. Requests go through the console's queue, and wait
-  for the screen to settle, as its lines do. The console itself isn't served on a port.
+  line, in a match no other machine shares. Requests take their turns among the script
+  commands, and wait for the screen to settle, as they do.
 - **What it offers**: only what a player has. Pressing buttons and clicking the map, what the
   screen shows (`look` and `ui`), and pausing and playing on until real-time play drops them,
   with whether the match is over. Nothing skips the interface or sees through the fog, so a
@@ -156,9 +156,7 @@ only ask what's changed. So the game serves `tools/play.py` an interface of its 
   it comes, so a run in real time hears it when a player would. They take the place of `look`'s
   *said* there.
 
-[Driving the game](driving.md) says how to use it. The console keeps the original games' own
-commands, for people; where it has a verb for the same thing, such as `look`, it prints the same
-reply as text.
+[Driving the game](driving.md) says how to use it.
 
 ## 3. The model
 

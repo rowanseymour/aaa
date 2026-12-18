@@ -10,7 +10,7 @@ use super::interface::{
     skip_cutscene, slide, toggle_uvar, ui, ui_scale, ui_tint, wait,
 };
 use super::look::look;
-use super::parse::{commands, kingdoms, raisable, verb_names};
+use super::parse::commands;
 use super::play::{
     advance, create, destroy_selected, heroes, objectives, outcome, placement_kingdom,
     player_kingdom, record, resources, save, settlements, stranded, sun, tell_ability,
@@ -26,8 +26,6 @@ pub(crate) struct Verb {
     pub(crate) does: &'static str,
     /// Carries it out, given its words and how deep in files it's run.
     run: fn(&mut World, &[&str], usize) -> Reply,
-    /// What tab offers for its first word, if anything.
-    pub(crate) completes: Option<fn(&World) -> Vec<String>>,
     /// It's for developing the game, so runs only where [`developing`] lets it.
     pub(crate) dev: bool,
     /// It runs only during a match.
@@ -48,7 +46,6 @@ pub(super) const fn verb(
         args,
         does,
         run,
-        completes: None,
         dev: false,
         in_match: false,
         original: false,
@@ -63,13 +60,6 @@ impl Verb {
     const fn original(self) -> Verb {
         Verb {
             original: true,
-            ..self
-        }
-    }
-
-    const fn completes(self, with: fn(&World) -> Vec<String>) -> Verb {
-        Verb {
-            completes: Some(with),
             ..self
         }
     }
@@ -89,8 +79,7 @@ pub(crate) const VERBS: &[Verb] = &[
         "lists the verbs, or says how to use one; also ?",
         |_, args, _| help(args),
     )
-    .original()
-    .completes(verb_names),
+    .original(),
     verb(
         "echo",
         "text",
@@ -246,8 +235,7 @@ pub(crate) const VERBS: &[Verb] = &[
     )
     .original()
     .dev()
-    .in_match()
-    .completes(raisable),
+    .in_match(),
     verb(
         "placementkingdom",
         "[kingdom]",
@@ -256,8 +244,7 @@ pub(crate) const VERBS: &[Verb] = &[
     )
     .original()
     .dev()
-    .in_match()
-    .completes(kingdoms),
+    .in_match(),
     verb(
         "playerkingdom",
         "[kingdom]",
@@ -266,8 +253,7 @@ pub(crate) const VERBS: &[Verb] = &[
     )
     .original()
     .dev()
-    .in_match()
-    .completes(kingdoms),
+    .in_match(),
     verb(
         "outcome",
         "",
@@ -425,14 +411,14 @@ pub(crate) const VERBS: &[Verb] = &[
     verb(
         "set",
         "setting true|false",
-        "changes a user setting the console can, e.g. ViewShowSubtitles",
+        "changes a user setting scripts can change, e.g. ViewShowSubtitles",
         |world, args, _| set(world, args),
     )
     .original(),
     verb(
         "toggleuvar",
         "setting",
-        "switches a user setting the console can, e.g. ViewShowSubtitles, from true to false or back",
+        "switches a user setting scripts can change, e.g. ViewShowSubtitles, from true to false or back",
         |world, args, _| toggle_uvar(world, args),
     )
     .original(),

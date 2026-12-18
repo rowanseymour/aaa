@@ -475,23 +475,14 @@ see = ["crates/tghost/src/pausing.rs"]
 title = "Tools"
 
 [[group.divergence]]
-id = "console"
-title = "Console"
+id = "test-scripts"
+title = "Test scripts"
 kind = "addition"
 plays-out = "same"
 rules = []
-text = '''A command console, also reachable over a local port; the original has none.'''
+text = '''Scripts run with `--exec` take commands of this project's own beside the original's, such as clicking a button by its id; and the driving port takes requests of what a player does and sees.'''
 why = '''For testing and scripting.'''
-see = ["docs/console.md"]
-
-[[group.divergence]]
-id = "ability-command"
-title = "Telling a thing to use an ability"
-kind = "control"
-plays-out = "same"
-rules = ["combat#ability-script-command"]
-text = '''The original's script command for it is a developer's one; here it's the console's `ability`, one of its aids for developing the game.'''
-see = ["docs/console.md"]
+see = ["docs/script-commands.md", "docs/driving.md"]
 
 [[group.divergence]]
 id = "fog-override"
