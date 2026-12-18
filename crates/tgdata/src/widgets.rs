@@ -464,7 +464,7 @@ fn widget(block: &tgi::Block, templates: &tgi::Templates) -> Option<Widget> {
     let mut parts = Vec::new();
     let mut children = Vec::new();
     let mut videos = Vec::new();
-    for b in block.blocks().filter(|b| !is_slot(b)) {
+    for b in block.blocks().filter(|b| b.slot().is_none()) {
         let b = templates.resolve(b);
         if b.kind()
             .is_some_and(|k| k.eq_ignore_ascii_case("VideoResource"))
@@ -504,7 +504,7 @@ fn view_element(block: &tgi::Block, templates: &tgi::Templates) -> Option<ViewEl
     let fallback = Bounds::default();
     let when = value(block, "when").filter(|w| crate::named(w).is_some());
     let children = (block.blocks())
-        .filter(|b| !is_slot(b))
+        .filter(|b| b.slot().is_none())
         .filter_map(|b| view_element(&templates.resolve(b), templates))
         .collect();
     Some(ViewElement {
@@ -566,14 +566,6 @@ fn value(block: &tgi::Block, key: &str) -> Option<String> {
         .filter(|f| f.key.eq_ignore_ascii_case(key))
         .last()?;
     Some(field.value.as_deref()?.trim().to_string())
-}
-
-/// Whether a block declares what a template may hold, as `[list Child]`
-/// does, rather than holding it.
-fn is_slot(block: &tgi::Block) -> bool {
-    block
-        .kind()
-        .is_some_and(|k| k.eq_ignore_ascii_case("list") || k.eq_ignore_ascii_case("optional"))
 }
 
 #[cfg(test)]

@@ -76,15 +76,6 @@ impl LobbyRule {
     }
 }
 
-/// A flag as a world rule's value writes it.
-fn tgi_bool(value: &str) -> Option<bool> {
-    match value {
-        v if v == "1" || v.eq_ignore_ascii_case("true") => Some(true),
-        v if v == "0" || v.eq_ignore_ascii_case("false") => Some(false),
-        _ => None,
-    }
-}
-
 /// A whole number as a world rule's value writes it.
 pub fn number(value: &str) -> Option<u32> {
     value
@@ -173,7 +164,7 @@ impl GameData {
         (rules.iter())
             .filter_map(|rule| {
                 let id = rule.ids.as_ref()?;
-                if id.as_str().eq_ignore_ascii_case(MULTIPLAYER) {
+                if *id == MULTIPLAYER {
                     return None;
                 }
                 self.rule_shown(rule, values.get(id)?.trim(), false)
@@ -191,11 +182,8 @@ impl GameData {
         let rules = self.world_rules();
         (stored.iter())
             .filter_map(|saved| {
-                let rule = (rules.iter()).find(|r| {
-                    r.ids
-                        .as_ref()
-                        .is_some_and(|id| id.as_str().eq_ignore_ascii_case(&saved.name))
-                })?;
+                let rule =
+                    (rules.iter()).find(|r| r.ids.as_ref().is_some_and(|id| *id == *saved.name))?;
                 let value = match saved.value {
                     RuleValue::Bool(b) => b.to_string(),
                     RuleValue::Int(n) => n.to_string(),
@@ -224,7 +212,7 @@ impl GameData {
     ) -> Option<(String, String)> {
         let strings = self.strings();
         let word = |key: &str, or: &str| strings.get(key).cloned().unwrap_or(or.into());
-        let flag = |v: &str| tgi_bool(v);
+        let flag = tgi::parse_bool;
         let id = rule.ids.as_ref()?;
         let default = rule.default.as_deref().unwrap_or_default().trim();
         let kind = rule
@@ -282,9 +270,10 @@ impl GameData {
     /// The choices of a rule whose values are blocks named as its id, such
     /// as `DifficultyLevel`.
     fn rule_values(&self, ids: &Id) -> Vec<defs::WorldRuleChoice> {
-        let files = self.parse_tgis(|n| n.starts_with("game/") || n.starts_with("templates/"));
-        let files = crate::scoped(&files);
-        files.iter().flat_map(|f| f.read(ids.as_str())).collect()
+        self.read_all(
+            |n| n.starts_with("game/") || n.starts_with("templates/"),
+            ids.as_str(),
+        )
     }
 
     /// The sun a match is lit by with its `Sun` world rule set to `chosen`,

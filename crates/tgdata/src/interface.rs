@@ -34,7 +34,7 @@ macro_rules! command_ids {
 
         impl From<Id> for CommandId {
             fn from(id: Id) -> Self {
-                $(if id.as_str().eq_ignore_ascii_case($name) {
+                $(if id == $name {
                     return Self::$variant;
                 })*
                 Self::Other(id)

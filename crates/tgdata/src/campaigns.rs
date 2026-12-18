@@ -124,8 +124,7 @@ fn mission(
     strings: &Strings,
     exists: &dyn Fn(&str) -> bool,
 ) -> Option<Mission> {
-    let path =
-        |p: Option<&String>| crate::named(p?.trim().trim_start_matches('/')).map(str::to_string);
+    let path = |p: Option<&String>| crate::archive_path(p?);
     let kind = match m.mission_type.as_deref().map(str::trim) {
         Some(t) if t.eq_ignore_ascii_case("CINEMATIC") => {
             MissionKind::Cinematic(path(m.cinematic.as_ref())?)
@@ -135,8 +134,7 @@ fn mission(
         }
         _ => MissionKind::Playable(path(m.map.as_ref())?),
     };
-    let said =
-        |key: Option<&String>| localized(strings, key.map(String::as_str)).unwrap_or_default();
+    let said = |key: Option<&String>| crate::strings::said(strings, key.map(String::as_str));
     let pictures = [&m.loading_texture_left, &m.loading_texture_right]
         .map(|p| path(p.as_ref()).and_then(|p| loading_picture(&p, exists)));
     let loading_pictures = match pictures {

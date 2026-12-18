@@ -3,7 +3,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::{GameData, Id, beside, defs, not_null, scoped, strings::localized, ui_path};
+use crate::{
+    GameData, Id, beside, defs, not_null, scoped, strings::localized, strings::said, ui_path,
+};
 
 /// The loading screen's layout, which names its default pictures.
 const LOADING_SCREEN: &str = "UI/Loading/loading_screen.tgi";
@@ -396,8 +398,8 @@ impl GameData {
         let handicaps: Vec<Handicap> = (read.into_iter())
             .filter_map(|h| {
                 let id = h.ids?;
-                let name = localized(&strings, h.name.as_deref()).unwrap_or_default();
-                let description = localized(&strings, h.description.as_deref()).unwrap_or_default();
+                let name = said(&strings, h.name.as_deref());
+                let description = said(&strings, h.description.as_deref());
                 let glyph = only_char(&name).and_then(|g| glyphs.get(&g).cloned());
                 Some(Handicap {
                     name: Some(name).filter(|n| glyph.is_none() && !n.trim().is_empty()),
@@ -495,7 +497,7 @@ impl GameData {
                     nations: ids(s.nation),
                     factions: ids(s.faction),
                     public: s.public != Some(false),
-                    easiest: s.difficulty_level == Some(Id::from(EASIEST)),
+                    easiest: s.difficulty_level.as_ref().is_some_and(|d| *d == EASIEST),
                 })
             })
             .collect();

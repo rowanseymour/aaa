@@ -369,10 +369,7 @@ pub(crate) fn cues(fxcs: &[defs::Fxc]) -> Vec<Cue> {
 
 /// The audio a command plays, if it's one that plays audio.
 fn cue(f: &defs::Fxc) -> Option<Cue> {
-    let plays = f
-        .kind
-        .as_deref()
-        .is_some_and(|k| k.eq_ignore_ascii_case("PLAY_SFX"));
+    let plays = crate::is(&f.kind, "PLAY_SFX");
     let every = f.frequency.unwrap_or(1);
     if !plays || every == 0 {
         return None;

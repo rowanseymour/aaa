@@ -85,10 +85,7 @@ impl InterfaceVars {
     /// Whether a flag is on; `default` for one the files don't set.
     pub fn flag(&self, name: &str, default: bool) -> bool {
         match self.0.get(&name.to_ascii_lowercase()) {
-            Some(v) => {
-                let v = v.trim();
-                v.eq_ignore_ascii_case("true") || v == "1"
-            }
+            Some(v) => tgi::parse_bool(v.trim()) == Some(true),
             None => default,
         }
     }

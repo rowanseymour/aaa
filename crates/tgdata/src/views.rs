@@ -286,7 +286,7 @@ impl GameData {
         let state_model = |ids: &str| {
             view.aspect
                 .iter()
-                .filter(|a| a.ids == Some(Id::from(ids)))
+                .filter(|a| a.ids.as_ref().is_some_and(|i| *i == ids))
                 .find_map(|a| a.model.as_deref().map(path))
                 .filter(|p| self.exists(p))
         };

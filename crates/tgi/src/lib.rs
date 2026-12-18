@@ -178,7 +178,7 @@ impl Block {
     }
 
     /// For a schema slot, the kind it declares (`""` if it names none).
-    pub(crate) fn slot(&self) -> Option<&str> {
+    pub fn slot(&self) -> Option<&str> {
         let k = self.kind()?;
         let slot = k.eq_ignore_ascii_case("list") || k.eq_ignore_ascii_case("optional");
         slot.then(|| self.name().unwrap_or(""))
@@ -486,7 +486,7 @@ impl Parser {
 }
 
 /// `true` or `false`, in any case, or `1` or `0`, already trimmed.
-fn parse_bool(text: &str) -> Option<bool> {
+pub fn parse_bool(text: &str) -> Option<bool> {
     match text {
         t if t == "1" || t.eq_ignore_ascii_case("true") => Some(true),
         t if t == "0" || t.eq_ignore_ascii_case("false") => Some(false),

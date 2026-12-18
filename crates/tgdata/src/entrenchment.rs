@@ -75,7 +75,9 @@ impl GameData {
 
 /// The properties the first of `states` that's `state` gives.
 fn given(states: &[defs::ActorState], state: &str) -> Vec<Id> {
-    let found = states.iter().find(|s| s.ids == Some(Id::from(state)));
+    let found = states
+        .iter()
+        .find(|s| s.ids.as_ref().is_some_and(|i| *i == state));
     let properties = found.into_iter().flat_map(|s| &s.property);
     properties.filter_map(|p| p.property_ids.clone()).collect()
 }

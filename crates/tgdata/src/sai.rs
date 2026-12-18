@@ -268,8 +268,7 @@ impl GoalEngine {
     /// The weights for goals of kind `goal`, such as `RECRUIT`: the last
     /// entry naming it, as moods list their own after their templates'.
     pub fn weights(&self, goal: &str) -> Option<&GoalPriority> {
-        let goal = Some(Id::from(goal));
-        (self.goal_priority.iter().rev()).find(|g| g.goal_ids == goal)
+        (self.goal_priority.iter().rev()).find(|g| g.goal_ids.as_ref().is_some_and(|i| *i == goal))
     }
 }
 
@@ -352,24 +351,31 @@ impl ResourceManagement {
     /// How much a point of `resource`'s income is needed: below 0, up to
     /// the plenty value, and above it, with that value.
     pub fn need(&self, resource: &str, stockpiled: bool) -> ResourceNeed {
-        let resource = Some(Id::from(resource));
-        let named = (self.resource_need.iter()).find(|n| n.resource_ids == resource);
-        match (named, stockpiled) {
-            (Some(n), _) => n.clone(),
-            (None, true) => ResourceNeed {
-                resource_ids: None,
-                short_need: self.stockpilable_short_need,
-                enough_need: self.stockpilable_enough_need,
-                plenty_value: self.stockpilable_plenty_value,
-                plenty_need: self.stockpilable_plenty_need,
-            },
-            (None, false) => ResourceNeed {
-                resource_ids: None,
-                short_need: self.other_short_need,
-                enough_need: self.other_enough_need,
-                plenty_value: self.other_plenty_value,
-                plenty_need: self.other_plenty_need,
-            },
+        let named = (self.resource_need.iter())
+            .find(|n| n.resource_ids.as_ref().is_some_and(|i| *i == resource));
+        if let Some(n) = named {
+            return n.clone();
+        }
+        let (short_need, enough_need, plenty_value, plenty_need) = match stockpiled {
+            true => (
+                self.stockpilable_short_need,
+                self.stockpilable_enough_need,
+                self.stockpilable_plenty_value,
+                self.stockpilable_plenty_need,
+            ),
+            false => (
+                self.other_short_need,
+                self.other_enough_need,
+                self.other_plenty_value,
+                self.other_plenty_need,
+            ),
+        };
+        ResourceNeed {
+            resource_ids: None,
+            short_need,
+            enough_need,
+            plenty_value,
+            plenty_need,
         }
     }
 }
@@ -1220,9 +1226,8 @@ pub struct Formations {
 impl Reacting {
     /// The formations a regiment on a goal of `kind`, or on none, takes.
     pub fn formations(&self, kind: Option<&str>) -> &Formations {
-        let kind = kind.map(Id::from);
         (self.goal_formation.iter().rev())
-            .find(|f| kind.is_some() && f.goal_ids == kind)
+            .find(|f| kind.is_some_and(|k| f.goal_ids.as_ref().is_some_and(|i| *i == k)))
             .unwrap_or(&self.default_formation)
     }
 }
