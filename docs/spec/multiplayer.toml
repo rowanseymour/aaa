@@ -655,8 +655,20 @@ text = '''Sending closes the bar.'''
 
 [[topic.rule]]
 id = "chat-bar-takes-keys"
-tags = ["code", "guess"]
-text = '''While the bar is open, keys go to the edit box, so the map's hotkeys don't act on them.'''
+tags = ["code", "game"]
+text = '''The edit box has the keyboard when the bar opens, and while it has it, keys go to it, so the map's hotkeys don't act on them. A click on the box gives it the keyboard again after something else took it (below).'''
+
+[[topic.rule]]
+id = "chat-filter-dropdown"
+tags = ["game"]
+text = '''
+The filter is a [dropdown](interface.toml#dropdowns): a click on it opens its list below the bar, over the resource bar. A click on it takes the keyboard from the edit box, and while its list is open:
+- typing goes nowhere, and PageUp and PageDown don't step the filter;
+- Enter acts as on the map: it closes the bar, list and all, without sending, and the line is still in the box, highlighted, when the bar next opens;
+- Escape closes the list only, leaving the bar open.
+
+Choosing a row gives the keyboard back to the edit box, so typing, Enter and the filter keys work again at once. Closing the list with Escape doesn't: the box stays without the keyboard until it's clicked, so typing still goes nowhere, and Escape then opens the game menu with the bar left open behind it.
+'''
 
 [[topic.rule]]
 id = "chat-in-single-player"

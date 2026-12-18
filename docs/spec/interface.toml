@@ -921,6 +921,65 @@ given = { least = 0, most = 100, step_size = 1, slider_length = 365, usage_area_
 then = { value = 25 }
 
 [[topic]]
+title = "Dropdowns"
+intro = '''Every dropdown (`DROPDOWN`, as `SharedDropDownWidget` in `UI/Shared/shared_dropdowns_template.tgi`: the lobby's Teams and slot dropdowns, the random map dialog's, the chat bar's filter) behaves the same way. Its sounds are in [sounds](sounds.toml#dropdown-open-close). AA traced and checked in the game's lobby, random map dialog and chat bar.'''
+
+[[topic.rule]]
+id = "dropdown-one-control"
+tags = ["code", "game", "data"]
+text = '''A closed dropdown shows the current choice (its `SelectedItem`) with the arrow at its right end, and the whole of it is one control: a left click anywhere on it, on the choice or on the arrow, opens its list, and another left click on it while the list is open closes it. The second click of a double-click counts as a click of its own. The arrow is drawn by the dropdown's own `[View]` (`ArrowDownUnpressed` while closed, `ArrowDownPressed` while open, in its last 16 units); the templates' `[OpenButton]` section is never used, so there's no separate button in it.'''
+
+[[topic.rule]]
+id = "dropdown-list-place"
+tags = ["code", "game", "data"]
+text = '''The list opens directly below the dropdown, its top edge on the dropdown's bottom edge with no gap, and exactly as wide: from the dropdown's left edge to its right, arrow included. Only a dropdown whose data sets `dropup` (default false) opens its list upwards instead, its bottom edge on the dropdown's top. Nothing else decides it: a list never moves or flips to stay on the screen, and none of AA's menus or match screens sets `dropup` (only the map editor's trigger layer does). The open list is drawn over everything else on the screen, and over other widgets in its way (the chat bar's list covers the resource bar under it).'''
+
+[[topic.rule.example]]
+given = { dropdown = "chat bar filter", dropdown_left = 323, dropdown_top = 499, dropdown_width = 85, dropdown_height = 18, choices = 2 }
+then = { list_left = 323, list_top = 517, list_width = 85, list_height = 60 }
+note = "The chat bar at 318, 496; its FilterDropdown at 5, 3 within it, 85 by 18."
+
+[[topic.rule]]
+id = "dropdown-list-height"
+tags = ["code", "game", "data"]
+text = '''The list has as many rows as there are choices, up to the list box's `num_visible_items` (10 in `SharedDropDownListBoxWidget`), and at least one. It's `vertical_item_offset` × 2 + rows × `item_height` tall (stock 10 and 20): `vertical_item_offset` is the empty margin above the first row and below the last. Each row is `item_height` tall and they follow one another with no gap, so the first row shown starts `vertical_item_offset` below the list's top. The list is sized again whenever its choices change, open or not.'''
+
+[[topic.rule.example]]
+given = { choices = 2 }
+then = { rows = 2, list_height = 60 }
+
+[[topic.rule.example]]
+given = { choices = 9 }
+then = { rows = 9, list_height = 200 }
+
+[[topic.rule.example]]
+given = { choices = 14 }
+then = { rows = 10, list_height = 220, scroll_bar = true }
+
+[[topic.rule]]
+id = "dropdown-scroll-bar"
+tags = ["code", "game"]
+text = '''The list's scroll bar (`SharedScrollBarWidget`, down its right edge) shows only while there are more choices than `num_visible_items`, and is hidden otherwise. It scrolls by rows as any [list box's](#scroll-position) does.'''
+
+[[topic.rule]]
+id = "dropdown-list-look"
+tags = ["code", "game", "data"]
+text = '''
+- The list's frame is the `ListBoxTile*` pictures of `UI/<interface>/Default/DropDown/` (corners, edges and a tiled centre) drawn with their transparency: a dark, slightly see-through panel with a thin gold border.
+- Each row's text starts 5 in from the row's left and 3 down from its top, in the `medium` font. The shown choice's text sits the same way within the dropdown, in the `small` font. Both are drawn in the choice's own colour, which is white unless the screen gives it another (the lobby's [red profile entries](multiplayer.toml#computer-player-nation-general)); the black `color` the list's `ItemLook` asks for is never seen.
+'''
+
+[[topic.rule]]
+id = "dropdown-highlight"
+tags = ["game", "data"]
+text = '''The row under the pointer has `Focused.tga` (a flat greyish-green) behind its text, from 5 in from the row's left to 17 short of its right, and from 6 below the row's top down to its bottom. Only that row is marked, and only while the pointer is over it: the current choice has no mark of its own in the list.'''
+
+[[topic.rule]]
+id = "dropdown-choosing-closing"
+tags = ["game"]
+text = '''A left click on a row chooses it and closes the list; the dropdown then shows it. The list also closes, choosing nothing, on Escape, or on a left click anywhere outside the dropdown and its list. That click still does whatever it would have done: with the lobby's Teams list open, a click on Random Map closed the list and opened the Random Map dialog.'''
+
+[[topic]]
 title = "Images"
 
 [[topic]]
