@@ -1,5 +1,7 @@
-//! The console: the key left of 1 opens it, and it takes script commands in
-//! the game's own style, which `--exec` also reads from files. A line holds
+//! Runs script commands in the game's own style, from the files `--exec`
+//! and `exec` name. The original games have no console to type them into,
+//! and nor does this project: a person or a script drives the game through
+//! the [driving port](remote) instead. A line holds
 //! commands split by `;`, each a case-insensitive verb and its words, with
 //! "quotes" around a word that has spaces; `#` or `//` makes the rest of a
 //! line a comment. `help` lists the verbs.
@@ -21,25 +23,19 @@ mod world_war;
 
 pub(crate) use interface::shot_taken;
 pub(crate) use look::{Said, subtitle};
-pub(crate) use parse::{commands, complete};
 pub(crate) use verbs::run_command;
 
 use std::collections::VecDeque;
 use std::sync::mpsc::Sender;
 
-use bevy::input::ButtonState;
-use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 use bevy::time::Real;
 
-use crate::ui::{Font, Ink, Surface, backed, label};
 use crate::{Orders, Screen};
 pub(crate) use remote::Remote;
 
-/// Lines kept for scrolling back through.
+/// Lines of what's been said kept, for tests to read.
 const SCROLLBACK: usize = 200;
-/// Lines shown above the prompt.
-const SHOWN: usize = 16;
 /// How deep scripts may run scripts, so one that runs itself stops.
 const MAX_DEPTH: usize = 8;
 /// Frames a click or a key is given to change the screen, and what it
@@ -76,24 +72,12 @@ impl Plugin for ConsolePlugin {
                 PreUpdate,
                 crate::drive::hold_over.after(bevy::picking::PickingSystems::Hover),
             )
-            .add_systems(Startup, spawn)
-            // Not while the pause menu is up, whose pause the console could undo.
-            .add_systems(
-                Update,
-                (
-                    keys.run_if(crate::pause::closed).run_if(crate::keys_free),
-                    run,
-                    show,
-                )
-                    .chain(),
-            );
+            .add_systems(Startup, |mut console: ResMut<Console>| {
+                // The first screen isn't laid out yet.
+                console.settling = SETTLE_FRAMES;
+            })
+            .add_systems(Update, run);
     }
-}
-
-/// Whether the console is closed, for the systems that read the keyboard
-/// and mouse to wait on.
-pub fn closed(console: Res<Console>) -> bool {
-    !console.open
 }
 
 /// Whether the console has run everything it was given.
@@ -103,14 +87,8 @@ pub fn idle(console: Res<Console>) -> bool {
 
 #[derive(Resource, Default)]
 pub struct Console {
-    open: bool,
     /// What it has said, oldest first.
     lines: VecDeque<String>,
-    input: String,
-    /// Lines entered, oldest first, for the arrow keys to bring back.
-    history: Vec<String>,
-    /// Where in `history` the arrow keys are; `None` for a fresh line.
-    recall: Option<usize>,
     /// What's left to run, in order.
     queued: VecDeque<Step>,
     /// How the driving port's request running went, for replying with
@@ -139,8 +117,6 @@ pub struct Console {
     pub(crate) strict: bool,
     /// Scripts held until a match starts, or the first menu is up.
     scripts: Vec<String>,
-    /// Tab was pressed and the input wants completing.
-    complete: bool,
     /// Who owns what `create` raises; the player's kingdom if `None`.
     placement: Option<u32>,
 }
@@ -183,8 +159,6 @@ impl Console {
 
 /// Something to run.
 enum Step {
-    /// A line as typed.
-    Line(String),
     /// A command's words, and how deep in scripts it is.
     Command(Vec<String>, usize),
     /// A request from the driving port, with where its reply goes.
@@ -202,79 +176,8 @@ pub fn start_scripts(mut console: ResMut<Console>) {
     }
 }
 
-/// Opens and closes the console, and edits the line being typed.
-fn keys(mut presses: MessageReader<KeyboardInput>, mut console: ResMut<Console>) {
-    for press in presses.read() {
-        if press.state != ButtonState::Pressed {
-            continue;
-        }
-        if press.key_code == KeyCode::Backquote {
-            console.open = !console.open;
-            continue;
-        }
-        if !console.open {
-            continue;
-        }
-        match press.key_code {
-            KeyCode::Escape => console.input.clear(),
-            KeyCode::Backspace => {
-                console.input.pop();
-                console.recall = None;
-            }
-            KeyCode::Enter | KeyCode::NumpadEnter => {
-                let line = std::mem::take(&mut console.input);
-                console.recall = None;
-                if line.trim().is_empty() {
-                    continue;
-                }
-                if console.history.last() != Some(&line) {
-                    console.history.push(line.clone());
-                }
-                console.queued.push_back(Step::Line(line));
-            }
-            KeyCode::ArrowUp => {
-                let back = match console.recall {
-                    Some(at) => at.saturating_sub(1),
-                    None if console.history.is_empty() => continue,
-                    None => console.history.len() - 1,
-                };
-                console.recall = Some(back);
-                console.input = console.history[back].clone();
-            }
-            KeyCode::ArrowDown => {
-                let Some(at) = console.recall else { continue };
-                match console.history.get(at + 1) {
-                    Some(line) => {
-                        console.input = line.clone();
-                        console.recall = Some(at + 1);
-                    }
-                    None => {
-                        console.input.clear();
-                        console.recall = None;
-                    }
-                }
-            }
-            KeyCode::Tab => console.complete = true,
-            _ => {
-                let typed = match &press.logical_key {
-                    Key::Character(c) => c.as_str(),
-                    Key::Space => " ",
-                    _ => continue,
-                };
-                console
-                    .input
-                    .extend(typed.chars().filter(|c| !c.is_control()));
-                console.recall = None;
-            }
-        }
-    }
-}
-
-/// Runs what's been entered or queued, and completes what's being typed.
+/// Runs what's been queued.
 pub(crate) fn run(world: &mut World) {
-    if std::mem::take(&mut world.resource_mut::<Console>().complete) {
-        complete(world);
-    }
     if let Some(remote) = world.get_resource::<Remote>() {
         let asked = remote.take();
         let mut console = world.resource_mut::<Console>();
@@ -358,12 +261,6 @@ fn run_queued(world: &mut World, loading: bool) {
             break;
         };
         match step {
-            Step::Line(line) => {
-                console.say(&format!("] {line}"));
-                for words in commands(&line).into_iter().rev() {
-                    console.queued.push_front(Step::Command(words, 0));
-                }
-            }
             Step::Command(words, depth) => run_command(world, &words, depth),
             Step::Drive(line, out) => {
                 info!("drive: {line}");
@@ -400,7 +297,6 @@ fn runs_while_loading(step: &Step) -> bool {
         _ => false,
     };
     match step {
-        Step::Line(line) => commands(line).iter().all(on_screen),
         Step::Command(words, _) => on_screen(words),
         Step::Drive(line, _) => driving::Request::parse(line).is_ok_and(|r| r.on_screen()),
         Step::Reply(_) => true,
@@ -414,68 +310,16 @@ fn awaiting_play(world: &mut World) -> bool {
     awaiting.iter(world).next().is_some()
 }
 
-#[derive(Component)]
-struct Panel;
-
-#[derive(Component)]
-struct PanelText;
-
-fn spawn(mut commands: Commands, mut console: ResMut<Console>) {
-    // The first screen isn't laid out yet.
-    console.settling = SETTLE_FRAMES;
-    commands.spawn((
-        Panel,
-        backed(
-            Surface::Popup,
-            Node {
-                display: Display::None,
-                position_type: PositionType::Absolute,
-                width: percent(100),
-                padding: UiRect::all(px(8)),
-                ..default()
-            },
-        ),
-        GlobalZIndex(crate::ui::layer::CONSOLE),
-        children![(PanelText, label("", Font::Hud, Ink::Help))],
-    ));
-}
-
-fn show(
-    console: Res<Console>,
-    mut panels: Query<&mut Node, With<Panel>>,
-    mut texts: Query<&mut Text, With<PanelText>>,
-) {
-    if !console.is_changed() {
-        return;
-    }
-    for mut node in &mut panels {
-        node.display = if console.open {
-            Display::Flex
-        } else {
-            Display::None
-        };
-    }
-    let skip = console.lines.len().saturating_sub(SHOWN);
-    let mut text: Vec<&str> = console
-        .lines
-        .iter()
-        .skip(skip)
-        .map(String::as_str)
-        .collect();
-    let prompt = format!("] {}_", console.input);
-    text.push(&prompt);
-    for mut t in &mut texts {
-        t.0 = text.join("\n");
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc::channel;
     use std::time::Duration;
 
+    use bevy::input::ButtonState;
+    use bevy::input::keyboard::KeyboardInput;
     use tgrender::shot::Taken;
 
+    use super::parse::commands;
     use super::verbs::{DEV_ONLY, VERBS, developing};
     use super::*;
 
@@ -486,7 +330,9 @@ mod tests {
         console.settling = 1;
         assert!(console.busy());
         console.settling = 0;
-        console.queued.push_back(Step::Line("echo a".into()));
+        console
+            .queued
+            .push_back(Step::Command(vec!["echo".into(), "a".into()], 0));
         assert!(console.busy());
         console.until = Some(1.0);
         assert!(!console.busy());
@@ -504,15 +350,14 @@ mod tests {
 
     fn enter(world: &mut World, line: &str) {
         let mut console = world.resource_mut::<Console>();
-        console.queued.push_back(Step::Line(line.into()));
+        for words in commands(line) {
+            console.queued.push_back(Step::Command(words, 0));
+        }
     }
 
     fn said(world: &World) -> Vec<&str> {
         let lines = world.resource::<Console>().lines.iter();
-        lines
-            .map(String::as_str)
-            .filter(|l| !l.starts_with(']'))
-            .collect()
+        lines.map(String::as_str).collect()
     }
 
     fn pass(world: &mut World, seconds: f64) {
@@ -647,15 +492,15 @@ mod tests {
         assert_eq!(said(&world), ["after"]);
     }
 
-    /// docs/console.md is written from [`VERBS`], so the two can't drift;
+    /// docs/script-commands.md is written from [`VERBS`], so the two can't drift;
     /// `UPDATE_DOCS=1` rewrites it.
     #[test]
     fn docs_list_the_verbs() {
         let mut page = String::from(
-            "# Console commands\n\n\
+            "# Script commands\n\n\
              <!-- Written from the verbs in crates/tgclient/src/console/verbs.rs by the \
              docs_list_the_verbs test; run it with UPDATE_DOCS=1 to rewrite. -->\n\n\
-             How lines are written, and how scripts feed them in, is in \
+             The commands `--exec` scripts can run. How lines are written is in \
              [the console module](../crates/tgclient/src/console/mod.rs). Words in \
              [brackets] are optional, and (a | b) means either.\n\n\
              - **Original**: the original games have a command of that name, though \
@@ -681,7 +526,7 @@ mod tests {
                 );
             }
         }
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/console.md");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/script-commands.md");
         if std::env::var_os("UPDATE_DOCS").is_some() {
             std::fs::write(path, &page).unwrap();
         } else {
@@ -691,7 +536,7 @@ mod tests {
                 .replace("\r\n", "\n");
             assert!(
                 on_disk == page,
-                "docs/console.md is stale; rerun this test with UPDATE_DOCS=1"
+                "docs/script-commands.md is stale; rerun this test with UPDATE_DOCS=1"
             );
         }
     }

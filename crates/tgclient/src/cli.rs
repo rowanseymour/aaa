@@ -33,7 +33,7 @@ options:
   --side <n>                play the map's nth player instead of the first one
                             a person may play; 0 to watch computer players play
                             every side
-  --exec <script.txt>       run a file of console commands once the match starts,
+  --exec <script.txt>       run a file of script commands once the match starts,
                             or from the first menu without a map; may be given
                             more than once
   --drive <port>            take requests of what a player does and sees on a
@@ -55,7 +55,7 @@ options:
                             out the same way again, rather than a new one
   --log <filter>            what to log, as for RUST_LOG, e.g. \"debug\" or
                             \"tgclient=debug\"; RUST_LOG still applies on top
-  --dev                     let the console's verbs for developing the game run,
+  --dev                     let the script commands for developing the game run,
                             and the driving port take cheats, in a match no
                             other machine shares
   <name>=<value>            a user setting, over the one User/UVars.tgi or the

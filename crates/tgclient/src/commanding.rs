@@ -121,7 +121,7 @@ pub(crate) fn select(
         *start = cursor;
     }
     let released = buttons.just_released(MouseButton::Left);
-    // Presses can end unseen, such as while the console is open.
+    // Presses can end unseen, such as while the pause menu is up.
     if !released && !buttons.pressed(MouseButton::Left) {
         *start = None;
     }

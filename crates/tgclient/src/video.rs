@@ -30,12 +30,7 @@ pub struct VideoPlugin;
 impl Plugin for VideoPlugin {
     fn build(&self, app: &mut App) {
         app.init_per_match::<Seen>()
-            .add_systems(
-                PreUpdate,
-                hold_input
-                    .after(InputSystems)
-                    .run_if(crate::console::closed),
-            )
+            .add_systems(PreUpdate, hold_input.after(InputSystems))
             .add_observer(release)
             .add_systems(Update, (show, show_loops, shape, hide_pointer))
             .add_systems(Update, play_from_triggers.run_if(in_state(Screen::Match)));

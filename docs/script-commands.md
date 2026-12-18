@@ -1,8 +1,8 @@
-# Console commands
+# Script commands
 
 <!-- Written from the verbs in crates/tgclient/src/console/verbs.rs by the docs_list_the_verbs test; run it with UPDATE_DOCS=1 to rewrite. -->
 
-How lines are written, and how scripts feed them in, is in [the console module](../crates/tgclient/src/console/mod.rs). Words in [brackets] are optional, and (a | b) means either.
+The commands `--exec` scripts can run. How lines are written is in [the console module](../crates/tgclient/src/console/mod.rs). Words in [brackets] are optional, and (a | b) means either.
 
 - **Original**: the original games have a command of that name, though not always taking the same words.
 - **Match**: only during a match.
@@ -44,8 +44,8 @@ How lines are written, and how scripts feed them in, is in [the console module](
 | `record [file]` | says how many steps the match has played, how many orders it's carried out and its hash, which copies of a match share while they've played out the same way; given a file, keeps the match so far there as a film, for tgserver to play again |  | ✓ |
 | `gamespeed [speed]` | runs the game that many times as fast, 0.05 to 16; without, says how fast | ✓ |  |
 | `gamepause [1/0]` | pauses or resumes the game; without, switches | ✓ |  |
-| `set setting true\|false` | changes a user setting the console can, e.g. ViewShowSubtitles | ✓ |  |
-| `toggleuvar setting` | switches a user setting the console can, e.g. ViewShowSubtitles, from true to false or back | ✓ |  |
+| `set setting true\|false` | changes a user setting scripts can change, e.g. ViewShowSubtitles | ✓ |  |
+| `toggleuvar setting` | switches a user setting scripts can change, e.g. ViewShowSubtitles, from true to false or back | ✓ |  |
 | `toggleshowzonesupply` | shows or hides the supply border | ✓ |  |
 | `uiscale [scale]` | draws the interface that many times as big, 0.5 to 2, though smaller if the window's too narrow for it; without, says how big it's asked to be and is |  |  |
 | `uitint [r g b [r g b]]` | shades the interface's backgrounds, borders and text from a dark colour toward a light one, each part 0 to 1; without, says them |  |  |

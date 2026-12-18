@@ -146,16 +146,10 @@ pub struct ConfirmPlugin;
 impl Plugin for ConfirmPlugin {
     fn build(&self, app: &mut App) {
         // Ahead of everything else that reads Escape, so the press that
-        // cancels a question doesn't also close what it was asked over; but
-        // not under the console, whose Escape it is.
+        // cancels a question doesn't also close what it was asked over.
         app.init_resource::<Confirming>()
             .init_resource::<Keys>()
-            .add_systems(
-                PreUpdate,
-                answer_keys
-                    .after(InputSystems)
-                    .run_if(crate::console::closed),
-            )
+            .add_systems(PreUpdate, answer_keys.after(InputSystems))
             .add_systems(
                 PostUpdate,
                 draw.in_set(Draw).before(bevy::ui::UiSystems::Prepare),

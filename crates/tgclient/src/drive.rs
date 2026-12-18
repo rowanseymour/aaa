@@ -396,7 +396,7 @@ pub fn press(world: &mut World, chord: &str) -> Result<Vec<KeyCode>, Refused> {
         (true, parsed.key),
     ];
     let keys: Vec<KeyCode> = (held.iter()).filter(|(on, _)| *on).map(|k| k.1).collect();
-    // What it types alone or shifted, for the console's own prompt.
+    // What it types alone or shifted, for a field that has the keyboard.
     let typed = chord.rsplit('-').next().filter(|k| k.chars().count() == 1);
     let typed = typed
         .filter(|_| !parsed.ctrl && !parsed.alt)

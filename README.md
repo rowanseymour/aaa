@@ -26,7 +26,7 @@ It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org).
   controls differently on purpose, that's listed in [divergences](docs/divergences.toml).
 - Playable on macOS, Linux and Windows.
 - Stay driven by the data files so the originals' maps and mods keep working, and new ones are easier to make.
-- Thorough documentation including [behavior spec](docs/spec/README.md), [file formats](docs/formats/README.md), [console commands](docs/console.md).
+- Thorough documentation including [behavior spec](docs/spec/README.md), [file formats](docs/formats/README.md), [script commands](docs/script-commands.md).
 
 ## Axis and Allies
 
@@ -109,7 +109,7 @@ cargo test
 Scripts and agents can play a match through its driving port with no window open: see
 [driving the game](docs/driving.md).
 
-For finding what's slow: the console's `perf` verb says how long frames and the
+For finding what's slow: the driving port's `perf` request says how long frames and the
 sim's ticks take, `run.sh` can build the games for the [Tracy](https://github.com/wolfpld/tracy)
 profiler to record, every system and each part of a tick, and
 [`tools/bench.sh`](tools/bench.sh) times a battle, the sim alone or recorded with Tracy.
