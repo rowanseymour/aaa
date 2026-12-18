@@ -1477,7 +1477,7 @@ mod tests {
         let mut w = Writer::default();
         actor(0, vec![]).write(&mut w).unwrap();
         for at in [16, 20] {
-            w.0[at..at + 4].copy_from_slice(&components.to_le_bytes());
+            w.buf[at..at + 4].copy_from_slice(&components.to_le_bytes());
         }
         w
     }
@@ -1524,7 +1524,7 @@ mod tests {
         let mut w = Writer::default();
         component.encode(&mut w)?;
         let ctx = Context::world(WORLD, false);
-        Cursor::whole_in(&w.0, "component", ctx, |cur| T::decode(cur, 0))
+        Cursor::whole_in(&w.buf, "component", ctx, |cur| T::decode(cur, 0))
     }
 
     #[test]
@@ -1581,7 +1581,7 @@ mod tests {
     fn round_trip(actor: &Actor) -> Actor {
         let mut w = Writer::default();
         actor.write(&mut w).unwrap();
-        let mut cur = Cursor::in_world(&w.0, WORLD);
+        let mut cur = Cursor::in_world(&w.buf, WORLD);
         let parsed = Actor::parse(&mut cur).unwrap();
         assert!(cur.at_end());
         parsed
@@ -1676,7 +1676,7 @@ mod tests {
         };
         let mut w = Writer::default();
         construction.write(&mut w).unwrap();
-        let read = Construction::parse(&mut Cursor::new(&w.0)).unwrap();
+        let read = Construction::parse(&mut Cursor::new(&w.buf)).unwrap();
         assert_eq!(read, construction);
         let newer = Construction {
             version: 1,
@@ -1691,7 +1691,7 @@ mod tests {
         };
         let mut w = Writer::default();
         city.write(&mut w).unwrap();
-        assert_eq!(City::parse(&mut Cursor::new(&w.0)).unwrap(), city);
+        assert_eq!(City::parse(&mut Cursor::new(&w.buf)).unwrap(), city);
         let newer = City { version: 1, ..city };
         assert!(newer.write(&mut Writer::default()).is_err());
 
@@ -1729,7 +1729,7 @@ mod tests {
         for old in olds {
             let mut w = Writer::default();
             old.write(&mut w).unwrap();
-            assert_eq!(Mover::parse(&mut Cursor::new(&w.0)).unwrap(), old);
+            assert_eq!(Mover::parse(&mut Cursor::new(&w.buf)).unwrap(), old);
             let newer = Mover {
                 version: 8,
                 ..old.clone()
@@ -1750,7 +1750,7 @@ mod tests {
         let mut w = Writer::default();
         property.write_body(&mut w).unwrap();
         assert_eq!(
-            Property::parse(&mut Cursor::new(&w.0), 1).unwrap(),
+            Property::parse(&mut Cursor::new(&w.buf), 1).unwrap(),
             property
         );
         for (class, version) in [(1, 3), (1, 0), (2, 2)] {
@@ -1768,14 +1768,14 @@ mod tests {
         // A wall's layout isn't decoded.
         let mut w = hollow(1 << WALL);
         w.bytes(&[0xAA; 5]);
-        let parsed = Actor::parse_whole(&mut Cursor::in_world(&w.0, WORLD)).unwrap();
-        assert!(matches!(&parsed.state, State::Raw(raw) if raw.len() == w.0.len() - 24));
-        assert!(Actor::parse(&mut Cursor::in_world(&w.0, WORLD)).is_err());
+        let parsed = Actor::parse_whole(&mut Cursor::in_world(&w.buf, WORLD)).unwrap();
+        assert!(matches!(&parsed.state, State::Raw(raw) if raw.len() == w.buf.len() - 24));
+        assert!(Actor::parse(&mut Cursor::in_world(&w.buf, WORLD)).is_err());
     }
 
     /// Whether `skip` reads exactly what `w` holds.
     fn skips_whole(w: &Writer, skip: impl Fn(&mut Cursor) -> Result<()>) -> bool {
-        let mut cur = Cursor::new(&w.0);
+        let mut cur = Cursor::new(&w.buf);
         skip(&mut cur).is_ok() && cur.at_end()
     }
 
@@ -1796,7 +1796,7 @@ mod tests {
             };
             let mut w = Writer::default();
             p.write(&mut w).unwrap();
-            let mut cur = Cursor::new(&w.0);
+            let mut cur = Cursor::new(&w.buf);
             assert_eq!(Projectile::parse(&mut cur).unwrap(), p, "version {v}");
             assert!(cur.at_end());
         }
@@ -1832,7 +1832,7 @@ mod tests {
         assert!(skips_whole(&w, |cur| skip_queued(cur, 9)));
         let mut w = Writer::default();
         w.u32(3);
-        assert!(skip_queued(&mut Cursor::new(&w.0), 3).is_err(), "kind 3");
+        assert!(skip_queued(&mut Cursor::new(&w.buf), 3).is_err(), "kind 3");
     }
 
     #[test]
@@ -1842,11 +1842,11 @@ mod tests {
         t.map_text = Some("Tobruk".into());
         let mut w = Writer::default();
         t.write(&mut w, 14).unwrap();
-        let mut cur = Cursor::new_in(&w.0, Context::saved(true));
+        let mut cur = Cursor::new_in(&w.buf, Context::saved(true));
         assert_eq!(Trailer::parse(&mut cur, 14).unwrap(), t);
         assert!(cur.at_end());
         assert_ne!(
-            Trailer::parse(&mut Cursor::new(&w.0), 14).ok(),
+            Trailer::parse(&mut Cursor::new(&w.buf), 14).ok(),
             Some(t),
             "as a map's"
         );
@@ -1876,7 +1876,7 @@ mod tests {
         }
         .write(&mut w, super::super::ReadAs::Member)
         .unwrap();
-        w.0
+        w.buf
     }
 
     #[test]
@@ -1889,7 +1889,7 @@ mod tests {
         hq.u32(0);
         let w = hollow(1 << HQ);
         let trailer_at = 24;
-        let bytes = [&w.0[..trailer_at], &hq.0, &w.0[trailer_at..]].concat();
+        let bytes = [&w.buf[..trailer_at], &hq.buf, &w.buf[trailer_at..]].concat();
         let parsed = Actor::parse(&mut Cursor::in_world(&bytes, WORLD)).unwrap();
         assert_eq!(parsed.hq_badge(), Some(7));
         assert_eq!(actor(0, vec![]).hq_badge(), None);
@@ -1903,7 +1903,7 @@ mod tests {
         supply.f32(0.5);
         supply.u32(0);
         let w = hollow(1 << SUPPLY);
-        let bytes = [&w.0[..24], &supply.0, &w.0[24..]].concat();
+        let bytes = [&w.buf[..24], &supply.buf, &w.buf[24..]].concat();
         let parsed = Actor::parse(&mut Cursor::in_world(&bytes, WORLD)).unwrap();
         assert_eq!(parsed.supply_stockpile(), Some(0.5));
         assert_eq!(actor(0, vec![]).supply_stockpile(), None);
@@ -1924,7 +1924,7 @@ mod tests {
             hq.i32(-1);
         }
         let w = hollow(1 << HQ);
-        let bytes = [&w.0[..24], &hq.0, &w.0[24..]].concat();
+        let bytes = [&w.buf[..24], &hq.buf, &w.buf[24..]].concat();
         let parsed = Actor::parse(&mut Cursor::in_world(&bytes, WORLD)).unwrap();
         assert_eq!(parsed.hq_organizations(), Some(vec![31, 32]));
         assert_eq!(actor(0, vec![]).hq_organizations(), None);
@@ -1939,7 +1939,7 @@ mod tests {
         defender.u32(0);
         let w = hollow(1 << DEFENDER);
         let trailer_at = 24;
-        let bytes = [&w.0[..trailer_at], &defender.0, &w.0[trailer_at..]].concat();
+        let bytes = [&w.buf[..trailer_at], &defender.buf, &w.buf[trailer_at..]].concat();
         let parsed = Actor::parse(&mut Cursor::in_world(&bytes, WORLD)).unwrap();
         assert_eq!(parsed.defender(), Some(Updatable { version: 1, id: 20 }));
         assert_eq!(actor(0, vec![]).defender(), None);
@@ -1975,11 +1975,11 @@ mod tests {
         let w = hollow(1 << 7);
         // The organization goes between the header and the trailer.
         let trailer_at = 24;
-        let bytes = [&w.0[..trailer_at], &org.0, &w.0[trailer_at..]].concat();
+        let bytes = [&w.buf[..trailer_at], &org.buf, &w.buf[trailer_at..]].concat();
         let parsed = Actor::parse(&mut Cursor::in_world(&bytes, WORLD)).unwrap();
-        let mut again = Writer::default();
+        let mut again = Writer::in_world(WORLD);
         parsed.write(&mut again).unwrap();
-        assert_eq!(again.0, bytes, "writes back what it read");
+        assert_eq!(again.buf, bytes, "writes back what it read");
         let org = parsed.organization().unwrap();
         assert_eq!(org.layout, "herd_ambient_large");
         assert_eq!(org.slots, ["sheep_ewe", ""]);

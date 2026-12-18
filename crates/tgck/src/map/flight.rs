@@ -6,7 +6,8 @@
 
 use super::actor::Updatable;
 use super::mind::MindBase;
-use crate::{Cursor, Field, Result, Writer, record};
+use super::{SectionCodec, SectionName};
+use crate::{Context, Cursor, Field, Result, Writer, record};
 
 /// The Aircraft component: a plane.
 #[derive(Debug, Clone, PartialEq)]
@@ -712,20 +713,20 @@ impl Sortie {
             w.i32(kind);
         })
     }
+}
 
-    /// The DENIZEN_GROUPS section's sorties.
-    pub(super) fn parse_all(data: &[u8]) -> Result<Vec<Sortie>> {
-        let mut cur = Cursor::new(data);
-        let sorties = cur.list(Sortie::parse)?;
-        cur.finish("DENIZEN_GROUPS")?;
-        Ok(sorties)
+/// The DENIZEN_GROUPS section: the sorties under way.
+impl SectionCodec for Vec<Sortie> {
+    const SECTION: SectionName = SectionName::DenizenGroups;
+
+    fn parse(data: &[u8], ctx: Context) -> Result<Self> {
+        Cursor::whole_in(data, "DENIZEN_GROUPS", ctx, |cur| cur.list(Sortie::parse))
     }
 
-    /// The DENIZEN_GROUPS section holding `sorties`.
-    pub fn write_all(sorties: &[Sortie]) -> Result<Vec<u8>> {
-        let mut w = Writer::default();
-        w.list("sorties", sorties, |w, s| s.write(w))?;
-        Ok(w.0)
+    fn to_bytes(&self, ctx: Context) -> Result<Vec<u8>> {
+        let mut w = Writer::new_in(ctx);
+        w.list("sorties", self, |w, s| s.write(w))?;
+        Ok(w.buf)
     }
 }
 
@@ -741,7 +742,7 @@ mod tests {
     ) {
         let mut w = Writer::default();
         write(value, &mut w).unwrap();
-        let mut cur = Cursor::new(&w.0);
+        let mut cur = Cursor::new(&w.buf);
         assert_eq!(&parse(&mut cur).unwrap(), value);
         assert!(cur.at_end());
     }
@@ -914,8 +915,14 @@ mod tests {
                 target: None,
             },
         ];
-        let data = Sortie::write_all(&sorties).unwrap();
-        assert_eq!(Sortie::parse_all(&data).unwrap(), sorties);
-        assert_eq!(Sortie::parse_all(&0u32.to_le_bytes()).unwrap(), vec![]);
+        let data = sorties.to_bytes(Context::default()).unwrap();
+        assert_eq!(
+            Vec::<Sortie>::parse(&data, Context::default()).unwrap(),
+            sorties
+        );
+        assert_eq!(
+            Vec::<Sortie>::parse(&0u32.to_le_bytes(), Context::default()).unwrap(),
+            vec![]
+        );
     }
 }

@@ -4,6 +4,7 @@
 
 use std::fmt;
 
+use super::{SectionCodec, SectionName};
 use crate::{Context, Cursor, Error, Result, Writer};
 
 /// The TRIGGERS section, the `triggers` of `rmp.ksy`.
@@ -152,9 +153,12 @@ pub const LOCALIZED_STRING: &str = "mi_localized_string";
 const TRIGGER_VERSION: u32 = 4;
 const PARAMETER_VERSION: u32 = 4;
 
-impl Triggers {
-    pub fn parse(data: &[u8], saved: bool) -> Result<Self> {
-        Cursor::whole_in(data, "TRIGGERS", Context::saved(saved), |cur| {
+impl SectionCodec for Triggers {
+    const SECTION: SectionName = SectionName::Triggers;
+    const IN_SAVE: bool = true;
+
+    fn parse(data: &[u8], ctx: Context) -> Result<Self> {
+        Cursor::whole_in(data, "TRIGGERS", ctx, |cur| {
             let version = cur.version("triggers", 4..=5)?;
             let next_id = cur.u32()?;
             let triggers = cur.list(Trigger::parse)?;
@@ -170,8 +174,8 @@ impl Triggers {
         })
     }
 
-    pub fn to_bytes(&self) -> Result<Vec<u8>> {
-        let mut w = Writer::default();
+    fn to_bytes(&self, ctx: Context) -> Result<Vec<u8>> {
+        let mut w = Writer::new_in(ctx);
         let version = self.version;
         w.u32(version);
         w.u32(self.next_id);
@@ -188,7 +192,7 @@ impl Triggers {
             self.unused_strings.as_deref(),
             |w, v| w.strings("unused strings", v),
         )?;
-        Ok(w.0)
+        Ok(w.buf)
     }
 }
 
@@ -471,8 +475,11 @@ pub(super) mod tests {
     fn round_trips_each_version() {
         for version in [4, 5] {
             let triggers = triggers(version);
-            let bytes = triggers.to_bytes().unwrap();
-            assert_eq!(Triggers::parse(&bytes, false).unwrap(), triggers);
+            let bytes = triggers.to_bytes(Context::default()).unwrap();
+            assert_eq!(
+                Triggers::parse(&bytes, Context::saved(false)).unwrap(),
+                triggers
+            );
         }
     }
 
@@ -492,19 +499,19 @@ pub(super) mod tests {
         want.string("mi_location").unwrap();
         want.u8(1);
         want.f32s(&[1.0, 2.0, 3.0]);
-        assert_eq!(w.0, want.0);
+        assert_eq!(w.buf, want.buf);
     }
 
     #[test]
     fn refuses_mismatched_values_and_fields() {
         let mut t = triggers(5);
         t.triggers[0].events[0].parameters[0].value = Value::String("1".into());
-        assert!(t.to_bytes().is_err());
+        assert!(t.to_bytes(Context::default()).is_err());
         let mut t = triggers(5);
         t.legacy = Some((String::new(), 0));
-        assert!(t.to_bytes().is_err());
-        let mut bytes = triggers(4).to_bytes().unwrap();
+        assert!(t.to_bytes(Context::default()).is_err());
+        let mut bytes = triggers(4).to_bytes(Context::default()).unwrap();
         bytes[12] = 3;
-        assert!(Triggers::parse(&bytes, false).is_err());
+        assert!(Triggers::parse(&bytes, Context::saved(false)).is_err());
     }
 }

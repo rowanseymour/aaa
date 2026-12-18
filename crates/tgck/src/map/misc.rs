@@ -3,11 +3,20 @@
 //!
 //! [`rmp.ksy`]: ../../../../docs/formats/rmp.ksy
 
-use crate::{Cursor, Result, Writer, check_version};
+use super::{SectionCodec, SectionName};
+use crate::{Context, Cursor, Result, Writer, check_version};
 
-/// Reads the MAP section.
-pub(super) fn parse_data_version(data: &[u8]) -> Result<u32> {
-    Cursor::whole(data, "MAP", |cur| cur.version("map data", 0..=0))
+/// The MAP section: the map resource's data version.
+impl SectionCodec for u32 {
+    const SECTION: SectionName = SectionName::Map;
+
+    fn parse(data: &[u8], ctx: Context) -> Result<Self> {
+        Cursor::whole_in(data, "MAP", ctx, |cur| cur.version("map data", 0..=0))
+    }
+
+    fn to_bytes(&self, _: Context) -> Result<Vec<u8>> {
+        Ok(self.to_le_bytes().to_vec())
+    }
 }
 
 /// The MISC_DATA section, the `misc_data` of `rmp.ksy`.
@@ -51,10 +60,15 @@ impl MiscData {
             Self::MIN_WORLD_VERSION..=u32::MAX,
         )
     }
+}
 
-    pub fn parse(data: &[u8], world_version: u32) -> Result<Self> {
-        Self::check_world(world_version)?;
-        Cursor::whole(data, "MISC_DATA", |cur| {
+impl SectionCodec for MiscData {
+    const SECTION: SectionName = SectionName::MiscData;
+    const IN_WORLD: bool = true;
+
+    fn parse(data: &[u8], ctx: Context) -> Result<Self> {
+        let world_version = Self::check_world(ctx.world_version())?;
+        Cursor::whole_in(data, "MISC_DATA", ctx, |cur| {
             Ok(MiscData {
                 used_names: cur.list(|cur| {
                     Ok(UsedName {
@@ -76,9 +90,9 @@ impl MiscData {
         })
     }
 
-    pub fn to_bytes(&self, world_version: u32) -> Result<Vec<u8>> {
-        Self::check_world(world_version)?;
-        let mut w = Writer::default();
+    fn to_bytes(&self, ctx: Context) -> Result<Vec<u8>> {
+        let world_version = Self::check_world(ctx.world_version())?;
+        let mut w = Writer::new_in(ctx);
         w.list("used names", &self.used_names, |w, used| {
             w.string(&used.name_list)?;
             w.u32(used.index);
@@ -103,7 +117,7 @@ impl MiscData {
                 })
             },
         )?;
-        Ok(w.0)
+        Ok(w.buf)
     }
 }
 
@@ -151,14 +165,20 @@ pub(super) mod tests {
     fn round_trips_misc_data() {
         for world_version in [LISTENS - 1, LISTENS, COUNTER] {
             let misc = misc(world_version);
-            let bytes = misc.to_bytes(world_version).unwrap();
-            assert_eq!(MiscData::parse(&bytes, world_version).unwrap(), misc);
+            let bytes = misc.to_bytes(Context::world(world_version, false)).unwrap();
+            assert_eq!(
+                MiscData::parse(&bytes, Context::world(world_version, false)).unwrap(),
+                misc
+            );
         }
         let mut no_counter = misc(COUNTER);
         no_counter.game_counter = Some(None);
-        let bytes = no_counter.to_bytes(COUNTER).unwrap();
+        let bytes = no_counter.to_bytes(Context::world(COUNTER, false)).unwrap();
         assert_eq!(bytes.last(), Some(&0));
-        assert_eq!(MiscData::parse(&bytes, COUNTER).unwrap(), no_counter);
+        assert_eq!(
+            MiscData::parse(&bytes, Context::world(COUNTER, false)).unwrap(),
+            no_counter
+        );
     }
 
     #[test]
@@ -167,29 +187,42 @@ pub(super) mod tests {
         let mut want = vec![0; 8];
         want.extend(string("snow"));
         want.extend([0; 4]);
-        let misc = MiscData::parse(&want, 27).unwrap();
+        let misc = MiscData::parse(&want, Context::world(27, false)).unwrap();
         assert_eq!(misc.active_weather, "snow");
         assert_eq!(misc.ui_script_listens, Some(vec![]));
         assert_eq!(misc.game_counter, None);
-        assert_eq!(misc.to_bytes(27).unwrap(), want);
+        assert_eq!(misc.to_bytes(Context::world(27, false)).unwrap(), want);
     }
 
     #[test]
     fn refuses_what_the_version_lacks() {
-        assert!(misc(COUNTER).to_bytes(COUNTER - 1).is_err());
-        assert!(misc(LISTENS - 1).to_bytes(LISTENS).is_err());
-        let bytes = misc(LISTENS - 1).to_bytes(LISTENS - 1).unwrap();
-        assert!(MiscData::parse(&bytes, LISTENS).is_err(), "too short");
         assert!(
-            MiscData::parse(&bytes, 17).is_err(),
+            misc(COUNTER)
+                .to_bytes(Context::world(COUNTER - 1, false))
+                .is_err()
+        );
+        assert!(
+            misc(LISTENS - 1)
+                .to_bytes(Context::world(LISTENS, false))
+                .is_err()
+        );
+        let bytes = misc(LISTENS - 1)
+            .to_bytes(Context::world(LISTENS - 1, false))
+            .unwrap();
+        assert!(
+            MiscData::parse(&bytes, Context::world(LISTENS, false)).is_err(),
+            "too short"
+        );
+        assert!(
+            MiscData::parse(&bytes, Context::world(17, false)).is_err(),
             "not read from MISC_DATA"
         );
     }
 
     #[test]
     fn reads_small_sections() {
-        assert_eq!(parse_data_version(&[0; 4]).unwrap(), 0);
-        assert!(parse_data_version(&[1, 0, 0, 0]).is_err());
-        assert!(parse_data_version(&[0; 5]).is_err());
+        assert_eq!(u32::parse(&[0; 4], Context::default()).unwrap(), 0);
+        assert!(u32::parse(&[1, 0, 0, 0], Context::default()).is_err());
+        assert!(u32::parse(&[0; 5], Context::default()).is_err());
     }
 }

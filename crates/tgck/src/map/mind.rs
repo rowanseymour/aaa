@@ -597,7 +597,7 @@ mod tests {
     fn round_trip(mind: &Mind, organization: bool) {
         let mut w = Writer::default();
         mind.write(&mut w).unwrap();
-        let bytes = w.0;
+        let bytes = w.buf;
         let mut cur = Cursor::new(&bytes);
         assert_eq!(&Mind::parse(&mut cur, organization).unwrap(), mind);
         assert!(cur.at_end());
@@ -611,7 +611,7 @@ mod tests {
         w.u32(0);
         w.string("layout_id").unwrap();
         w.strings("slots", &["a".into(), String::new()]).unwrap();
-        layout.layout = Some(w.0);
+        layout.layout = Some(w.buf);
         let mut old = Command::new("move");
         (old.version, old.option, old.formation, old.property) = (0, None, None, None);
         vec![layout, old]

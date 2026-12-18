@@ -156,10 +156,10 @@ mod tests {
     fn round_trip(s: &ReactiveScenery) -> Vec<u8> {
         let mut w = Writer::default();
         s.write(&mut w).unwrap();
-        let mut cur = Cursor::new(&w.0);
+        let mut cur = Cursor::new(&w.buf);
         assert_eq!(&ReactiveScenery::parse(&mut cur).unwrap(), s);
         cur.finish("scenery").unwrap();
-        w.0
+        w.buf
     }
 
     #[test]
@@ -200,6 +200,6 @@ mod tests {
     fn rejects_unknown_parts() {
         let mut w = Writer::default();
         [0, 4, 4].iter().for_each(|&v| w.u32(v));
-        assert!(ReactiveScenery::parse(&mut Cursor::new(&w.0)).is_err());
+        assert!(ReactiveScenery::parse(&mut Cursor::new(&w.buf)).is_err());
     }
 }

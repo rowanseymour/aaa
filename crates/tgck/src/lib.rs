@@ -74,6 +74,7 @@ pub(crate) struct Context {
 
 impl Context {
     /// A saved game's if `saved`, with no world version.
+    #[cfg(test)]
     pub(crate) fn saved(saved: bool) -> Self {
         Context {
             saved,
@@ -86,6 +87,15 @@ impl Context {
             saved,
             world_version: Some(world_version),
         }
+    }
+    /// The world version the data is read or written in.
+    ///
+    /// # Panics
+    /// If it wasn't given one, which is a bug in the reader or writer that
+    /// made the context, not bad data.
+    pub(crate) fn world_version(&self) -> u32 {
+        self.world_version
+            .expect("data in a world-versioned layout has a world version")
     }
 }
 
@@ -114,15 +124,10 @@ impl<'a> Cursor<'a> {
         cur.finish(what)?;
         Ok(value)
     }
-    /// The world version the data was read in.
-    ///
-    /// # Panics
-    /// If the cursor wasn't given one, which is a bug in the reader that
-    /// made it, not bad data.
+    /// The world version the data was read in; see
+    /// [`Context::world_version`].
     pub(crate) fn world_version(&self) -> u32 {
-        self.ctx
-            .world_version
-            .expect("a cursor reading world-versioned data has a world version")
+        self.ctx.world_version()
     }
     /// The text a saved game keeps after a string id the player is shown,
     /// `id`; None in a map, or for an empty id.
@@ -287,9 +292,30 @@ impl<'a> Cursor<'a> {
 
 /// The inverse of [`Cursor`].
 #[derive(Default)]
-pub(crate) struct Writer(pub(crate) Vec<u8>);
+pub(crate) struct Writer {
+    pub(crate) buf: Vec<u8>,
+    /// What the data will be read in, as [`Cursor::ctx`].
+    pub(crate) ctx: Context,
+}
 
 impl Writer {
+    /// A writer of data that will be read in `ctx`.
+    pub(crate) fn new_in(ctx: Context) -> Self {
+        Writer {
+            buf: Vec::new(),
+            ctx,
+        }
+    }
+    /// A writer of a map's data in a world of `world_version`.
+    #[cfg(test)]
+    pub(crate) fn in_world(world_version: u32) -> Self {
+        Writer::new_in(Context::world(world_version, false))
+    }
+    /// The world version the data will be read in; see
+    /// [`Context::world_version`].
+    pub(crate) fn world_version(&self) -> u32 {
+        self.ctx.world_version()
+    }
     /// The inverse of [`Cursor::shown`]: `text` after the id `id`, which
     /// is never followed by text when it's empty.
     pub(crate) fn shown(&mut self, id: &str, text: Option<&str>) -> Result<()> {
@@ -302,10 +328,10 @@ impl Writer {
         }
     }
     pub(crate) fn bytes(&mut self, b: &[u8]) {
-        self.0.extend_from_slice(b);
+        self.buf.extend_from_slice(b);
     }
     pub(crate) fn u8(&mut self, v: u8) {
-        self.0.push(v);
+        self.buf.push(v);
     }
     /// The inverse of [`Cursor::bool`].
     pub(crate) fn bool(&mut self, v: bool) {
@@ -333,7 +359,7 @@ impl Writer {
         let n = s.encode_utf16().count();
         let len = u16::try_from(n)
             .map_err(|_| Error::Unwritable(format!("{n} UTF-16 units in a string")))?;
-        self.0.reserve(2 + 2 * n);
+        self.buf.reserve(2 + 2 * n);
         self.u16(len);
         s.encode_utf16().for_each(|u| self.u16(u));
         Ok(())
@@ -783,7 +809,7 @@ pub(crate) mod tests {
         assert_eq!(crate::Cursor::new(&bytes).string().unwrap(), s);
         let mut w = crate::Writer::default();
         w.string(s).unwrap();
-        assert_eq!(w.0, bytes);
+        assert_eq!(w.buf, bytes);
 
         // An unpaired surrogate can't be held in a `String`.
         let bad = [1, 0, 0x00, 0xd8];

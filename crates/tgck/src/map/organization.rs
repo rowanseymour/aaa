@@ -259,6 +259,12 @@ impl Organization {
 }
 
 impl Damage {
+    /// The world versions from which the tail is a [`DamageTail::Byte`], a
+    /// [`DamageTail::Word`] and [`DamageTail::Words`].
+    const BYTE_WORLD_VERSION: u32 = 15;
+    const WORD_WORLD_VERSION: u32 = 18;
+    const WORDS_WORLD_VERSION: u32 = 20;
+
     fn parse(cur: &mut Cursor) -> Result<Self> {
         let world_version = cur.world_version();
         Ok(Damage {
@@ -268,9 +274,9 @@ impl Damage {
             amount: cur.f32()?,
             time: cur.f32()?,
             tail: match world_version {
-                ..15 => DamageTail::None,
-                15..18 => DamageTail::Byte(cur.u8()?),
-                18..20 => DamageTail::Word(cur.u32()?),
+                ..Self::BYTE_WORLD_VERSION => DamageTail::None,
+                Self::BYTE_WORLD_VERSION..Self::WORD_WORLD_VERSION => DamageTail::Byte(cur.u8()?),
+                Self::WORD_WORLD_VERSION..Self::WORDS_WORLD_VERSION => DamageTail::Word(cur.u32()?),
                 _ => DamageTail::Words([cur.u32()?, cur.u32()?]),
             },
         })
@@ -282,11 +288,18 @@ impl Damage {
         w.string(&self.name)?;
         w.f32(self.amount);
         w.f32(self.time);
-        match self.tail {
-            DamageTail::None => {}
-            DamageTail::Byte(b) => w.u8(b),
-            DamageTail::Word(v) => w.u32(v),
-            DamageTail::Words(vs) => vs.iter().for_each(|&v| w.u32(v)),
+        match (self.tail, w.world_version()) {
+            (DamageTail::None, ..Self::BYTE_WORLD_VERSION) => {}
+            (DamageTail::Byte(b), Self::BYTE_WORLD_VERSION..Self::WORD_WORLD_VERSION) => w.u8(b),
+            (DamageTail::Word(v), Self::WORD_WORLD_VERSION..Self::WORDS_WORLD_VERSION) => w.u32(v),
+            (DamageTail::Words(vs), Self::WORDS_WORLD_VERSION..) => {
+                vs.iter().for_each(|&v| w.u32(v));
+            }
+            (tail, world_version) => {
+                return Err(Error::Unwritable(format!(
+                    "damage tail {tail:?} in world version {world_version}"
+                )));
+            }
         }
         Ok(())
     }
@@ -373,15 +386,18 @@ mod tests {
         // World version 16 keeps a byte at the end of each damage.
         for version in 0..=Organization::MAX_VERSION {
             let org = empty(version);
-            let mut w = Writer::default();
+            let mut w = Writer::in_world(16);
             org.write(&mut w).unwrap();
-            let mut cur = Cursor::in_world(&w.0, 16);
+            let mut cur = Cursor::in_world(&w.buf, 16);
             assert_eq!(Organization::parse(&mut cur).unwrap(), org);
             assert!(cur.at_end(), "version {version}");
         }
         let mut wrong = empty(8);
         wrong.hq = Some(3);
-        assert!(wrong.write(&mut Writer::default()).is_err(), "no hq in v8");
+        assert!(
+            wrong.write(&mut Writer::in_world(16)).is_err(),
+            "no hq in v8"
+        );
     }
 
     #[test]
@@ -397,11 +413,15 @@ mod tests {
                 old: None,
                 damages: Some(vec![damage(tail)]),
             };
-            let mut w = Writer::default();
+            let mut w = Writer::in_world(world_version);
             element.write(&mut w).unwrap();
-            let mut cur = Cursor::in_world(&w.0, world_version);
+            let mut cur = Cursor::in_world(&w.buf, world_version);
             assert_eq!(ElementState::parse(&mut cur).unwrap(), element);
             assert!(cur.at_end());
+            assert!(
+                element.write(&mut Writer::in_world(16)).is_err(),
+                "a tail world version 16 doesn't have"
+            );
         }
         let old = ElementState {
             version: 0,
@@ -411,6 +431,6 @@ mod tests {
         };
         let mut w = Writer::default();
         old.write(&mut w).unwrap();
-        assert_eq!(w.0, [0, 0, 0, 0, 1]);
+        assert_eq!(w.buf, [0, 0, 0, 0, 1]);
     }
 }
