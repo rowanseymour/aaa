@@ -932,7 +932,7 @@ tags = ["code", "data", "guess"]
 text = '''
 Who tells it: only the `Ability` script command, `Ability <name> <ability> <target>`: the thing with that name (the name maps give things, as triggers use them) is to use the ability definition with that id on the thing named `<target>`. The target is always a thing, never a place.
 - No trigger effect gives it (`ability_used_by_kingdom_...` uses a side's special operation, `actor_performs_command_...` a command; a building refuses `bombard`, [triggers](triggers.toml#orders)).
-- It's a developer's command: it does nothing unless the `DevMode` user setting is on (off by default; the shipped hotkeys toggle it with Ctrl+M), and in a multiplayer match only for a player whose name starts with `%`.
+- It's a developer command, and the retail games never let those run, so to a player it doesn't exist ([script commands](script-commands.toml#dev-only)).
 - No shipped AA or Kohan II map, script or interface file gives it, so in shipped play the Normandy bunkers fire only their `[DefenderComponent]` weapon (range 25, recharge 15, not flagged `bombard`). Kohan II has the same command.
 '''
 

@@ -122,7 +122,7 @@ id = "when-constructed"
 tags = ["code", "data"]
 text = '''
 `View` `WhenConstructed` plays for a unit or a building whenever it is in the world complete, not only when a building is finished:
-- as it is made, however it is made (placed by a trigger or the console, recruited, delivered, summoned, a placeholder's replacement), unless it is made as a construction site;
+- as it is made, however it is made (placed by a trigger or the editor, recruited, delivered, summoned, a placeholder's replacement), unless it is made as a construction site;
 - for a site, when its construction is finished ([construction](construction.toml#the-site));
 - when a packing or unpacking building, or an upgrade, hands over to its new form, for the new form;
 - as a map loads, new or saved, for every unit and building in it that isn't a site still being built ([Ground decals](#decals-not-saved) has the timing).

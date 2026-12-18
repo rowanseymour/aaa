@@ -59,6 +59,9 @@ pub enum Refused {
     NotInMatch,
     /// It's done only in a match no other machine shares.
     Shared,
+    /// It's a cheat, which the driving port takes only with `--dev`: the
+    /// request, by name.
+    Cheat { request: &'static str },
     /// The request itself is malformed.
     BadRequest { why: String },
     /// Anything else that can't be done, and why.
@@ -84,6 +87,7 @@ impl std::fmt::Display for Refused {
             Refused::Unknown { thing } => write!(f, "the player knows of no {thing}"),
             Refused::NotInMatch => write!(f, "only during a match"),
             Refused::Shared => write!(f, "only in a match no other machine shares"),
+            Refused::Cheat { request } => write!(f, "{request} is a cheat, only with --dev"),
             Refused::BadRequest { why } | Refused::Other { why } => write!(f, "{why}"),
         }
     }

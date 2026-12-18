@@ -3,7 +3,7 @@
 it as a player would, then quits and says how it ended.
 
     tools/play.py MAP [--game aa|k2] [--data DIR] [--seed N]
-                  [--hud modern|original] [--realtime] [--limit SECONDS]
+                  [--hud modern|original] [--realtime] [--limit SECONDS] [--dev]
     tools/play.py --load SAVE [...]
 
 Requests come on stdin, a JSON object a line, naming one of Match's
@@ -25,7 +25,10 @@ As a module, Match is the same requests as methods:
 
 The game folder comes from --data, else AA_INSTALL (or K2_INSTALL for K2).
 It plays the game through its driving port, which offers only what a
-player has.
+player has, so a run proves a map can be played fairly. With --dev, the
+game also takes the port's cheats, for setting a scenario up, and they're
+requests too: create, objects, triggers, play_as and decide, and look's
+hidden.
 The match stays paused between requests, and plays on only while a request
 waits on it, unless --realtime has it play on in real time throughout.
 A match that ends with the player not winning leaves a screenshot, a save
@@ -57,6 +60,10 @@ MIN_STEP = 0.1
 SHOWN_WITHIN = 5
 # Game seconds `wait` allows for what it waits on unless told otherwise.
 WAIT_LIMIT = 60
+# Game seconds something of the player's that's moving stays in one place
+# before it's taken as stuck, without the cheat that says what's stuck:
+# long, since look can't tell a regiment held up from one standing to fight.
+STUCK_AFTER = 60
 # Where beside a place to click, in metres, when something stands on it:
 # the place itself, then a ring around it, then a wider one.
 BESIDE = [(0, 0)] + [(round(r * math.cos(a * math.pi / 4), 1), round(r * math.sin(a * math.pi / 4), 1))
@@ -135,31 +142,35 @@ class Match:
     of it; a place is [x, y] in metres."""
 
     def __init__(self, map=None, game="aa", data=None, seed=1, load=None,
-                 hud="modern", realtime=False, limit=None, poll=0.1, script=None):
+                 hud="modern", realtime=False, limit=None, poll=0.1, dev=False,
+                 headless=True, features=(), args=()):
         data = data or os.environ.get(f"{game.upper()}_INSTALL")
         if not data:
             raise Failed(f"no game folder: give data or set {game.upper()}_INSTALL")
         if (map is None) == (load is None):
             raise Failed("takes a map or a save to load, not both")
-        self.realtime, self.limit, self.poll = realtime, limit, poll
+        self.realtime, self.limit, self.poll, self.dev = realtime, limit, poll, dev
         self.ended = None
-        if subprocess.run(["cargo", "build", "--release", "--quiet", "-p", game],
+        # Where each of the player's things that's moving stands, and since
+        # when, by id, for telling it's stuck from look alone.
+        self.stood = {}
+        build = ["--features", ",".join(features)] if features else []
+        if subprocess.run(["cargo", "build", "--release", "--quiet", "-p", game, *build],
                           cwd=ROOT, stdout=sys.stderr).returncode:
             raise Failed(f"couldn't build {game}")
         self.scratch = Path(tempfile.mkdtemp(prefix="play-"))
         # A save keeps its own map and chances.
         match = ["--load", Path(load).resolve()] if load else [map, "--seed", str(seed)]
-        if script:
-            # Console lines for setting a test up, with the developing verbs
-            # they often need, which no request offers.
-            (self.scratch / "script.txt").write_text("\n".join(script) + "\n")
-            match += ["--dev", "--exec", self.scratch / "script.txt"]
+        if dev:
+            match.append("--dev")
+        if headless:
+            match.append("--headless")
         port = free_port()
         (self.scratch / "options.toml").write_text(f'hud = "{hud}"\n')
         self.log = open(self.scratch / "game.log", "w")
         self.game = subprocess.Popen(
-            [ROOT / "target/release" / game, os.path.expanduser(data), *match,
-             "--headless", "--drive", str(port),
+            [ROOT / "target/release" / game, os.path.expanduser(data), *match, *args,
+             "--drive", str(port),
              "--options", self.scratch / "options.toml"],
             cwd=ROOT, stdout=self.log, stderr=subprocess.STDOUT,
         )
@@ -178,19 +189,20 @@ class Match:
     def __exit__(self, *_):
         self.close()
 
-    def look(self):
+    def look(self, hidden=False):
         """What the player can see, as the game's `look` says it: the time,
         the kingdom played, the camera, resources, objectives, what's been
         said since the last look, what's selected, the buttons, each with
         its id and, if it can't do anything now, why it's dimmed, and the
-        things the player knows of, each with whether it's the player's."""
-        seen = self._seen()
+        things the player knows of, each with whether it's the player's.
+        With hidden, a cheat, also what the fog hides."""
+        seen = self._seen(hidden)
         seen["said"], self.port.heard = self.port.heard, []
         return seen
 
-    def _seen(self):
+    def _seen(self, hidden=False):
         """What `look` says, keeping what's been said for the next look."""
-        seen = self.port.ask("look")
+        seen = self.port.ask("look", **({"hidden": True} if hidden else {}))
         for thing in seen["things"]:
             thing["mine"] = thing["section"] == "mine"
             thing["x"], thing["y"] = thing["at"]
@@ -315,6 +327,43 @@ class Match:
         """The game time, in seconds."""
         return self._seen()["time"]
 
+    # Cheats, which the game takes only with dev.
+
+    def create(self, template, at=None, kingdom=None):
+        """Raises an organization of a template at a place, or where the
+        camera points, for a kingdom by id or name, or the one played.
+        Answers with what was raised, its id among it."""
+        fields = {"template": template}
+        if at is not None:
+            fields["at"] = list(at)
+        if kingdom is not None:
+            fields["kingdom"] = kingdom
+        return self.port.ask("create", **fields)
+
+    def objects(self):
+        """Everything on the map, fog or not."""
+        return self.port.ask("objects")
+
+    def triggers(self, id=None):
+        """The map's triggers, or the one with an id with its events,
+        conditions and effects."""
+        return self.port.ask("triggers", **({} if id is None else {"id": id}))
+
+    def play_as(self, kingdom):
+        """Plays as another kingdom, by id or name, from here on."""
+        self.port.ask("play_as", kingdom=kingdom)
+        self.kingdom = self._seen()["kingdom"]
+        self.stood = {}
+
+    def decide(self, kingdom, won=True):
+        """Has a kingdom, by id or name, win the match, or lose it."""
+        return self.port.ask("decide", kingdom=kingdom, won=won)
+
+    def perf(self, clear=False):
+        """How long the match's frames and ticks have taken, in words; with
+        clear, starts timing again."""
+        return self.port.ask("perf", **({"clear": True} if clear else {}))
+
     def check(self):
         """Raises Ended once the mission is over."""
         if self.ended:
@@ -334,13 +383,15 @@ class Match:
         self.ended = {"outcome": outcome, "won": won, "time": at}
         raise Ended(self.ended)
 
-    def close(self):
-        """Quits the game, leaving what to look into a match not won with."""
+    def close(self, leave=None):
+        """Quits the game, leaving what to look into a match with, unless
+        told not to: by default, if it wasn't won."""
         port = getattr(self, "port", None)
-        won = bool(self.ended and self.ended["won"])
+        if leave is None:
+            leave = not (self.ended and self.ended["won"])
         left = []
         if port:
-            for request, name in () if won else (("screenshot", "ended.png"), ("save", "ended.RSG")):
+            for request, name in (("screenshot", "ended.png"), ("save", "ended.RSG")) if leave else ():
                 path = self.scratch / name
                 try:
                     port.ask(request, file=str(path))
@@ -359,7 +410,7 @@ class Match:
             self.game.kill()
             status = self.game.wait()
         self.log.close()
-        if won:
+        if not leave:
             shutil.rmtree(self.scratch, ignore_errors=True)
             return
         if status:
@@ -398,9 +449,29 @@ class Match:
                 step = max(MIN_STEP, min(STEP, until - now))
                 if self.port.ask("advance", seconds=round(step, 3))["time"] <= now:
                     raise stopped
-            stuck = self.port.ask("stuck")
+            stuck = self._stuck()
             if stuck:
-                self._end("stuck:\n" + "\n".join(s["how"] for s in stuck), self.now())
+                self._end("stuck:\n" + "\n".join(stuck), self.now())
+
+    def _stuck(self):
+        """What's stuck, a line each: as the cheat says, with dev; without,
+        the player's things look shows moving that haven't left where they
+        stand for STUCK_AFTER game seconds."""
+        if self.dev:
+            return [s["how"] for s in self.port.ask("stuck")]
+        seen = self._seen()
+        now, stuck, stood = seen["time"], [], {}
+        for thing in seen["things"]:
+            if not (thing["mine"] and thing["moving"]):
+                continue
+            at, since = self.stood.get(thing["id"], (None, now))
+            since = since if at == thing["at"] else now
+            stood[thing["id"]] = (thing["at"], since)
+            if now - since >= STUCK_AFTER:
+                stuck.append(f'{thing["template"]} {thing["id"]} moving at {thing["x"]:.1f} '
+                             f'{thing["y"]:.1f} since {since:.1f} without leaving it')
+        self.stood = stood
+        return stuck
 
     def _click_on(self, mouse, at, held=()):
         """Clicks a thing or place on the map, as a person would: a place
@@ -595,20 +666,23 @@ def connect(port, game):
 
 # The requests stdin can make: Match's, by name.
 REQUESTS = {"look", "select", "move", "attack", "order", "recruit", "build", "research",
-            "click", "press", "key", "wait"}
+            "click", "press", "key", "wait", "perf"}
+# Those it can make of a game run with dev.
+CHEATS = {"create", "objects", "triggers", "play_as", "decide"}
 
 
 def serve(match, lines, out):
     """Answers requests, a JSON object a line, until the mission ends or
     they do."""
+    requests = REQUESTS | (CHEATS if match.dev else set())
     for line in lines:
         if not line.strip():
             continue
         try:
             asked = json.loads(line)
             name = asked.pop("request", None)
-            if name not in REQUESTS:
-                raise Failed(f"no request {name!r}; there are {', '.join(sorted(REQUESTS))}")
+            if name not in requests:
+                raise Failed(f"no request {name!r}; there are {', '.join(sorted(requests))}")
             match.check()
             answer = {"answer": getattr(match, name)(**asked)}
         except Ended as e:
@@ -643,11 +717,14 @@ def main():
                         help="play on in real time, rather than only while a request waits")
     parser.add_argument("--limit", type=float, metavar="SECONDS",
                         help="end the mission after this much game time")
+    parser.add_argument("--dev", action="store_true",
+                        help="let the game take cheats, for setting a scenario up; "
+                             "leave it off to prove a map can be played fairly")
     args = parser.parse_args()
     try:
         match = Match(args.map, game=args.game, data=args.data, seed=args.seed,
                       load=args.load, hud=args.hud, realtime=args.realtime,
-                      limit=args.limit)
+                      limit=args.limit, dev=args.dev)
     except Failed as e:
         sys.exit(f"play.py: {e}")
     with match:

@@ -1,6 +1,9 @@
 //! What the driving port is asked, and what it answers: only what a person
 //! playing has, so a script can't skip the interface or see through the
-//! fog by mistake. A request is a JSON object naming it, such as
+//! fog by mistake, unless the game runs with `--dev`, when it also takes
+//! cheats for setting a scenario up, such as raising things anywhere.
+//! Without it, a cheat is refused as one, so a pure test can't use one by
+//! mistake. A request is a JSON object naming it, such as
 //! `{"request": "press", "button": "action.recruit"}`, and is answered with
 //! `{"ok": ...}`, or with a refusal, whose `error` is its kind, such as
 //! `{"error": "dimmed", "button": ..., "why": ...}`.
@@ -50,8 +53,12 @@ pub(super) enum Request {
     },
     /// Presses a key as a hotkey file writes it, such as `esc`.
     Key { key: String },
-    /// What the screen shows.
-    Look {},
+    /// What the screen shows; with `hidden`, a cheat, also what the fog
+    /// hides.
+    Look {
+        #[serde(default)]
+        hidden: bool,
+    },
     /// The buttons on screen.
     Ui {},
     /// Pauses the match, or plays it on.
@@ -60,14 +67,63 @@ pub(super) enum Request {
     Advance { seconds: f32 },
     /// Whether the match is over, and how it's come out.
     Outcome {},
-    /// The units stuck where they stand.
-    Stuck {},
+    /// How long the match's frames and ticks have taken, as the console's
+    /// `perf` says it; with `clear`, starts timing again.
+    Perf {
+        #[serde(default)]
+        clear: bool,
+    },
     /// Saves the match to a file, as the game menu's Save would.
     Save { file: String },
     /// Saves what the screen shows to a PNG file, replying once it's written.
     Screenshot { file: String },
     /// Ends the program, as the game menu's Quit would.
     Quit {},
+
+    // Cheats, taken only with --dev.
+    /// Raises an organization of a template for a kingdom, or the one
+    /// played, at a place, or where the camera points, answering with a
+    /// [`play::Raised`].
+    Create {
+        template: String,
+        #[serde(default)]
+        at: Option<[f32; 2]>,
+        #[serde(default)]
+        kingdom: Option<Kingdom>,
+    },
+    /// Everything on the map, fog or not, as [`play::Object`]s.
+    Objects {},
+    /// The map's triggers, or one in full, as [`play::Trigger`]s.
+    Triggers {
+        #[serde(default)]
+        id: Option<u32>,
+    },
+    /// Plays as another kingdom from here on.
+    PlayAs { kingdom: Kingdom },
+    /// Has a kingdom win the match, or lose it, answering with how it's
+    /// come out.
+    Decide { kingdom: Kingdom, won: bool },
+    /// The units that have had a route for a while without leaving where
+    /// they stand, as [`watch::Stuck`]s.
+    Stuck {},
+}
+
+/// A kingdom, by id or by name.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub(super) enum Kingdom {
+    Id(u32),
+    Name(String),
+}
+
+impl Kingdom {
+    fn id(&self, world: &World) -> Result<u32, String> {
+        let sim = &world.resource::<crate::Sim>().0;
+        match self {
+            Kingdom::Id(id) => play::kingdom(sim, &id.to_string()),
+            Kingdom::Name(name) => play::kingdom(sim, name),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
@@ -124,6 +180,20 @@ impl Request {
     fn in_match(&self) -> bool {
         !self.on_screen() && !matches!(self, Request::Key { .. } | Request::Quit {})
     }
+
+    /// Its name, if it's a cheat.
+    fn cheat(&self) -> Option<&'static str> {
+        Some(match self {
+            Request::Look { hidden: true } => "look",
+            Request::Create { .. } => "create",
+            Request::Objects {} => "objects",
+            Request::Triggers { .. } => "triggers",
+            Request::PlayAs { .. } => "play_as",
+            Request::Decide { .. } => "decide",
+            Request::Stuck {} => "stuck",
+            _ => return None,
+        })
+    }
 }
 
 /// Carries out a request, answering with what it found, if anything.
@@ -131,6 +201,11 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
     let request = Request::parse(line)?;
     if (world.get_resource::<Orders>()).is_some_and(Orders::multiplayer) {
         return Err(Refused::Shared);
+    }
+    if let Some(request) = request.cheat()
+        && !world.get_resource::<crate::Dev>().is_some_and(|d| d.0)
+    {
+        return Err(Refused::Cheat { request });
     }
     let playing =
         (world.get_resource::<State<Screen>>()).is_some_and(|s| *s.get() == Screen::Match);
@@ -177,7 +252,7 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
             interface::aim(world, click)?;
         }
         Request::Key { key } => interface::key(world, &key)?,
-        Request::Look {} => return Ok(data(&look::Look::of(world, false, false)?)),
+        Request::Look { hidden } => return Ok(data(&look::Look::of(world, false, hidden)?)),
         Request::Ui {} => return Ok(data(&interface::ui(world))),
         Request::Pause { paused } => {
             interface::game_pause(world, &[if paused { "1" } else { "0" }])?;
@@ -190,10 +265,38 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
             let sim = &world.resource::<crate::Sim>().0;
             return Ok(data(&play::Outcome::of(sim)));
         }
-        Request::Stuck {} => return Ok(data(&watch::stuck_units(world))),
+        Request::Perf { clear: true } => crate::perf::clear(world),
+        Request::Perf { clear: false } => return Ok(data(&crate::perf::report(world))),
         Request::Save { file } => _ = play::save(world, &[&file])?,
         Request::Screenshot { file } => _ = interface::screenshot(world, &[&file])?,
         Request::Quit {} => _ = world.write_message(AppExit::Success),
+        Request::Create {
+            template,
+            at,
+            kingdom,
+        } => {
+            let ground = &world.resource::<crate::Loaded>().map.ground;
+            let at = at.map(|at| super::camera::on_map(ground, at)).transpose()?;
+            let owner = kingdom.map(|k| k.id(world)).transpose()?;
+            return Ok(data(&play::raise(world, &template, at, owner)?));
+        }
+        Request::Objects {} => return Ok(data(&play::objects(&world.resource::<crate::Sim>().0))),
+        Request::Triggers { id } => {
+            return Ok(data(&play::triggers(
+                &world.resource::<crate::Sim>().0,
+                id,
+            )?));
+        }
+        Request::PlayAs { kingdom } => {
+            let id = kingdom.id(world)?;
+            play::play_as(world, id);
+            settle(world);
+        }
+        Request::Decide { kingdom, won } => {
+            let id = kingdom.id(world)?;
+            return Ok(data(&play::decide(world, id, won)?));
+        }
+        Request::Stuck {} => return Ok(data(&watch::stuck_units(world))),
     }
     Ok("null".into())
 }
@@ -235,12 +338,12 @@ mod tests {
         );
         assert_eq!(
             Request::parse(r#"{"request":"look"}"#),
-            Ok(Request::Look {})
+            Ok(Request::Look { hidden: false })
         );
         for wrong in [
             r#"{"request":"move","things":[1]}"#,
             r#"{"request":"press"}"#,
-            r#"{"request":"look","hidden":true}"#,
+            r#"{"request":"look","seen":true}"#,
             "look",
         ] {
             let refused = Request::parse(wrong);
@@ -279,6 +382,45 @@ mod tests {
         let (_host, joined, _) = crate::orders::testing::joined(&[1]);
         world.insert_resource(joined);
         assert_eq!(run(&mut world, r#"{"request":"ui"}"#), Err(Refused::Shared));
+    }
+
+    #[test]
+    fn a_cheat_is_refused_as_one_without_dev() {
+        let mut world = World::new();
+        world.insert_resource(State::new(Screen::Match));
+        world.insert_resource(crate::Sim(crate::orders::testing::fresh()));
+        for (line, request) in [
+            (r#"{"request":"objects"}"#, "objects"),
+            (r#"{"request":"look","hidden":true}"#, "look"),
+            (r#"{"request":"decide","kingdom":"2","won":true}"#, "decide"),
+            (r#"{"request":"stuck"}"#, "stuck"),
+        ] {
+            assert_eq!(run(&mut world, line), Err(Refused::Cheat { request }));
+        }
+        assert_eq!(
+            reply(run(&mut world, r#"{"request":"objects"}"#)),
+            r#"{"error":"cheat","request":"objects"}"#
+        );
+        world.insert_resource(crate::Dev(true));
+        let objects = run(&mut world, r#"{"request":"objects"}"#).unwrap();
+        assert!(objects.starts_with(r#"[{"kind":"organization","template":"squad","id":1,"#));
+    }
+
+    #[test]
+    fn a_kingdom_is_named_by_id_or_name() {
+        assert_eq!(
+            Request::parse(r#"{"request":"play_as","kingdom":782}"#),
+            Ok(Request::PlayAs {
+                kingdom: Kingdom::Id(782)
+            })
+        );
+        assert_eq!(
+            Request::parse(r#"{"request":"decide","kingdom":"kingdom_1","won":false}"#),
+            Ok(Request::Decide {
+                kingdom: Kingdom::Name("kingdom_1".into()),
+                won: false
+            })
+        );
     }
 
     #[test]

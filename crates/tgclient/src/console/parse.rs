@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 
-use crate::{Raising, Selection, Sim};
+use crate::{Raising, Sim};
 
 use super::Console;
 use super::verbs::{VERBS, find};
@@ -81,28 +81,6 @@ pub(super) fn verb_names(_: &World) -> Vec<String> {
 pub(super) fn raisable(world: &World) -> Vec<String> {
     let templates = world.resource::<Raising>().0.templates();
     templates.iter().map(|t| t.to_string()).collect()
-}
-
-/// The templates the selected building lists.
-pub(super) fn listed_templates(world: &World) -> Vec<String> {
-    let sim = &world.resource::<Sim>().0;
-    let building = world.resource::<Selection>().building();
-    let template = building.map_or("", |b| sim.buildings[b].template.as_str());
-    let raising = &world.resource::<Raising>().0;
-    raising
-        .list(template)
-        .iter()
-        .map(|t| t.to_string())
-        .collect()
-}
-
-/// The technologies the selected building lists.
-pub(super) fn listed_research(world: &World) -> Vec<String> {
-    let sim = &world.resource::<Sim>().0;
-    let building = world.resource::<Selection>().building();
-    (building.map_or(&[][..], |b| sim.research_list(b)).iter())
-        .map(|r| r.technology.to_string())
-        .collect()
 }
 
 pub(super) fn kingdoms(world: &World) -> Vec<String> {

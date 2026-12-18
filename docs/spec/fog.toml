@@ -249,7 +249,7 @@ title = "The fog cheat"
 [[topic.rule]]
 id = "fog-cheat"
 tags = ["code", "data"]
-text = '''The developer hotkey bound to `Fog` (Ctrl+W in the dev key map) toggles fog off and on for the screen, if cheats are allowed (`AllowCheats`) and the game is single player.'''
+text = '''The fog cheat (`enigma` in AA, `lasik` in Kohan II; [script commands](script-commands.toml#cheat-words)) toggles fog off and on for the screen, if cheats are allowed (`AllowCheats`) and the game is single player.'''
 
 [[topic.rule]]
 id = "fog-cheat-display-only"

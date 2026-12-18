@@ -2,7 +2,6 @@
 
 use bevy::prelude::*;
 
-use crate::actions::Aim;
 use crate::{Orders, Screen, Sim};
 
 use super::camera::{camera, look_at, pitch, with_camera, yaw, zoom};
@@ -11,14 +10,12 @@ use super::interface::{
     skip_cutscene, slide, toggle_uvar, ui, ui_scale, ui_tint, wait,
 };
 use super::look::look;
-use super::parse::{commands, kingdoms, listed_research, listed_templates, raisable, verb_names};
+use super::parse::{commands, kingdoms, raisable, verb_names};
 use super::play::{
-    advance, air_attack, air_recon, attach, attach_hero, build, building_order, commission, create,
-    decide, destroy_selected, detach_hero, disband, escort, heroes, objectives, objects, order,
-    outcome, placement_kingdom, player_kingdom, record, repair, research, resources, save, select,
-    settlements, stranded, sun, tell_ability, triggers, unpack, use_faction_ability,
+    advance, create, destroy_selected, heroes, objectives, outcome, placement_kingdom,
+    player_kingdom, record, resources, save, settlements, stranded, sun, tell_ability,
 };
-use super::watch::{stuck, trace};
+use super::watch::trace;
 use super::world_war::world_war;
 use super::{Console, MAX_DEPTH, Step};
 
@@ -279,62 +276,6 @@ pub(crate) const VERBS: &[Verb] = &[
     )
     .in_match(),
     verb(
-        "missionwon",
-        "kingdom",
-        "has a kingdom, by name or id, win the match",
-        |world, args, _| decide(world, args, true),
-    )
-    .dev()
-    .in_match(),
-    verb(
-        "missionlost",
-        "kingdom",
-        "has a kingdom, by name or id, lose the match",
-        |world, args, _| decide(world, args, false),
-    )
-    .dev()
-    .in_match(),
-    verb(
-        "move",
-        "organization (map x y | object other)",
-        "sends an organization, by its id, to x y, or to keep near another organization, by its id",
-        |world, args, _| order(world, args, Aim::Move),
-    )
-    .original()
-    .in_match(),
-    verb(
-        "attack",
-        "organization (map x y | object enemy)",
-        "sends an organization, by its id, to x y in its combat formation, taking on enemies that come near on the way, or after an enemy organization, by its id",
-        |world, args, _| order(world, args, Aim::Attack),
-    )
-    .original()
-    .in_match(),
-    verb(
-        "bombard",
-        "organization (map x y | object enemy)",
-        "has an organization, by its id, shell x y or an enemy organization, by its id, with its bombarding weapons",
-        |world, args, _| order(world, args, Aim::Bombard),
-    )
-    .original()
-    .in_match(),
-    verb(
-        "guard",
-        "organization (map x y | object other)",
-        "posts an organization, by its id, at x y or beside another organization, by its id, to come back to after every fight",
-        |world, args, _| order(world, args, Aim::Guard),
-    )
-    .original()
-    .in_match(),
-    verb(
-        "explore",
-        "organization x y",
-        "has an organization, by its id, explore around x y",
-        |world, args, _| order(world, args, Aim::Explore),
-    )
-    .original()
-    .in_match(),
-    verb(
         "heroes",
         "[kingdom]",
         "lists the heroes a kingdom, by name or id, holds, and what each is doing; without one, the kingdom played",
@@ -370,22 +311,6 @@ pub(crate) const VERBS: &[Verb] = &[
     )
     .in_match(),
     verb(
-        "objects",
-        "[kingdom | template ...]",
-        "lists the buildings, organizations and flares on the map, each with its template, id, kingdom and place, and whether it's moving; given kingdoms, by name or id, or templates, only those, a word that names a kingdom taken as one",
-        |world, args, _| Ok(objects(&world.resource::<Sim>().0, args)),
-    )
-    .dev()
-    .in_match(),
-    verb(
-        "triggers",
-        "[id]",
-        "lists the map's triggers, each with its id, its name, whether it's active or repeats and when it last ran; given an id, that one with its events, conditions and effects",
-        |world, args, _| triggers(&world.resource::<Sim>().0, args),
-    )
-    .dev()
-    .in_match(),
-    verb(
         "stranded",
         "",
         "lists the units standing where they'd have no room if the match were saved and loaded: off the map or on ground they can't cross",
@@ -399,155 +324,13 @@ pub(crate) const VERBS: &[Verb] = &[
         "has a building or unit, by its id, or a lone unit's by its organization's, use an ability of its performer, by its definition's id, once on another thing, by its id, as a map's script can; refused silently where it couldn't fire on it now; only with the game's DevMode setting on, and in a multiplayer match only for a player whose name starts with %",
         |world, args, _| tell_ability(world, args),
     )
-    .in_match(),
-    verb(
-        "select",
-        "[id ...]",
-        "selects organizations, or one building or flare, of any side by their ids; without any, says what's selected",
-        |world, args, _| select(world, args),
-    )
-    .in_match(),
-    verb(
-        "commission",
-        "template [x y | hero]",
-        "asks the selected building to commission a template it lists, or with x y, one that's flown or shipped in, to deliver it there, as the selected units that recruit, such as battleships, do; a settlement's company can be led by a hero from the pool",
-        |world, args, _| commission(world, args),
-    )
-    .in_match()
-    .completes(listed_templates),
-    verb(
-        "research",
-        "technology",
-        "asks the selected building to research a technology it lists",
-        |world, args, _| research(world, args),
-    )
-    .in_match()
-    .completes(listed_research),
-    verb(
-        "usefactionability",
-        "n x y",
-        "uses the nth of the faction's special operations, from 0 as the panel lists them, on the ground at x y",
-        |world, args, _| use_faction_ability(world, args),
-    )
     .original()
-    .in_match(),
-    verb(
-        "pack",
-        "",
-        "packs up the selected building",
-        |world, args, _| {
-            building_order(world, args, |building| tgsim::Command::Pack { building })
-        },
-    )
-    .in_match(),
-    verb(
-        "airattack",
-        "(map x y | object id)",
-        "sends the selected airfield's or carrier's air attack at x y, or on a building or organization by its id",
-        |world, args, _| air_attack(world, args),
-    )
-    .in_match(),
-    verb(
-        "airrecon",
-        "x y",
-        "sends the selected airfield's or carrier's air recon to x y",
-        |world, args, _| air_recon(world, args),
-    )
-    .in_match(),
-    verb(
-        "escort",
-        "on | off",
-        "switches the selected airfield's or carrier's escort for its air attacks on or off",
-        |world, args, _| escort(world, args),
-    )
-    .in_match(),
-    verb(
-        "sell",
-        "",
-        "sells the selected building",
-        |world, args, _| {
-            building_order(world, args, |building| tgsim::Command::Sell { building })
-        },
-    )
-    .in_match(),
-    verb(
-        "disband",
-        "organization",
-        "disbands an organization, by its id",
-        |world, args, _| disband(world, args),
-    )
-    .in_match(),
-    verb(
-        "attach",
-        "organization",
-        "attaches an organization, by its id, to an HQ with a place for it, or moves it on to the next",
-        |world, args, _| attach(world, args, true),
-    )
-    .in_match(),
-    verb(
-        "detach",
-        "organization",
-        "detaches an organization, by its id, from its HQ",
-        |world, args, _| attach(world, args, false),
-    )
-    .in_match(),
-    verb(
-        "attachhero",
-        "organization hero",
-        "puts a hero from its side's pool at the head of a company, by the company's id",
-        |world, args, _| attach_hero(world, args),
-    )
-    .in_match(),
-    verb(
-        "detachhero",
-        "organization",
-        "sends the hero leading a company, by its id, back to its side's pool",
-        |world, args, _| detach_hero(world, args),
-    )
-    .in_match(),
-    verb(
-        "unpack",
-        "x y [degrees]",
-        "sends the selected packed building to unpack at x y, facing that far counter-clockwise from the map's x axis",
-        |world, args, _| unpack(world, args),
-    )
-    .in_match(),
-    verb(
-        "build",
-        "organization template x y [degrees]",
-        "sends an organization, by its id, to put up a building of template at x y, facing that far counter-clockwise from the map's x axis",
-        |world, args, _| build(world, args),
-    )
-    .in_match(),
-    verb(
-        "repair",
-        "organization building",
-        "sends an organization, by its id, to repair a building, by its id",
-        |world, args, _| repair(world, args),
-    )
-    .in_match(),
-    verb(
-        "cancelsite",
-        "",
-        "calls off the selected building site",
-        |world, args, _| building_order(world, args, |building| {
-            tgsim::Command::CancelConstruction { building }
-        }),
-    )
     .in_match(),
     verb(
         "trace",
         "[id | off]",
         "logs a line each tick on a unit, by its id, or on each member of an organization, by its id: where it is, whether it's moving or why not, its route and what it's driving through; off stops; without, says what's traced",
         |world, args, _| trace(world, args),
-    )
-    .dev()
-    .in_match(),
-    verb(
-        "stuck",
-        "[id]",
-        "lists the units that have had a route for a while without leaving where they stand, each logged as a warning as it's found, with why; given a unit's or an organization's id, says how its move, or each member's, stands",
-        |world, args, _| stuck(world, args),
     )
     .dev()
     .in_match(),
@@ -570,8 +353,8 @@ pub(crate) const VERBS: &[Verb] = &[
     .in_match(),
     verb(
         "look",
-        "[hidden]",
-        "says what the screen tells the person playing, in sections always in the same order: the time, the kingdom played, the camera, resources, objectives, what's been said since the last look, what's selected, the buttons, then the player's things, others' in sight and the buildings the fog shows as last seen; hidden, for developing, adds what the fog hides",
+        "",
+        "says what the screen tells the person playing, in sections always in the same order: the time, the kingdom played, the camera, resources, objectives, what's been said since the last look, what's selected, the buttons, then the player's things, others' in sight and the buildings the fog shows as last seen",
         |world, args, _| look(world, args),
     )
     .in_match(),

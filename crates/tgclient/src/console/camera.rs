@@ -30,7 +30,11 @@ pub(super) fn with_camera(
 
 /// A place on the map, kept within it.
 pub(crate) fn place(ground: &tgmap::Ground, x: &str, y: &str) -> Result<[f32; 2], String> {
-    let (x, y) = (number(x)?, number(y)?);
+    on_map(ground, [number(x)?, number(y)?])
+}
+
+/// `at`, if it's on the map.
+pub(crate) fn on_map(ground: &tgmap::Ground, [x, y]: [f32; 2]) -> Result<[f32; 2], String> {
     let size = ground.size();
     if !(0.0..=size).contains(&x) || !(0.0..=size).contains(&y) {
         return Err(format!("{x} {y} is off the map, which runs 0 to {size}"));

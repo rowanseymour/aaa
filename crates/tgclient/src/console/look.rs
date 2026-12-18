@@ -16,7 +16,7 @@ use crate::{Local, Orders, Selection, Sim};
 use super::camera::View;
 use super::interface::UiButton;
 use super::play::Resources;
-use super::verbs::{developing, usage};
+use super::verbs::no_args;
 use super::{Remote, interface};
 
 /// Heard lines kept for the next look, so a run that never looks doesn't
@@ -250,15 +250,8 @@ impl Look {
 }
 
 pub(crate) fn look(world: &mut World, args: &[&str]) -> Result<String, String> {
-    let hidden = match args {
-        [] => false,
-        ["hidden"] => {
-            developing(world)?;
-            true
-        }
-        _ => return Err(usage("look")),
-    };
-    Ok(Look::of(world, true, hidden)?.text())
+    no_args(args)?;
+    Ok(Look::of(world, true, false)?.text())
 }
 
 /// The objectives the side played holds, in the order they show, each with

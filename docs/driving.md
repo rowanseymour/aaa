@@ -4,6 +4,11 @@ A script or an agent can play a match through the game's driving port, from star
 with no window open, doing only what a person playing can: pressing buttons, clicking the map,
 pressing keys and looking at the screen. The way is the same for both games and for any map.
 
+A run like that is a pure test: it proves a map can be played through fairly. Feature work and
+bug fixing often need a scenario set up first instead, so with `--dev` the port also takes
+cheats, such as raising things for any side or seeing through the fog. Without `--dev` each is
+refused as a cheat, so a test can't lean on one by mistake.
+
 ## Starting a match to drive
 
 Start the game with no window or sound and a port to drive it on, and keep its options in a
@@ -13,7 +18,7 @@ file of their own so the run leaves your settings and campaign progress alone:
 ./run.sh aa tutorial02 --headless --drive 4517 --options /tmp/drive/options.toml
 ```
 
-`run.sh` builds the game and hands it the map and options, with the game folder from
+Add `--dev` for the cheats. `run.sh` builds the game and hands it the map and options, with the game folder from
 `AA_INSTALL` (or `K2_INSTALL`) or `--data`. Run the built program (`target/release/aa`) with no
 arguments for every option it takes. Requests can be sent as soon as the port accepts a
 connection. The port isn't offered in a match another machine shares.
@@ -23,7 +28,7 @@ connection. The port isn't offered in a match another machine shares.
 Each line sent to the port is a request, a JSON object, answered with a line once what it did
 shows on the screen; between answers come lines of what the screen says as it says it, such as
 messages. [The driving module](../crates/tgclient/src/console/driving.rs) says what can be
-asked and what comes back. Anything that can open a socket can drive the game, `nc` included:
+asked, which requests are cheats, and what comes back. Anything that can open a socket can drive the game, `nc` included:
 
 ```sh
 printf '{"request":"pause","paused":true}\n{"request":"advance","seconds":30}\n{"request":"outcome"}\n' | nc 127.0.0.1 4517
@@ -59,10 +64,9 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
 - **Pressing what a player presses**: a mission's triggers often wait for the player to press a
   button, and the presses are heard as a player's. Playtesting a mission means pressing every
   step as a player would, on the buttons, then on what's on the map or a place there.
-- **Setting up a test**: `--exec` runs a file of [console](console.md) lines as the match
-  starts, and with `--dev` its developing verbs, such as `create`, which make things and change
-  who plays whom. They get to a situation quickly but skip whatever a mission's triggers would
-  have done on the way there, so use them to test a game rule, not a mission's flow.
+- **Setting up a test**: with `--dev`, cheats such as `create` raise things and change who plays
+  whom. They get to a situation quickly but skip whatever a mission's triggers would have done
+  on the way there, so use them to test a game rule, not a mission's flow.
 - **Seeing it**: `screenshot` saves what the window would show, even with no window open.
 
 ## Playing a map from a script
