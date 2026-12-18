@@ -1,0 +1,18 @@
+[package]
+name = "tgmake"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Makes a map from a short description of what's on it"
+publish = false
+
+[dependencies]
+tgck = { path = "../tgck" }
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+
+[dev-dependencies]
+tgdata = { path = "../tgdata" }
+tgmap = { path = "../tgmap" }

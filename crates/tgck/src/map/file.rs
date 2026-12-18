@@ -56,8 +56,10 @@ macro_rules! map_file {
         #[derive(Debug, Clone)]
         pub struct MapFile {
             $($(#[$doc])* pub $field: $ty,)*
-            /// The sections in file order, for their names and compression.
-            sections: Vec<Section>,
+            /// The sections in file order, for their names and compression:
+            /// those of the file it was read from, or [`MapFile::layout`]
+            /// for a map made from scratch.
+            pub sections: Vec<Section>,
         }
 
         impl<R: Read + Seek> Map<R> {
@@ -187,6 +189,21 @@ impl MapFile {
 
     pub fn sections(&self) -> &[Section] {
         &self.sections
+    }
+
+    /// Every section a map has, in the order [`MapFile`] lists them, for one
+    /// made from scratch: all compressed but MAP, which holds one word.
+    pub fn layout() -> Vec<Section> {
+        (SectionName::ALL.iter())
+            .map(|s| Section {
+                name: s.name().into(),
+                offset: 0,
+                stored_size: 0,
+                unpacked_size: 0,
+                flags: u32::from(*s != SectionName::Map),
+                unknown: 0,
+            })
+            .collect()
     }
 
     /// Leaves the section `name` out when the map is written, as a saved
@@ -411,6 +428,23 @@ mod tests {
         assert_eq!(again.things[0].head.position, [7.0, 8.0, 0.0]);
         assert_eq!(again.strings, map.strings);
         assert_eq!(again.to_bytes().unwrap(), saved);
+    }
+
+    #[test]
+    fn a_map_made_from_scratch_has_every_section() {
+        let bytes = file(&sections());
+        let mut map = Map::new(io::Cursor::new(&bytes)).unwrap().load().unwrap();
+        map.sections = MapFile::layout();
+        let made = map.to_bytes().unwrap();
+        let again = Map::new(io::Cursor::new(&made)).unwrap().load().unwrap();
+        let names = |m: &MapFile| {
+            m.sections()
+                .iter()
+                .map(|s| s.name.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(&again), names(&map));
+        assert_eq!(again.to_bytes().unwrap(), made);
     }
 
     #[test]
