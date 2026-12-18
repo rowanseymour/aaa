@@ -442,6 +442,273 @@ impl Written for Result<()> {
     }
 }
 
+/// A value read and written alike: a field of a [`record!`], or a record
+/// itself.
+pub(crate) trait Field: Sized {
+    fn parse(cur: &mut Cursor) -> Result<Self>;
+    fn write(&self, w: &mut Writer) -> Result<()>;
+}
+
+macro_rules! plain_fields {
+    ($($ty:ty: $read:expr, $write:expr;)*) => {$(
+        impl Field for $ty {
+            fn parse(cur: &mut Cursor) -> Result<Self> {
+                $read(cur)
+            }
+            fn write(&self, w: &mut Writer) -> Result<()> {
+                $write(w, *self);
+                Ok(())
+            }
+        }
+    )*};
+}
+
+plain_fields! {
+    u8: Cursor::u8, Writer::u8;
+    u32: Cursor::u32, Writer::u32;
+    i32: Cursor::i32, Writer::i32;
+    f32: Cursor::f32, Writer::f32;
+    bool: |cur: &mut Cursor| cur.bool("flag"), Writer::bool;
+}
+
+impl Field for String {
+    fn parse(cur: &mut Cursor) -> Result<Self> {
+        cur.string()
+    }
+    fn write(&self, w: &mut Writer) -> Result<()> {
+        w.string(self)
+    }
+}
+
+/// A [`Cursor::list`].
+impl<T: Field> Field for Vec<T> {
+    fn parse(cur: &mut Cursor) -> Result<Self> {
+        cur.list(T::parse)
+    }
+    fn write(&self, w: &mut Writer) -> Result<()> {
+        w.list("items", self, |w, v| v.write(w))
+    }
+}
+
+impl<T: Field, const N: usize> Field for [T; N] {
+    fn parse(cur: &mut Cursor) -> Result<Self> {
+        let items: Vec<T> = (0..N).map(|_| T::parse(cur)).collect::<Result<_>>()?;
+        Ok(items
+            .try_into()
+            .unwrap_or_else(|_| unreachable!("{N} items")))
+    }
+    fn write(&self, w: &mut Writer) -> Result<()> {
+        self.iter().try_for_each(|v| v.write(w))
+    }
+}
+
+/// A [`Cursor::flagged`].
+impl<T: Field> Field for Option<T> {
+    fn parse(cur: &mut Cursor) -> Result<Self> {
+        cur.flagged("presence flag", T::parse)
+    }
+    fn write(&self, w: &mut Writer) -> Result<()> {
+        w.flagged(self.as_ref(), |w, v| v.write(w))
+    }
+}
+
+impl<A: Field, B: Field> Field for (A, B) {
+    fn parse(cur: &mut Cursor) -> Result<Self> {
+        Ok((A::parse(cur)?, B::parse(cur)?))
+    }
+    fn write(&self, w: &mut Writer) -> Result<()> {
+        self.0.write(w)?;
+        self.1.write(w)
+    }
+}
+
+/// Calls `read`, typing its closure for [`record!`].
+pub(crate) fn read_with<'a, T>(
+    cur: &mut Cursor<'a>,
+    read: impl FnOnce(&mut Cursor<'a>) -> Result<T>,
+) -> Result<T> {
+    read(cur)
+}
+
+/// Calls `write`, typing its closure for [`record!`].
+pub(crate) fn write_with<T, W: Written>(
+    w: &mut Writer,
+    value: T,
+    write: impl FnOnce(&mut Writer, T) -> W,
+) -> Result<()> {
+    write(w, value).written()
+}
+
+/// Declares a struct whose fields are read in order and written back the
+/// same way, so that each field's layout and the version that has it are
+/// written once.
+///
+/// Each field is a [`Field`], or names how it's read and written as
+/// `= (read, write)`: `read` takes the cursor, `write` the writer and the
+/// field, and either may use the fields before it. A field with
+/// `where $cond` is there only when `$cond` on the version holds, and is an
+/// `Option`.
+///
+/// The record's version comes in one of three ways:
+/// - `Name { .. }` has none, and is a [`Field`].
+/// - `Name(v) { .. }` is given it by what holds it, as `v`, to its
+///   inherent `parse`, `write` and `empty`.
+/// - `Name(v) { .., @version("name", 0..=3), .. }` reads its own `u32`
+///   version, checked with [`Cursor::version`], into a `version` field
+///   where the marker is, and is a [`Field`]. The fields before the marker
+///   don't depend on the version.
+///
+/// The versioned ones have `empty(v)`: one of version `v` with each field
+/// it has at its type's default.
+macro_rules! record {
+    (
+        $(#[$meta:meta])*
+        $name:ident($v:ident) {
+            $($(#[$pmeta:meta])* $pfield:ident: $pty:ty,)*
+            @version($what:literal, $versions:expr),
+            $($(#[$fmeta:meta])* $field:ident: $ty:ty
+                $(= ($read:expr, $write:expr $(,)?))? $(where $cond:expr)?,)*
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, PartialEq)]
+        pub struct $name {
+            $($(#[$pmeta])* pub $pfield: $pty,)*
+            pub version: u32,
+            $($(#[$fmeta])* pub $field: $crate::record!(@type $ty, [$($cond)?]),)*
+        }
+
+        impl $name {
+            /// One of version `v` with every field it has at its type's
+            /// default.
+            #[allow(dead_code)]
+            pub fn empty($v: u32) -> Self {
+                $name {
+                    $($pfield: <$pty>::default(),)*
+                    version: $v,
+                    $($field: $crate::record!(@empty $ty, [$($cond)?]),)*
+                }
+            }
+        }
+
+        impl $crate::Field for $name {
+            fn parse(cur: &mut $crate::Cursor) -> $crate::Result<Self> {
+                $(let $pfield = <$pty as $crate::Field>::parse(cur)?;)*
+                let $v = cur.version($what, $versions)?;
+                $(let $field = $crate::record!(
+                    @read cur, $ty, [$($read, $write)?], [$($cond)?]
+                );)*
+                Ok($name { $($pfield,)* version: $v, $($field,)* })
+            }
+
+            fn write(&self, w: &mut $crate::Writer) -> $crate::Result<()> {
+                let $name { $($pfield,)* version, $($field,)* } = self;
+                $($crate::Field::write($pfield, w)?;)*
+                let $v = *version;
+                w.u32($v);
+                $($crate::record!(
+                    @write w, $name, $field, [$($read, $write)?], [$($cond)?]
+                );)*
+                Ok(())
+            }
+        }
+    };
+    (
+        $(#[$meta:meta])*
+        $name:ident($v:ident) {
+            $($(#[$fmeta:meta])* $field:ident: $ty:ty
+                $(= ($read:expr, $write:expr $(,)?))? $(where $cond:expr)?,)*
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, PartialEq)]
+        pub struct $name {
+            $($(#[$fmeta])* pub $field: $crate::record!(@type $ty, [$($cond)?]),)*
+        }
+
+        impl $name {
+            fn parse(cur: &mut $crate::Cursor, $v: u32) -> $crate::Result<Self> {
+                $(let $field = $crate::record!(
+                    @read cur, $ty, [$($read, $write)?], [$($cond)?]
+                );)*
+                Ok($name { $($field,)* })
+            }
+
+            /// One of version `v` with every field it has at its type's
+            /// default.
+            #[allow(dead_code)]
+            pub fn empty($v: u32) -> Self {
+                $name { $($field: $crate::record!(@empty $ty, [$($cond)?]),)* }
+            }
+
+            fn write(&self, w: &mut $crate::Writer, $v: u32) -> $crate::Result<()> {
+                let $name { $($field,)* } = self;
+                $($crate::record!(
+                    @write w, $name, $field, [$($read, $write)?], [$($cond)?]
+                );)*
+                Ok(())
+            }
+        }
+    };
+    (
+        $(#[$meta:meta])*
+        $name:ident {
+            $($(#[$fmeta:meta])* $field:ident: $ty:ty
+                $(= ($read:expr, $write:expr $(,)?))?,)*
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, PartialEq)]
+        pub struct $name {
+            $($(#[$fmeta])* pub $field: $ty,)*
+        }
+
+        impl $crate::Field for $name {
+            fn parse(cur: &mut $crate::Cursor) -> $crate::Result<Self> {
+                $(let $field = $crate::record!(@read cur, $ty, [$($read, $write)?], []);)*
+                Ok($name { $($field,)* })
+            }
+
+            fn write(&self, w: &mut $crate::Writer) -> $crate::Result<()> {
+                let $name { $($field,)* } = self;
+                $($crate::record!(@write w, $name, $field, [$($read, $write)?], []);)*
+                Ok(())
+            }
+        }
+    };
+    (@type $ty:ty, []) => { $ty };
+    (@type $ty:ty, [$cond:expr]) => { Option<$ty> };
+    (@empty $ty:ty, []) => { <$ty>::default() };
+    (@empty $ty:ty, [$cond:expr]) => { ($cond).then(<$ty>::default) };
+    (@read $cur:ident, $ty:ty, [], []) => { <$ty as $crate::Field>::parse($cur)? };
+    (@read $cur:ident, $ty:ty, [], [$cond:expr]) => {
+        $cur.optional($cond, <$ty as $crate::Field>::parse)?
+    };
+    (@read $cur:ident, $ty:ty, [$read:expr, $write:expr], []) => {
+        $crate::read_with($cur, $read)?
+    };
+    (@read $cur:ident, $ty:ty, [$read:expr, $write:expr], [$cond:expr]) => {
+        $cur.optional($cond, $read)?
+    };
+    (@write $w:ident, $name:ident, $field:ident, [], []) => {
+        $crate::Field::write($field, $w)?
+    };
+    (@write $w:ident, $name:ident, $field:ident, [], [$cond:expr]) => {
+        $w.optional($cond, $crate::record!(@what $name, $field), $field.as_ref(), |w, f| {
+            $crate::Field::write(f, w)
+        })?
+    };
+    (@write $w:ident, $name:ident, $field:ident, [$read:expr, $write:expr], []) => {
+        $crate::write_with($w, $field, $write)?
+    };
+    (@write $w:ident, $name:ident, $field:ident, [$read:expr, $write:expr], [$cond:expr]) => {
+        $w.optional($cond, $crate::record!(@what $name, $field), $field.as_ref(), $write)?
+    };
+    (@what $name:ident, $field:ident) => { concat!(stringify!($name), "'s ", stringify!($field)) };
+}
+
+pub(crate) use record;
+
 /// `version`, if it's one of `versions`.
 pub(crate) fn check_version(
     what: &str,

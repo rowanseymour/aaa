@@ -5,7 +5,7 @@
 
 use super::actor::Updatable;
 use super::{ReadAs, Thing};
-use crate::{Cursor, Error, Result, Writer};
+use crate::{Cursor, Error, Field, Result, Writer};
 
 /// The Organization component, the `organization` of `rmp.ksy`.
 #[derive(Debug, Clone, PartialEq)]
@@ -191,7 +191,7 @@ impl Organization {
                 self.members.len()
             )));
         }
-        self.updatable.write(w);
+        self.updatable.write(w)?;
         w.u32(v);
         w.u32(0);
         w.string(&self.layout)?;
