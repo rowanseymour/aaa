@@ -1900,8 +1900,8 @@ mod tests {
 
     #[test]
     fn a_saves_preview_lists_the_playable_sides_that_take_part() {
-        let side = |name: &str, color: &str, required, playable, independent| {
-            tgck::map::KingdomSetup {
+        let side =
+            |name: &str, color: &str, required, playable, independent| tgck::map::KingdomSetup {
                 name: name.into(),
                 independent,
                 nation: String::new(),
@@ -1922,8 +1922,7 @@ mod tests {
                 removed: false,
                 ai_controlled: false,
                 resources: None,
-            }
-        };
+            };
         let mut played = side("Zhukov", "red", true, true, false);
         played.color_markup = Some("<color=1,0,0>".into());
         let kingdoms = [

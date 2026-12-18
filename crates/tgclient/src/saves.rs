@@ -713,12 +713,17 @@ pub(crate) fn preview(save: &Listed, game: &tgdata::GameData, sources: &mut Sour
     };
     let mut shown = previewed(save, source, &words);
     if save.header.campaign.is_none() {
-        shown.lines.extend(game.saved_rules_shown(&save.header.rules));
+        shown
+            .lines
+            .extend(game.saved_rules_shown(&save.header.rules));
         let colours = game.kingdom_colors();
         let default = game.default_colour();
         shown.players = (save.header.sides.iter())
             .map(|side| {
-                let marked = side.markup.as_deref().and_then(crate::messages::colour_markup);
+                let marked = side
+                    .markup
+                    .as_deref()
+                    .and_then(crate::messages::colour_markup);
                 let rgb = marked.map(|(rgb, _)| rgb).unwrap_or_else(|| {
                     let named = colours.get(&tgdata::Id::from(side.color.as_str()));
                     named.copied().unwrap_or(default)

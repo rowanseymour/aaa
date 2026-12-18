@@ -191,8 +191,11 @@ impl GameData {
         let rules = self.world_rules();
         (stored.iter())
             .filter_map(|saved| {
-                let rule = (rules.iter())
-                    .find(|r| r.ids.as_ref().is_some_and(|id| id.as_str().eq_ignore_ascii_case(&saved.name)))?;
+                let rule = (rules.iter()).find(|r| {
+                    r.ids
+                        .as_ref()
+                        .is_some_and(|id| id.as_str().eq_ignore_ascii_case(&saved.name))
+                })?;
                 let value = match saved.value {
                     RuleValue::Bool(b) => b.to_string(),
                     RuleValue::Int(n) => n.to_string(),
@@ -267,7 +270,11 @@ impl GameData {
     /// The choices a rule of a choice type offers, in its order.
     fn choices_of(&self, rule: &defs::WorldRule) -> Vec<defs::WorldRuleChoice> {
         match rule.kind.as_deref().map(str::to_ascii_lowercase).as_deref() {
-            Some("enum_specified") => rule.ids.as_ref().map(|id| self.rule_values(id)).unwrap_or_default(),
+            Some("enum_specified") => rule
+                .ids
+                .as_ref()
+                .map(|id| self.rule_values(id))
+                .unwrap_or_default(),
             _ => rule.enum_value.clone(),
         }
     }
