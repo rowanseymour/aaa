@@ -96,7 +96,7 @@ class Schemas(unittest.TestCase):
 
     def test_the_tools_are_the_requests_and_report(self):
         offered = set(TOOLS) - {"start", "end", "report"}
-        self.assertEqual(offered, play.REQUESTS - {"perf", "record"})
+        self.assertEqual(offered, play.REQUESTS - {"record"})
 
 
 class Looks(unittest.TestCase):

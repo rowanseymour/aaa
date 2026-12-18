@@ -53,6 +53,8 @@ options:
                             of war hides, rather than the game's default
   --seed <number>           what the match's chances are drawn from, to play one
                             out the same way again, rather than a new one
+  --perf <file>             keep how long each frame and tick takes in a file
+                            as the match plays, for finding what's slow
   --log <filter>            what to log, as for RUST_LOG, e.g. \"debug\" or
                             \"tgclient=debug\"; RUST_LOG still applies on top
   --dev                     let the script commands for developing the game run,
@@ -110,6 +112,8 @@ pub(crate) struct Options {
     pub(crate) fog: Option<tgdata::FogSetting>,
     pub(crate) seed: Option<u64>,
     pub(crate) log: Option<String>,
+    /// Where to keep how long frames and ticks take.
+    pub(crate) perf: Option<std::path::PathBuf>,
     /// Where the match to play in is hosted, and the players to ask its
     /// host for.
     pub(crate) join: Option<(SocketAddr, Vec<u32>)>,
@@ -154,6 +158,7 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
         None => None,
     };
     let log = take_option(args, "--log")?;
+    let perf = take_option(args, "--perf")?.map(std::path::PathBuf::from);
     let name = match take_option(args, "--name")? {
         Some(typed) => Some(tghost::name(&typed)?),
         None => None,
@@ -203,6 +208,7 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
         fog,
         seed,
         log,
+        perf,
         join,
         name,
         random,

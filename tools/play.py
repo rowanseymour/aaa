@@ -421,11 +421,6 @@ class Match:
         """Has a kingdom, by id or name, win the match, or lose it."""
         return self.port.ask("decide", kingdom=kingdom, won=won)
 
-    def perf(self, clear=False):
-        """How long the match's frames and ticks have taken, in words; with
-        clear, starts timing again."""
-        return self.port.ask("perf", **({"clear": True} if clear else {}))
-
     def check(self):
         """Raises Ended once the mission is over."""
         if self.ended:
@@ -737,7 +732,7 @@ def until_in_match(port, game, deadline=None):
 
 # The requests stdin can make: Match's, by name.
 REQUESTS = {"look", "select", "move", "attack", "order", "recruit", "build", "research",
-            "click", "press", "hover", "key", "wait", "perf", "record"}
+            "click", "press", "hover", "key", "wait", "record"}
 # Those it can make of a game run with dev.
 CHEATS = {"create", "objects", "triggers", "play_as", "decide", "destroy_selected"}
 

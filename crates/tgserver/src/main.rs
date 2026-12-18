@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use tgdata::GameData;
 use tghost::{Client, Event, Film, Host, Link, Naming, Reach, Refusal, Setup, Succession};
 use tgnet::quic;
+use tgsim::timings::{PerfFile, Timings};
 use tgsim::{Record, Schedule, TICK, World};
 
 const USAGE: &str = "\
@@ -39,7 +40,9 @@ options:
                       the game's speeds, e.g. 2; 1 unless given
   --players <ids>     with --join, the players to give the orders of, by id,
                       e.g. 1,2; none unless given
-  --name <name>       with --join, what the others know this player as";
+  --name <name>       with --join, what the others know this player as
+  --perf <file>       keep how long each tick takes in a file as the match
+                      plays, for finding what's slow; not with --replay";
 
 /// The most game seconds of a match it plays, so that a film whose length
 /// was damaged doesn't keep it playing for good.
@@ -93,6 +96,41 @@ fn take_option(args: &mut Vec<String>, flag: &str) -> Result<Option<String>, ()>
         }
         Some(_) => Err(()),
         None => Ok(None),
+    }
+}
+
+/// Where `args` ask for how long ticks take to be kept, if anywhere.
+fn perf_asked(args: &mut Vec<String>) -> Result<Option<String>, ()> {
+    let perf = take_option(args, "--perf")?;
+    // A film plays again in one go, with nowhere to keep it as it goes.
+    match perf.is_some() && args.iter().any(|a| a == "--replay") {
+        true => Err(()),
+        false => Ok(perf),
+    }
+}
+
+/// Where how long ticks take is kept, if anywhere.
+struct Perf(Option<PerfFile>);
+
+impl Perf {
+    /// Keeps the ticks a copy of the match played since it was last
+    /// asked, and has it record those to come.
+    fn keep(&mut self, copy: &str, timings: &mut Timings) -> Result<(), String> {
+        let Some(file) = &mut self.0 else {
+            return Ok(());
+        };
+        timings.recording = true;
+        let ticks = timings.take();
+        (file.ticks(copy, None, &ticks))
+            .and_then(|()| file.now_and_then())
+            .map_err(|e| format!("couldn't keep the perf file: {e}"))
+    }
+
+    fn flush(&mut self) -> Result<(), String> {
+        match &mut self.0 {
+            Some(file) => (file.flush()).map_err(|e| format!("couldn't keep the perf file: {e}")),
+            None => Ok(()),
+        }
     }
 }
 
@@ -168,6 +206,7 @@ const IDLE: Duration = Duration::from_millis(10);
 /// its clients have joined, plays `seconds` of game time of it in step with
 /// them at the speed it's given, or until they've all gone. Returns its copy as it
 /// ends up and what it was given.
+#[allow(clippy::too_many_arguments)]
 fn host(
     setup: Setup,
     world: World,
@@ -176,6 +215,7 @@ fn host(
     hosting: Hosting,
     naming: Naming,
     install: tgdata::Install,
+    perf: &mut Perf,
 ) -> Result<(World, Record), String> {
     let mut listener = quic::listen(hosting.at)?;
     eprintln!("hosting at {}", listener.at()?);
@@ -188,6 +228,7 @@ fn host(
         host.speed(speed);
     }
     host.want(hosting.clients);
+    perf.keep("host", host.timings())?;
     let mut greet = |host: &mut Host<quic::Remote>| {
         while let Some(link) = listener.accept() {
             host.greet(link);
@@ -220,6 +261,7 @@ fn host(
     let (mut began, mut due) = (Instant::now(), Duration::ZERO);
     while host.world().time < seconds && host.clients() > 0 {
         host.turn().into_iter().for_each(said);
+        perf.keep("host", host.timings())?;
         // With no message log of its own, it says them here.
         host.warnings().iter().for_each(|w| eprintln!("{w}"));
         // Only to tell those that come now that they're too late.
@@ -242,7 +284,7 @@ fn host(
 
 /// Does what's `asked` with the game in `dir`, returning the match as it
 /// ends up and the seed it was played from.
-fn run(dir: &str, asked: Asked) -> Result<(World, u64), String> {
+fn run(dir: &str, asked: Asked, perf: &mut Perf) -> Result<(World, u64), String> {
     let game = GameData::open(Path::new(dir))?;
     match asked {
         Asked::Play(setup, seconds, film, hosting) => {
@@ -269,12 +311,15 @@ fn run(dir: &str, asked: Asked) -> Result<(World, u64), String> {
                         hosting,
                         naming,
                         game.install(),
+                        perf,
                     )?
                 }
                 None => {
                     let (mut world, mut schedule) = (started.world, Schedule::default());
+                    perf.keep("game", &mut world.timings)?;
                     while world.time < seconds {
                         schedule.step(&mut world);
+                        perf.keep("game", &mut world.timings)?;
                     }
                     (world, schedule.record().clone())
                 }
@@ -285,7 +330,7 @@ fn run(dir: &str, asked: Asked) -> Result<(World, u64), String> {
             }
             Ok((world, seed))
         }
-        Asked::Join(at, players, name, seconds) => join(game, (at, players, name), seconds),
+        Asked::Join(at, players, name, seconds) => join(game, (at, players, name), seconds, perf),
         Asked::Replay(path) => {
             let film = Film::read(Path::new(&path))?;
             let steps = film.record.steps;
@@ -346,6 +391,7 @@ fn join(
     game: GameData,
     (at, players, name): (SocketAddr, Vec<u32>, Option<String>),
     seconds: f32,
+    perf: &mut Perf,
 ) -> Result<(World, u64), String> {
     let gone = |_| format!("{at}: the host has gone");
     let listener = quic::listen(([0, 0, 0, 0], 0).into())?;
@@ -376,12 +422,14 @@ fn join(
     let started = started?;
     let naming = Naming::of(&game.strings(), &started.factions);
     let (mut world, profiles) = (started.world, started.profiles);
+    perf.keep("game", &mut world.timings)?;
     client.ready().map_err(gone)?;
     let mut host: Option<Host<Line>> = None;
     let mut succession: Option<Succession<Line>> = None;
     let (mut began, mut due) = (Instant::now(), Duration::ZERO);
     loop {
         let played = client.advance(&mut world, usize::MAX);
+        perf.keep("game", &mut world.timings)?;
         for gone in client.take_left() {
             let (id, players) = (gone.client, gone.players);
             let how = if gone.kicked { "was kicked" } else { "left" };
@@ -408,6 +456,7 @@ fn join(
             let mut taken = Host::take_charge(charge, Box::new(ours) as Line);
             taken.name_by(naming.clone());
             taken.computers_from(profiles.clone());
+            perf.keep("host", taken.timings())?;
             client.follow(Box::new(theirs), received);
             host = Some(taken);
             succession = Some(Succession::begin(me, &client, Instant::now()));
@@ -438,6 +487,7 @@ fn join(
             }
             false => hosting.relay(),
         };
+        perf.keep("host", hosting.timings())?;
         for event in events {
             match event {
                 Event::Left(client) => eprintln!("client {client} left"),
@@ -489,14 +539,24 @@ impl log::Log for Warnings {
 }
 
 fn main() -> ExitCode {
-    let Ok((dir, asked)) = asked(std::env::args().skip(1).collect()) else {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let Ok((perf, (dir, asked))) = perf_asked(&mut args).and_then(|p| Ok((p, asked(args)?))) else {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
+    };
+    let perf =
+        perf.map(|path| PerfFile::create(Path::new(&path)).map_err(|e| format!("{path}: {e}")));
+    let mut perf = match perf.transpose() {
+        Ok(file) => Perf(file),
+        Err(e) => {
+            eprintln!("tgserver: {e}");
+            return ExitCode::FAILURE;
+        }
     };
     if log::set_logger(&Warnings).is_ok() {
         log::set_max_level(log::LevelFilter::Warn);
     }
-    let (world, seed) = match run(&dir, asked) {
+    let (world, seed) = match run(&dir, asked, &mut perf).and_then(|r| perf.flush().map(|()| r)) {
         Ok(played) => played,
         Err(e) => {
             eprintln!("tgserver: {e}");
@@ -550,6 +610,16 @@ mod tests {
         };
         assert!(setup.rules.is_empty() && film.is_none() && hosting.is_none());
         assert_eq!(seconds, 60.0);
+    }
+
+    #[test]
+    fn a_perf_file_is_kept_for_a_match_played_but_not_a_film_played_again() {
+        let mut words = args(&["game", "--perf", "out.jsonl", "berlin"]);
+        assert_eq!(perf_asked(&mut words), Ok(Some("out.jsonl".into())));
+        assert_eq!(words, args(&["game", "berlin"]));
+        assert_eq!(perf_asked(&mut words), Ok(None));
+        let mut words = args(&["--replay", "out.film", "game", "--perf", "out.jsonl"]);
+        assert_eq!(perf_asked(&mut words), Err(()));
     }
 
     #[test]

@@ -2146,7 +2146,7 @@ impl World {
         timed!(self.run_triggers());
         timed!(self.settle_outcomes());
         timed!(self.clear_out_resigned());
-        self.timings.tick(began);
+        self.timings.tick(began, self.steps);
     }
 }
 

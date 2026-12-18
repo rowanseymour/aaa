@@ -109,8 +109,8 @@ cargo test
 Scripts and agents can play a match through its driving port with no window open: see
 [driving the game](docs/driving.md).
 
-For finding what's slow: the driving port's `perf` request says how long frames and the
-sim's ticks take, `run.sh` can build the games for the [Tracy](https://github.com/wolfpld/tracy)
+For finding what's slow: the games and `tgserver` take `--perf <file>`, which keeps how
+long each frame and each part of every tick takes as the match plays, `run.sh` can build the games for the [Tracy](https://github.com/wolfpld/tracy)
 profiler to record, every system and each part of a tick, and
 [`tools/bench.sh`](tools/bench.sh) times a battle, the sim alone or recorded with Tracy.
 
