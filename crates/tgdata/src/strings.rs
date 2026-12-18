@@ -19,7 +19,7 @@ impl Strings {
     /// The text a `#` key in `text` names, or `text` itself where it's
     /// written out; nothing for a key the strings lack.
     pub fn localized(&self, text: &str) -> String {
-        localized(self, Some(text)).unwrap_or_default()
+        said(self, Some(text))
     }
 
     /// Puts `text` under `key`, in place of any text there.
@@ -224,6 +224,11 @@ fn unescape(text: &str, glyphs: &HashMap<Id, char>) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// [`localized`], or empty where there's none.
+pub(crate) fn said(strings: &Strings, name: Option<&str>) -> String {
+    localized(strings, name).unwrap_or_default()
 }
 
 /// The text a `#` key names, or a name written out as is.

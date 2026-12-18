@@ -501,7 +501,10 @@ fn kept(block: &tgi::Block, templates: &tgi::Templates, e: &tgi::Error) -> Optio
 }
 
 /// A thing's `category`, its own or the nearest template's.
-fn category<'a>(templates: &tgi::Templates<'a>, block: &'a tgi::Block) -> Option<&'a str> {
+pub(crate) fn category<'a>(
+    templates: &tgi::Templates<'a>,
+    block: &'a tgi::Block,
+) -> Option<&'a str> {
     let lineage = templates.lineage(block);
     let ancestors = lineage.iter().filter_map(|name| templates.get(name));
     std::iter::once(block)
@@ -680,16 +683,28 @@ struct Source {
     mod_name: String,
 }
 
+/// Each of `autoexec`'s lines that names a path: its command, the path and
+/// its priority.
+fn commands(autoexec: &str) -> impl Iterator<Item = (&str, &str, i32)> {
+    autoexec.lines().filter_map(|line| {
+        let mut words = line.split_whitespace();
+        let (command, path) = (words.next()?, words.next()?);
+        // The user's documents folder is the Windows one, which this
+        // project has no counterpart to.
+        if path.contains('%') {
+            return None;
+        }
+        let priority = words.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+        Some((command, path, priority))
+    })
+}
+
 /// The sources `autoexec` adds that are there under `dir`, in the order it
 /// adds them: where each is, how and as what path it was added, and its
 /// priority.
 fn sources(dir: &Path, autoexec: &str) -> Vec<(PathBuf, Added, String, i32)> {
     let mut out = Vec::new();
-    for line in autoexec.lines() {
-        let mut words = line.split_whitespace();
-        let (Some(command), Some(path)) = (words.next(), words.next()) else {
-            continue;
-        };
+    for (command, path, priority) in commands(autoexec) {
         let added = [
             ("adddepot", Added::Depot),
             ("addlocaledepot", Added::Local),
@@ -698,12 +713,6 @@ fn sources(dir: &Path, autoexec: &str) -> Vec<(PathBuf, Added, String, i32)> {
         let Some(&(_, added)) = added.iter().find(|(c, _)| c.eq_ignore_ascii_case(command)) else {
             continue;
         };
-        // The user's documents folder is the Windows one, which this
-        // project has no counterpart to.
-        if path.contains('%') {
-            continue;
-        }
-        let priority = words.next().and_then(|p| p.parse().ok()).unwrap_or(0);
         if let Some(found) = find_path(dir, path) {
             out.push((found, added, path.to_string(), priority));
         }
@@ -715,15 +724,10 @@ fn sources(dir: &Path, autoexec: &str) -> Vec<(PathBuf, Added, String, i32)> {
 /// priority, there or not; none if it adds only archives.
 fn work_folder(dir: &Path, autoexec: &str) -> Option<PathBuf> {
     let mut found: Option<(i32, &str)> = None;
-    for line in autoexec.lines() {
-        let mut words = line.split_whitespace();
-        let (Some(command), Some(path)) = (words.next(), words.next()) else {
-            continue;
-        };
-        if !command.eq_ignore_ascii_case("adddepot") || path.contains('%') || is_archive(path) {
+    for (command, path, priority) in commands(autoexec) {
+        if !command.eq_ignore_ascii_case("adddepot") || is_archive(path) {
             continue;
         }
-        let priority = words.next().and_then(|p| p.parse().ok()).unwrap_or(0);
         if found.is_none_or(|(p, _)| priority >= p) {
             found = Some((priority, path));
         }
@@ -742,11 +746,10 @@ impl GameData {
         let autoexec = (find_path(dir, "startup/autoexec.txt"))
             .and_then(|p| std::fs::read(p).ok())
             .map(|b| tgi::decode(&b));
+        let autoexec = autoexec.as_deref().unwrap_or(DEFAULT_SOURCES);
         let mut game = GameData::without_depots(dir);
-        game.work = work_folder(dir, autoexec.as_deref().unwrap_or(DEFAULT_SOURCES));
-        for (path, added, written, priority) in
-            sources(dir, autoexec.as_deref().unwrap_or(DEFAULT_SOURCES))
-        {
+        game.work = work_folder(dir, autoexec);
+        for (path, added, written, priority) in sources(dir, autoexec) {
             game.add_source(&path, added, written, priority);
         }
         let names: Vec<String> = game.entries().map(str::to_string).collect();
@@ -762,23 +765,23 @@ impl GameData {
             Ok(depot) => depot,
             Err(e) => return log::warn!("{e}"),
         };
-        let (release, mod_name) = match &depot {
+        let (release, mod_name, archives) = match &depot {
             Depot::Archive(archive) => match locked(archive).header() {
-                Ok(header) => (header.source_check.unwrap_or(0), header.mod_name),
+                Ok(header) => (
+                    header.source_check.unwrap_or(0),
+                    header.mod_name,
+                    Vec::new(),
+                ),
                 Err(e) => {
                     log::warn!("{}: {e}", path.display());
-                    (0, String::new())
+                    (0, String::new(), Vec::new())
                 }
             },
-            Depot::Folder(_) => (0, String::new()),
-        };
-        let archives: Vec<String> = match &depot {
             Depot::Folder(dir) => {
                 let mut names = folder_files(dir);
                 names.retain(|n| is_archive(n));
-                names
+                (0, String::new(), names)
             }
-            Depot::Archive(_) => Vec::new(),
         };
         self.push(depot, Some(priority));
         self.sources.push(Source {
@@ -1635,8 +1638,9 @@ fn listed_tgis(entries: &[String], mut read: impl FnMut(&str) -> Option<String>)
         .iter()
         .map(String::as_str)
         .filter(|n| {
-            let lower = n.to_ascii_lowercase();
-            !lower.contains('/') && lower.starts_with("index") && lower.ends_with(".lst")
+            !n.contains('/')
+                && starts_with_ignore_case(n, "index")
+                && ends_with_ignore_case(n, ".lst")
         })
         .collect();
     roots.sort_unstable();
@@ -1825,6 +1829,11 @@ pub(crate) fn frames(pattern: &str, exists: impl Fn(&str) -> bool) -> Vec<String
     let frame = |n: usize| pattern.replace("%d", &n.to_string());
     let first = usize::from(!exists(&frame(0)));
     (first..).map(frame).take_while(|f| exists(f)).collect()
+}
+
+/// The archive path a field names, if it names one.
+pub(crate) fn archive_path(value: &str) -> Option<String> {
+    named(value.trim().trim_start_matches('/')).map(str::to_string)
 }
 
 /// The archive path of an interface image, whose `%s` folder, for a

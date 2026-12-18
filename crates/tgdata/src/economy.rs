@@ -85,7 +85,7 @@ impl Amounts {
     /// How much there is of a resource.
     pub fn get(&self, kind: &str) -> f32 {
         (self.0.iter())
-            .find(|(id, _)| id.as_str().eq_ignore_ascii_case(kind))
+            .find(|(id, _)| *id == kind)
             .map_or(0.0, |&(_, a)| a)
     }
 
@@ -311,7 +311,7 @@ impl Default for EconomyRules {
 
 impl EconomyRules {
     pub fn resource(&self, id: &str) -> Option<&ResourceKind> {
-        (self.resources.iter()).find(|r| r.id.as_str().eq_ignore_ascii_case(id))
+        (self.resources.iter()).find(|r| r.id == *id)
     }
 
     /// The resources that are stockpiled, which things are bought with.

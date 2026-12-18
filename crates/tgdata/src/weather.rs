@@ -62,14 +62,9 @@ impl GameData {
 
     /// The wind of `biome`; none for a biome with no clouds.
     pub fn wind(&self, biome: &str) -> Wind {
-        let files = self.parse_tgis(|n| n.starts_with("terrain/") || n.starts_with("templates/"));
-        (scoped(&files).iter())
-            .flat_map(|f| f.read::<defs::Biome>("Biome"))
-            .find(|b| {
-                b.ids
-                    .as_ref()
-                    .is_some_and(|id| id.as_str().eq_ignore_ascii_case(biome))
-            })
+        let filter = |n: &str| n.starts_with("terrain/") || n.starts_with("templates/");
+        (self.read_all::<defs::Biome>(filter, "Biome").into_iter())
+            .find(|b| b.ids.as_ref().is_some_and(|id| *id == biome))
             .and_then(|b| b.cloud_info.as_ref().map(Wind::of))
             .unwrap_or_default()
     }

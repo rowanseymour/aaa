@@ -297,12 +297,11 @@ fn slot_positions(
             let property = slot.property_ids.as_deref()?;
             (0..slot.number.unwrap_or(1))
                 .map(|_| {
-                    let i = formation.position.iter().enumerate().position(|(i, p)| {
-                        !taken[i]
-                            && p.property_ids
-                                .as_deref()
-                                .is_some_and(|q| q.eq_ignore_ascii_case(property))
-                    })?;
+                    let i = formation
+                        .position
+                        .iter()
+                        .enumerate()
+                        .position(|(i, p)| !taken[i] && crate::is(&p.property_ids, property))?;
                     taken[i] = true;
                     Some(formation.position[i].offset.unwrap_or([0.0, 0.0]))
                 })

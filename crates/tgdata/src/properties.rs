@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::strings::localized;
+use crate::strings::{localized, said};
 use crate::{GameData, Id, defs, icon_beside};
 use crate::{is, listed};
 
@@ -241,7 +241,7 @@ impl PropertyWords<'_> {
     /// for each thing it does that the game has words for.
     fn tells(&self, p: &defs::Property) -> Vec<String> {
         let strings = &self.strings;
-        let name = |p: &defs::Property| localized(strings, p.name.as_deref()).unwrap_or_default();
+        let name = |p: &defs::Property| said(strings, p.name.as_deref());
         let affects = strings
             .get("ui_tooltip_item_title_required_properties")
             .cloned()
@@ -269,7 +269,7 @@ impl PropertyWords<'_> {
             .game
             .property_icon(&icon_beside(file, p.icon.as_deref())?);
         Some(PropertyLook {
-            name: localized(&self.strings, p.name.as_deref()).unwrap_or_default(),
+            name: said(&self.strings, p.name.as_deref()),
             icon,
             lines: self.tells(p),
         })

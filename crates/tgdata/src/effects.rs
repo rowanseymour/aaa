@@ -269,18 +269,16 @@ impl GameData {
         let strings = self.strings();
         let mut out = HashMap::new();
         for scope in &files {
-            // Ground decals are declared as things of a VFX category. Every
-            // thing is tried as an effect to find them, so one that doesn't
-            // read as an effect is no fault in the data.
+            // Ground decals are declared as things of a VFX category. Each
+            // such thing is tried as an effect, so one that doesn't read as
+            // an effect is no fault in the data.
             let effects = (scope.root.blocks_of("VFX")).filter_map(|b| scope.deserialize(b));
             let things = (scope.root.blocks())
                 .filter(|b| b.kind().is_some_and(crate::is_thing))
+                .filter(|b| crate::category(&scope.templates, b).is_some_and(is_vfx_category))
                 .filter_map(|b| crate::reads::decode::<defs::Vfx>(b, Some(&scope.templates)).ok());
             for v in effects.chain(things) {
-                let is_vfx = v
-                    .category
-                    .as_deref()
-                    .is_some_and(|c| c.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("VFX")));
+                let is_vfx = v.category.as_deref().is_some_and(is_vfx_category);
                 let (true, Some(ids)) = (is_vfx, v.ids.clone()) else {
                     continue;
                 };
@@ -313,6 +311,13 @@ impl GameData {
             .filter_map(|b| Some((b.ids?, b.bone_name?.trim().to_string())))
             .collect()
     }
+}
+
+/// Whether a thing's `category` makes it a visual effect.
+fn is_vfx_category(category: &str) -> bool {
+    category
+        .get(..3)
+        .is_some_and(|p| p.eq_ignore_ascii_case("VFX"))
 }
 
 fn vfx(v: defs::Vfx, model: Option<String>, texture: Option<String>, strings: &Strings) -> Vfx {

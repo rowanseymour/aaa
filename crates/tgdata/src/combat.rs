@@ -170,9 +170,8 @@ pub struct Weapon {
     pub centred_on_user: bool,
     /// The ids of the animation its user plays to fire it.
     pub animation: Option<String>,
-    /// It's on a turret, which aims it without turning its user.
-    pub turret: bool,
-    /// The id of the model point of that turret.
+    /// The id of the model point of the turret it's on, which aims it
+    /// without turning its user.
     pub turret_point: Option<Id>,
     /// The fighter's turret that must point at a target before it fires,
     /// by index into [`Fighter::turrets`].
@@ -798,10 +797,7 @@ pub(crate) fn fighter(
         .unwrap_or(1.45);
     let turrets = thing.performer_component.iter().flat_map(|p| &p.turret);
     let name = thing.ids.as_ref().map_or("?", Id::as_str);
-    let turrets: Vec<(Option<&Id>, Turret)> = turrets
-        .map(|t| (t.turret_ids.as_ref(), turret(name, t)))
-        .collect();
-    fighter.turrets = turrets.iter().map(|(_, t)| t.clone()).collect();
+    let turrets: Vec<Turret> = turrets.map(|t| turret(name, t)).collect();
     if let Some(p) = &thing.performer_component {
         fighter.performer = true;
         fighter.check_resistance = p.check_damage_resistance;
@@ -850,6 +846,7 @@ pub(crate) fn fighter(
     let dies_with = dies_with.and_then(|a| Some((a, a.ability_definition.as_ref()?)));
     // It's set off where its user is, so needs no range.
     fighter.on_death = dies_with.and_then(|(a, d)| weapon_of(a, d, Some(0.0)));
+    fighter.turrets = turrets;
     Some(fighter)
 }
 
@@ -861,7 +858,7 @@ fn weapon(
     d: &defs::AbilityDefinition,
     range: Option<f32>,
     animations: &[defs::Animation],
-    turrets: &[(Option<&Id>, Turret)],
+    turrets: &[Turret],
 ) -> Option<Weapon> {
     let hits = weapon_hits(&d.effect);
     let range = range?;
@@ -894,9 +891,8 @@ fn weapon(
         hits,
         centred_on_user: d.has(|f| f.center_on_source),
         animation: a.animation1.clone().filter(|ids| named(ids).is_some()),
-        turret: turret_point.is_some(),
         aimed_by: turret_point.as_ref().and_then(|ids| {
-            let found = turrets.iter().position(|(t, _)| *t == Some(ids));
+            let found = turrets.iter().position(|t| t.node.as_ref() == Some(ids));
             if found.is_none() {
                 log::warn!("{name}: no turret {ids} to aim its ability");
             }
@@ -968,19 +964,19 @@ fn choice(a: &defs::Ability, animations: &[defs::Animation]) -> Choice {
 /// take morale or give a property, in the order it lists them.
 fn weapon_hits(effects: &[defs::Effect]) -> Vec<WeaponHit> {
     let hit = |e: &defs::Effect| {
-        let given = e.enchantment_property.as_ref();
-        let does = match () {
-            _ if given.is_some() => {
-                let p = given?;
-                Does::Give {
-                    property: p.ids.clone()?,
-                    seconds: p.duration.unwrap_or(0.0),
-                }
+        let does = if let Some(p) = &e.enchantment_property {
+            Does::Give {
+                property: p.ids.clone()?,
+                seconds: p.duration.unwrap_or(0.0),
             }
-            _ if is(&e.kind, "MAIN_DAMAGE") => Does::Main(Damage::of(e)?),
-            _ if is(&e.kind, "ADD_DAMAGE") => Does::Add(Damage::of(e)?),
-            _ if is(&e.kind, "MORALE_LOSS") => Does::Morale(e.amount?),
-            _ => return None,
+        } else if is(&e.kind, "MAIN_DAMAGE") {
+            Does::Main(Damage::of(e)?)
+        } else if is(&e.kind, "ADD_DAMAGE") {
+            Does::Add(Damage::of(e)?)
+        } else if is(&e.kind, "MORALE_LOSS") {
+            Does::Morale(e.amount?)
+        } else {
+            return None;
         };
         let targets = Targets::of(e.targets.as_deref());
         let on_user = targets.required.contains(&Id::from("self"));
@@ -1433,7 +1429,7 @@ mod tests {
         assert_eq!(hq.notice, Some(20.0));
         let gun = &hq.weapons[0];
         assert_eq!((gun.range, gun.recharge), (20.0, 2.0));
-        assert!(gun.turret);
+        assert!(gun.turret_point.is_some());
         assert_eq!(gun.aimed_by, Some(1));
         let full = std::f32::consts::TAU;
         let other = Turret {
@@ -1701,7 +1697,7 @@ mod tests {
         let gun = &tank.weapons[0];
         assert_eq!((gun.range, gun.recharge), (12.0, 3.0));
         assert_eq!(gun.animation.as_deref(), Some("attack1"));
-        assert!(gun.turret);
+        assert!(gun.turret_point.is_some());
         assert_eq!(
             gun.hits,
             [WeaponHit::main(Damage {

@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use crate::strings::localized;
+use crate::strings::{localized, said};
 use crate::{GameData, Id, Strings, defs};
 
 /// A campaign of the World War II mode.
@@ -271,10 +271,6 @@ fn metagame(path: &str) -> bool {
     path.starts_with("metagame/") || path.starts_with("templates/")
 }
 
-fn said(strings: &Strings, key: Option<&str>) -> String {
-    localized(strings, key).unwrap_or_default()
-}
-
 fn money(resources: Option<&defs::Resources>) -> Vec<(Id, f32)> {
     (resources.into_iter())
         .flat_map(|r| r.amounts())
@@ -299,8 +295,7 @@ fn priced(listed: Vec<defs::Priced>) -> Vec<(Id, i64)> {
 }
 
 fn path(value: Option<String>) -> Option<String> {
-    let value = value?;
-    crate::named(value.trim().trim_start_matches('/')).map(str::to_string)
+    crate::archive_path(&value?)
 }
 
 fn campaign(c: defs::DynamicCampaign, strings: &Strings) -> Option<DynamicCampaign> {
