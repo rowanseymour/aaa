@@ -191,9 +191,9 @@ EOF
     game normandy allies06_normandy <<'EOF'
 skipcutscene
 create regiment_usa_infantry_flame 334 224
-create regiment_usa_infantry 342 226
+create regiment_usa_infantry 352 226
 mouse left object $1; mouse shift-left object $2
-lookat map 336 230
+lookat map 342 230
 zoom 0.6
 advance 3
 EOF

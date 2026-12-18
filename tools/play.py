@@ -61,8 +61,9 @@ SHOWN_WITHIN = 5
 # Game seconds `wait` allows for what it waits on unless told otherwise.
 WAIT_LIMIT = 60
 # Game seconds something of the player's that's moving stays in one place
-# before it's taken as stuck, without the cheat that says what's stuck.
-STUCK_AFTER = 10
+# before it's taken as stuck, without the cheat that says what's stuck:
+# long, since look can't tell a regiment held up from one standing to fight.
+STUCK_AFTER = 60
 # Where beside a place to click, in metres, when something stands on it:
 # the place itself, then a ring around it, then a wider one.
 BESIDE = [(0, 0)] + [(round(r * math.cos(a * math.pi / 4), 1), round(r * math.sin(a * math.pi / 4), 1))
