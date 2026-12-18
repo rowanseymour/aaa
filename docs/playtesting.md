@@ -139,8 +139,8 @@ another by its wording, and can only ask what's changed. So the game serves `too
 interface of its own:
 
 - **Transport**: JSON lines on a port of its own (`--drive PORT`), a request a line and a reply a
-  line, in a match no other machine shares. Requests take their turns among the script
-  commands, and wait for the screen to settle, as they do.
+  line, in a match no other machine shares. Each request waits for the screen to settle
+  before it's answered.
 - **What it offers**: only what a player has. Pressing buttons and clicking the map, what the
   screen shows (`look` and `ui`), and pausing and playing on until real-time play drops them,
   with whether the match is over. Nothing skips the interface or sees through the fog, so a
