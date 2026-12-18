@@ -313,6 +313,7 @@ fn start(
     sim: Option<Res<Sim>>,
     fixed: Res<Time<Fixed>>,
     time: Res<Time>,
+    mut said: ResMut<crate::console::Said>,
 ) {
     let Some(Started { audio, played }) = started.read().last() else {
         return;
@@ -392,9 +393,11 @@ fn start(
             portrait,
         });
     }
-    if crate::curtains::interface_up(sim, fixed)
-        && log.post(crate::messages::TUTORIAL, text, None, time.elapsed_secs())
-    {
+    let at = sim.as_ref().map_or(0.0, |s| s.0.time);
+    if !crate::curtains::interface_up(sim, fixed) {
+        // What the message log doesn't post, the console hears here.
+        crate::console::subtitle(&mut said, at, &text);
+    } else if log.post(crate::messages::TUTORIAL, text, None, time.elapsed_secs()) {
         log.sound(&time, &mut sounds);
     }
 }

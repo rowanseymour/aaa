@@ -94,37 +94,34 @@ only one HUD has, each with why.
 ### `look`
 
 `objects` lists everything on the map, fog or not, and it's a developing verb. A playtester
-should know only what a player would. A new verb, `look`, says it in one reply, in sections that
+should know only what a player would, which the `look` verb says in one reply, in sections that
 are always in the same order, one line per thing, so that two looks diff line by line. For
-example, with made-up things:
+example, trimmed:
 
 ```
-time 212.5 paused
-camera 140 96 zoom 0.4 sees 96..184 60..132
-money 1240 oil +60/min ammo +45/min
-objective take-city active: Take the city of Tobruk
-objective hold-ridge completed: Hold the ridge
-said 205.0 narrator: Use the engineers to build a bunker.
-selected @4097 usa_hq_corps
-buttons action.move action.recruit action.pack(dimmed: can't while under fire)
-mine @4097 usa_hq_corps 132 88 health 100
-mine @9120 usa_truck_supply 150 70 health 80 moving
-seen @8140 ger_bunker_coastal 77 138 health 40 enemy
-known @4349 ger_bunker_mg 120 126 last seen 180.0
+time 10.3 paused
+camera 52.0 376.0 zoom 1.00
+money 500
+oil +10 a minute
+said 10.3 message company_generic: Supply Depot Truck recruited
+selected @13392
+button action.recruit
+button action.pack  # dimmed: Cannot pack when deploying, researching, or when health is too low.
+mine building usa_corps @13392 of kingdom @13383 at 52 376, health 100%
+mine organization usa_truck_supply @13399 of kingdom @13383 at 60 380, 1 units, health 100%, moving
+seen building weurope_cityblock10x10_02 @11383 of kingdom @13366 at 86 388, health 100%, enemy
+known building ger_bunker @1475 of kingdom @2 at 42 148, health 40%, last seen 180.0, enemy
 ```
 
-- **mine**: what the player has, as the object display tells them: health, moving or not, and
-  what it's doing.
-- **seen**: what's in sight now, the same as `select` decides what can be selected.
-- **known**: what the fog shows was there, with when.
-- **said**: what the screen has said since the last look, such as subtitles, messages and
-  objective changes.
-- **buttons**: `ui` for the screen as it stands, with why each dimmed one is dimmed.
+- **mine**: what the player has.
+- **seen**: others' things in sight, as `select` decides what can be selected.
+- **known**: buildings the fog shows as they were last seen, with when.
+- **said**: what the screen has said since the last look: the message log's lines, subtitles
+  shown only in their panel, and objectives as they come and change.
+- **button**: `ui` for the screen as it stands, with why each dimmed one is dimmed.
 
-`look` isn't a developing verb, since it only says what the screen already shows. A
-`look --dev` adds what the fog hides, so a run's log can show what the model didn't know.
-Until `look` exists, `tools/play.py`'s `look` puts together `objectives`, `resources`,
-`select`, `ui` and `objects`.
+`look` isn't a developing verb, since it only says what the screen already shows. `look hidden`
+adds what the fog hides, so a run's log can show what the model didn't know.
 
 ## 3. The model
 
