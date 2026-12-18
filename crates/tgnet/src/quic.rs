@@ -129,6 +129,11 @@ impl Link for Remote {
         Some(self.carried.connection.rtt())
     }
 
+    fn loss(&self) -> Option<f32> {
+        let path = self.carried.connection.stats().path;
+        (path.sent_packets > 0).then(|| path.lost_packets as f32 / path.sent_packets as f32)
+    }
+
     fn address(&self) -> Option<SocketAddr> {
         Some(self.carried.connection.remote_address())
     }

@@ -25,6 +25,13 @@ pub trait Link {
         None
     }
 
+    /// The share of what's been sent over it that was lost on the way,
+    /// from 0 to 1, as far as it's been measured, where it's worth
+    /// measuring.
+    fn loss(&self) -> Option<f32> {
+        None
+    }
+
     /// Where the other end's messages come from, where that's an address
     /// other machines can reach it at too.
     fn address(&self) -> Option<SocketAddr> {
@@ -53,6 +60,10 @@ impl<L: Link + ?Sized> Link for Box<L> {
         (**self).round_trip()
     }
 
+    fn loss(&self) -> Option<f32> {
+        (**self).loss()
+    }
+
     fn address(&self) -> Option<SocketAddr> {
         (**self).address()
     }
@@ -74,6 +85,12 @@ pub(crate) fn unheard(link: &impl Link, heard: Instant, now: Instant, long: Dura
 pub(crate) fn ping(link: &impl Link) -> Option<u32> {
     let millis = link.round_trip()?.as_millis();
     Some(u32::try_from(millis).unwrap_or(u32::MAX))
+}
+
+/// How much of what's sent over `link` is lost, as a percentage, where
+/// that's measured.
+pub(crate) fn packet_loss(link: &impl Link) -> Option<f32> {
+    link.loss().map(|share| share.clamp(0.0, 1.0) * 100.0)
 }
 
 /// An end of a link to another part of the same program.

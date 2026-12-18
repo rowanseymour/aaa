@@ -16,7 +16,7 @@ use crate::protocol::{
     Bundle, Follow, Gone, Hearers, KickVote, LONGEST_HEARD, Machine, Said, Seated, Standing,
     Status, ToClient, ToHost, Welcome, decode, encode,
 };
-use crate::{Clock, Link, Naming, Setup, majority, ping, typeable, unheard};
+use crate::{Clock, Link, Naming, Setup, majority, packet_loss, ping, typeable, unheard};
 
 /// Makes the computer player for a side of the match set up as given, by
 /// the side's player id.
@@ -1730,6 +1730,7 @@ impl<L: Link> Host<L> {
                 vote: c.vote,
                 kicking: c.kicking.clone(),
                 ping: c.link.as_ref().and_then(ping),
+                loss: c.link.as_ref().and_then(packet_loss),
             })
             .collect();
         let (votes, needed) = self.votes();

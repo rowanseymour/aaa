@@ -17,7 +17,7 @@ use crate::{Refusal, Setup};
 
 /// The version of all this that this build speaks: a host lets in only
 /// clients that speak its own.
-pub const PROTOCOL: u32 = 47;
+pub const PROTOCOL: u32 = 48;
 
 /// The longest message taken from a client, in bytes, which is well over
 /// what anything it has to say comes to. A longer one is taken as
@@ -222,6 +222,9 @@ pub struct Seated {
     /// How long, in whole milliseconds, a message takes the host to get to
     /// it and back, where the host measures that.
     pub ping: Option<u32>,
+    /// How much of what the host sends it is lost on the way, as a
+    /// percentage, where the host measures that.
+    pub loss: Option<f32>,
 }
 
 /// What's become of a client's part in the match.
@@ -448,6 +451,7 @@ mod tests {
                     vote: true,
                     kicking: vec![3],
                     ping: Some(80),
+                    loss: Some(2.5),
                 }],
                 held: true,
                 votes: 1,

@@ -28,7 +28,7 @@ pub use door::{Refusal, refuse};
 pub use film::{Film, NotFilm};
 pub use host::{Charge, Event, Host, allows};
 pub use link::{Link, Local, Lost, pair};
-use link::{ping, unheard};
+use link::{packet_loss, ping, unheard};
 pub use lobby::{COUNTDOWN, Choice, Entry, Guest, Lobby, Staging, Told, enter_lobby};
 pub use names::{NAME_LONGEST, Naming, default_name, name};
 pub(crate) use names::{typeable, unique};
