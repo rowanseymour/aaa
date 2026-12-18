@@ -46,6 +46,8 @@ ROOT = Path(__file__).resolve().parent.parent
 ANSWER_WAIT = 180
 # Game seconds a paused match is played on at a time while a request waits.
 STEP = 0.5
+# The least `advance` is asked for, which plays at least a tick.
+MIN_STEP = 0.1
 # Game seconds a request waits for the match to show it was done.
 SHOWN_WITHIN = 5
 # Game seconds `wait` allows for what it waits on unless told otherwise.
@@ -303,7 +305,10 @@ class Match:
                 elif time.monotonic() - moved > 30:
                     raise Failed(f"the match stopped moving at {now:.1f} game seconds")
             else:
-                self.console.say(f"advance {min(STEP, until - now):.3f}")
+                # At least a tick's worth, as advance plays none for less.
+                self.console.say(f"advance {max(MIN_STEP, min(STEP, until - now)):.3f}")
+                if self.now() <= now:
+                    raise Failed(f"the match stopped moving at {now:.1f} game seconds")
             stuck = self.console.say("stuck")
             if stuck != "nothing stuck":
                 raise Failed("stuck:\n" + stuck)
@@ -325,9 +330,12 @@ class Match:
                                for o in say("objectives").splitlines())
         if kind in ("exists", "gone", "still") and len(what) == 1:
             def found():
-                at = [l for l in say("objects").splitlines() if f" {what[0]} " in l
-                      or l.split()[1:2] == what and f"of kingdom {self.kingdom} " in l]
-                return at
+                # An id names one thing; a template, the player's.
+                lines = say("objects").splitlines()
+                if what[0].startswith("@"):
+                    return [l for l in lines if l.split()[2:3] == what]
+                return [l for l in lines if l.split()[1:2] == what
+                        and f" of kingdom {self.kingdom} " in l]
             if kind == "exists":
                 return lambda: bool(found())
             if kind == "gone":
