@@ -36,7 +36,7 @@ title = "The preview"
 [[topic.rule]]
 id = "preview-look"
 tags = ["game", "data"]
-text = '''The preview's frame is 369 by 443 at (421, 53). Its text starts 17 in from the frame's left and 9 down, in the `medium` font, white, left-justified. It holds the lines [saved-games](saved-games.toml#save-preview) lists, each label then its value at a tab, with a blank line before the players. Each player line starts with a short bar in that player's colour. There's no picture of the map. With nothing selected it's empty, as the Save dialog is when it opens.'''
+text = '''The preview's frame is 369 by 443 at (421, 53). Its text starts 17 in from the frame's left and 9 down, in the `medium` font, white, left-justified. It holds the lines [saved-games](saved-games.toml#save-preview) lists, each label then its value at a tab. A player line isn't split at the tab: it's one text from the left, a gem (`ch_gem`, which the font draws as a narrow upright bar the height of a capital) in the side's colour, then the name ([saved-games](saved-games.toml#save-preview-players)). There's no picture of the map. With nothing selected it's empty, as the Save dialog is when it opens.'''
 
 [[topic]]
 title = "The name box"

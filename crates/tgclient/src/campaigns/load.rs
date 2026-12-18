@@ -152,6 +152,8 @@ mod tests {
             campaign: campaign.map(str::to_string),
             mission,
             saved: None,
+            rules: Vec::new(),
+            sides: Vec::new(),
         }
     }
 
