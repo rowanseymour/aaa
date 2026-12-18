@@ -1,55 +1,66 @@
-//! Console lines from a socket, for driving a running game from scripts. Each
-//! line is answered once it has run, with what the console says to it and
-//! then an empty line, so a client reading answers in turn knows each
-//! command finished before sending the next.
+//! The driving port (`--drive`), which a script plays a match through as a
+//! person would: JSON lines, a request a line from the client, answered in
+//! turn with a reply a line once it has run, and between them, lines of
+//! what the screen says as it says it. [`super::driving`] says what's asked
+//! and answered.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
-use std::sync::Mutex;
-use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bevy::prelude::*;
 
-/// A line from a client and where its answer goes.
-pub type Asked = (String, SyncSender<String>);
+/// A request from a client and where its reply goes.
+pub type Asked = (String, Sender<String>);
 
-/// The lines clients have sent, waiting for the console.
+/// The requests clients have sent, waiting for the console, and the
+/// clients to tell what's heard.
 #[derive(Resource)]
 pub struct Remote {
     lines: Mutex<Receiver<Asked>>,
-    /// A line [`Remote::wait`] took early, for the next [`Remote::take`].
+    /// A request [`Remote::wait`] took early, for the next [`Remote::take`].
     early: Mutex<Option<Asked>>,
+    /// Where each client's lines go.
+    clients: Arc<Mutex<Vec<Sender<String>>>>,
 }
 
 impl Remote {
     /// Listens on `port` of this machine only.
     pub fn listen(port: u16) -> Result<Remote, String> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
-            .map_err(|e| format!("console port {port}: {e}"))?;
+            .map_err(|e| format!("driving port {port}: {e}"))?;
         let (tx, rx) = channel();
+        let clients = Arc::new(Mutex::new(Vec::new()));
+        let told = clients.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let tx = tx.clone();
-                std::thread::spawn(move || {
-                    let _ = serve(stream, &tx);
-                });
+                let (out, lines) = channel();
+                told.lock().expect("not poisoned").push(out.clone());
+                let Ok(writer) = stream.try_clone() else {
+                    continue;
+                };
+                std::thread::spawn(move || write(writer, &lines));
+                std::thread::spawn(move || read(stream, &tx, &out));
             }
         });
         Ok(Remote {
             lines: Mutex::new(rx),
             early: Mutex::new(None),
+            clients,
         })
     }
 
-    /// The lines sent since last asked.
+    /// The requests sent since last asked.
     pub fn take(&self) -> Vec<Asked> {
         let early = self.early.lock().expect("not poisoned").take();
         let rx = self.lines.lock().expect("not poisoned");
         early.into_iter().chain(rx.try_iter()).collect()
     }
 
-    /// Waits up to `most` for a line, returning as soon as one's there.
+    /// Waits up to `most` for a request, returning as soon as one's there.
     pub fn wait(&self, most: Duration) {
         let mut early = self.early.lock().expect("not poisoned");
         if early.is_none() {
@@ -57,79 +68,85 @@ impl Remote {
             *early = rx.recv_timeout(most).ok();
         }
     }
+
+    /// Sends every client a line, forgetting those that have gone.
+    pub fn tell(&self, line: &str) {
+        let mut clients = self.clients.lock().expect("not poisoned");
+        clients.retain(|out| out.send(line.to_string()).is_ok());
+    }
 }
 
-fn serve(stream: TcpStream, lines: &Sender<Asked>) -> std::io::Result<()> {
-    let mut out = stream.try_clone()?;
+/// Passes on a client's requests, each with where its reply goes.
+fn read(stream: TcpStream, requests: &Sender<Asked>, out: &Sender<String>) {
     for line in BufReader::new(stream).lines() {
-        let line = line?;
-        let (tx, rx) = sync_channel(1);
-        if lines.send((line, tx)).is_err() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        if requests.send((line, out.clone())).is_err() {
             break;
         }
-        // The game dropped the line only by ending.
-        let Ok(answer) = rx.recv() else { break };
-        out.write_all(answer.as_bytes())?;
-        out.write_all(b"\n")?;
-        out.flush()?;
     }
-    Ok(())
+}
+
+/// Writes a client its lines, until it goes.
+fn write(mut stream: TcpStream, lines: &Receiver<String>) {
+    for line in lines {
+        let sent = (stream.write_all(line.as_bytes()))
+            .and_then(|_| stream.write_all(b"\n"))
+            .and_then(|_| stream.flush());
+        if sent.is_err() {
+            break;
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn answers_each_line_in_turn() {
-        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        let remote = Remote::listen(port).unwrap();
-        let client = std::thread::spawn(move || {
-            let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
-            stream.write_all(b"echo a\nzoom\n").unwrap();
-            stream.shutdown(std::net::Shutdown::Write).unwrap();
-            let mut answers = String::new();
-            std::io::Read::read_to_string(&mut stream, &mut answers).unwrap();
-            answers
-        });
-        let mut answered = 0;
-        while answered < 2 {
-            for (line, tx) in remote.take() {
-                let answer = match line.as_str() {
-                    "echo a" => "a\n".to_string(),
-                    _ => String::new(),
-                };
-                tx.send(answer).unwrap();
-                answered += 1;
-            }
-            std::thread::yield_now();
-        }
-        assert_eq!(client.join().unwrap(), "a\n\n\n");
+    fn port() -> u16 {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        listener.local_addr().unwrap().port()
     }
 
     #[test]
-    fn waiting_ends_with_a_line_that_take_then_gives() {
-        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+    fn replies_and_tells_what_is_heard() {
+        let port = port();
+        let remote = Remote::listen(port).unwrap();
+        let stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        let mut sending = stream.try_clone().unwrap();
+        sending.write_all(b"{\"request\":\"ui\"}\n").unwrap();
+        let mut replied = false;
+        while !replied {
+            for (line, tx) in remote.take() {
+                assert_eq!(line, "{\"request\":\"ui\"}");
+                remote.tell("heard");
+                tx.send("replied".into()).unwrap();
+                replied = true;
+            }
+            std::thread::yield_now();
+        }
+        let mut lines = BufReader::new(stream).lines();
+        assert_eq!(lines.next().unwrap().unwrap(), "heard");
+        assert_eq!(lines.next().unwrap().unwrap(), "replied");
+    }
+
+    #[test]
+    fn waiting_ends_with_a_request_that_take_then_gives() {
+        let port = port();
         let remote = Remote::listen(port).unwrap();
         let started = std::time::Instant::now();
         remote.wait(Duration::from_millis(20));
         assert!(started.elapsed() >= Duration::from_millis(20));
         let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
-        stream.write_all(b"echo a\n").unwrap();
+        stream.write_all(b"{}\n").unwrap();
         let started = std::time::Instant::now();
         remote.wait(Duration::from_secs(10));
         assert!(started.elapsed() < Duration::from_secs(10));
         let taken = remote.take();
         assert_eq!(taken.len(), 1);
-        assert_eq!(taken[0].0, "echo a");
+        assert_eq!(taken[0].0, "{}");
         assert!(remote.take().is_empty());
     }
 }

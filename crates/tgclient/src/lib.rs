@@ -466,7 +466,7 @@ pub fn run(program: Program) -> ExitCode {
     let Some(Options {
         side,
         scripts,
-        console,
+        drive,
         screenshot,
         shot_after,
         headless,
@@ -492,7 +492,7 @@ pub fn run(program: Program) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let remote = match console.map(console::Remote::listen).transpose() {
+    let remote = match drive.map(console::Remote::listen).transpose() {
         Ok(r) => r,
         Err(e) => {
             eprintln!("{}: {e}", program.name);
@@ -548,7 +548,7 @@ pub fn run(program: Program) -> ExitCode {
     // window or driven by the console, neither takes nor changes: unless
     // given somewhere else to keep it, it keeps things in a folder of its
     // own for the run, so saving and loading still work.
-    let testing = windowless || console.is_some() || !scripts.is_empty();
+    let testing = windowless || drive.is_some() || !scripts.is_empty();
     let scratch = (saved.is_none() && testing).then(|| saved::Scratch::new(program.name));
     let options: Option<std::path::PathBuf> = match (saved, &scratch) {
         (Some(path), _) => Some(path.into()),

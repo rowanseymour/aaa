@@ -28,6 +28,7 @@ raw-window-handle = "0.6"
 # says it moved.
 winit = { version = "0.30", default-features = false }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 toml = "1"
 directories = "6"
 ttf-parser = "0.25"

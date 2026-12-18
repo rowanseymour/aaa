@@ -27,18 +27,19 @@ says how it ended. In between, it takes requests: an API of what a player does, 
 `recruit` or `move`, and of what a player can see.
 
 Each request is synchronous. It answers once what it did shows on the screen, or with an
-error. It makes the presses a person would make, each through the console's `mouse` or
-`press`, and plays the match on only as long as the screen takes to show them. It never waits
+error. It makes the presses a person would make, each a request of the game's
+[driving interface](#the-driving-interface), and plays the match on only as long as the screen
+takes to show them. It never waits
 for what takes a while to come about, so the caller decides how to spend that time: a buy
 that's short of money fails at once, saying by how much, and a recruit answers once it's paid
 for, without waiting for it to come out. A later `look` says when it has, with its id.
 
 | Request | Presses | Answers once |
 |---|---|---|
-| `select <thing>...` | `mouse left` on the first, `mouse shift-left` on the rest | it's selected |
-| `move <thing>... <thing\|x y>` | select them, `mouse right` on the target | the order shows on them |
-| `attack <thing>... <thing\|x y>` | select them, press `action.kill`, `mouse left` on the target | the order shows on them |
-| `order <action> <thing>... [<thing\|x y>]` | select them, press `action.<action>`, `mouse left` on the target if it takes one | the order shows on them: they move, or without a target, they stop, start or go, or the action buttons change |
+| `select <thing>...` | a left click on the first, a shift-click on the rest | it's selected |
+| `move <thing>... <thing\|x y>` | select them, a right click on the target | the order shows on them |
+| `attack <thing>... <thing\|x y>` | select them, press `action.kill`, a left click on the target | the order shows on them |
+| `order <action> <thing>... [<thing\|x y>]` | select them, press `action.<action>`, a left click on the target if it takes one | the order shows on them: they move, or without a target, they stop, start or go, or the action buttons change |
 | `recruit <template> <building> [<thing\|x y>]` | select the building, press `action.recruit`, press `action.recruit.<template>`, a place if it's delivered | it's paid for |
 | `build <template> <builder> <x y>` | select the builder, press `action.construct`, press `action.construct.<template>`, `mouse left` | the site is laid, with its id, or the builder sets out to lay it |
 | `research <technology> <building>` | select the building, press `action.research`, press `action.research.<technology>` | it's begun |
@@ -104,6 +105,7 @@ example, trimmed:
 
 ```
 time 10.3 paused
+kingdom 13383
 camera 52.0 376.0 zoom 1.00
 money 500
 oil +10 a minute
@@ -136,7 +138,7 @@ only ask what's changed. So the game serves `tools/play.py` an interface of its 
 
 - **Transport**: JSON lines on a port of its own (`--drive PORT`), a request a line and a reply a
   line, in a match no other machine shares. Requests go through the console's queue, and wait
-  for the screen to settle, as its lines do.
+  for the screen to settle, as its lines do. The console itself isn't served on a port.
 - **What it offers**: only what a player has. Pressing buttons and clicking the map, what the
   screen shows (`look` and `ui`), and pausing and playing on until real-time play drops them,
   with whether the match is over and what's stuck. Nothing skips the interface or sees through
@@ -145,11 +147,13 @@ only ask what's changed. So the game serves `tools/play.py` an interface of its 
   `{"error": "dimmed", "why": "…"}` or `{"error": "not_clear", "by": 13392}`, so neither
   `tools/play.py` nor the model reads wording to tell failures apart.
 - **Events**: what the screen says (messages, subtitles, objectives as they change) is sent as
-  it comes, so a run in real time hears it when a player would.
+  it comes, so a run in real time hears it when a player would. They take the place of `look`'s
+  *said* there.
 
-The console's verbs for the same things print the same replies as text, so `look` reads the
-same in either. Its verbs that skip the interface, such as `move` or `commission`, stay for
-tests and scripts, and aren't the playtester's.
+[Driving the game](driving.md) says how to use it. The console's verbs for the same things
+print the same replies as text, so `look` reads the same in either. Its verbs that skip the
+interface, such as `move` or `commission`, are for people developing the game, and for `--exec`
+files that set a test up, never the playtester's.
 
 ## 3. The model
 
@@ -163,8 +167,8 @@ look → model → requests → look → …
   on the map: their names, what they cost, what they're for and what they can do. The rest are
   written by hand, a file per game in `tools/playtest/notes/`: how the game is played, such as
   supply, what HQs do and how to take a city.
-- **Time**: to start with, the match is paused (`gamepause 1`) while the model thinks, and its
-  `wait` requests play it on with `advance`, a developing verb. Pausing is a crutch, and the aim
+- **Time**: to start with, the match is paused while the model thinks, and its `wait` requests
+  play it on with the driving interface's `advance`. Pausing is a crutch, and the aim
   is to drop it and play in real time, as a person does (a later step).
 - **Context**: the system prompt, notes and tools come first, so they're cached. Each turn adds
   a `look` and its requests' answers. Old looks are cleared as new ones come, keeping the

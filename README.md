@@ -106,7 +106,7 @@ cargo build --release
 cargo test
 ```
 
-Scripts and agents can play a match through the console with no window open: see
+Scripts and agents can play a match through its driving port with no window open: see
 [driving the game](docs/driving.md).
 
 For finding what's slow: the console's `perf` verb says how long frames and the

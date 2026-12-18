@@ -22,10 +22,14 @@ ONLY_ONE = {
 }
 
 
+# A regiment to attach to an HQ, raised where the camera starts, on the
+# player's corps, which it's moved off.
+SETUP = ["create regiment_usa_infantry"]
+
+
 def screens(match):
     """The buttons of each screen visited, by screen, in a match against
     the map's start."""
-    console = match.console
     mine = lambda: [t for t in match.look()["things"] if t["mine"]]
     corps = next(t for t in mine() if t["template"].endswith("corps"))
 
@@ -34,17 +38,15 @@ def screens(match):
             match.press("formation.picker")
             match.wait(seconds=0.2)
         # A list, not _buttons()'s dict, to see an id given twice.
-        return [play.button(line)[0] for line in console.say("ui").splitlines()
-                if not line.startswith("#")]
+        return [b["id"] for b in match.port.ask("ui")["buttons"]]
 
     seen = {"start": listed()}
+    regiment = next(t["id"] for t in mine() if t["template"] == "regiment_usa_infantry")
+    match.move([regiment], [corps["x"] + 25, corps["y"] + 25])
+    match.wait(until=f"still {regiment}")
     match.recruit("regiment_usa_hq_infantry", corps["id"])
     match.wait(until="exists regiment_usa_hq_infantry", limit=300)
     division = next(t["id"] for t in mine() if t["template"] == "regiment_usa_hq_infantry")
-    console.say(f"placementkingdom {match.kingdom}")
-    console.say(f"create regiment_usa_infantry {corps['x'] + 25} {corps['y'] + 25}")
-    match.wait(seconds=0.5)
-    regiment = next(t["id"] for t in mine() if t["template"] == "regiment_usa_infantry")
     # Two of a kind queued, to name the second by its number.
     match.select([corps["id"]])
     for _ in range(2):
@@ -69,7 +71,7 @@ def main():
     args = parser.parse_args()
     seen = {}
     for hud in ("modern", "original"):
-        with play.Match(args.map, data=args.data, hud=hud, limit=900) as match:
+        with play.Match(args.map, data=args.data, hud=hud, limit=900, script=SETUP) as match:
             seen[hud] = screens(match)
     differ = False
     for screen, ours in seen["modern"].items():

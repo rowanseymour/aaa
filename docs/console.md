@@ -2,7 +2,7 @@
 
 <!-- Written from the verbs in crates/tgclient/src/console/verbs.rs by the docs_list_the_verbs test; run it with UPDATE_DOCS=1 to rewrite. -->
 
-How lines are written, and how scripts and a port feed them in, is in [the console module](../crates/tgclient/src/console/mod.rs). Words in [brackets] are optional, and (a | b) means either.
+How lines are written, and how scripts feed them in, is in [the console module](../crates/tgclient/src/console/mod.rs). Words in [brackets] are optional, and (a | b) means either.
 
 - **Original**: the original games have a command of that name, though not always taking the same words.
 - **Match**: only during a match.
@@ -62,7 +62,7 @@ How lines are written, and how scripts and a port feed them in, is in [the conso
 | `build organization template x y [degrees]` | sends an organization, by its id, to put up a building of template at x y, facing that far counter-clockwise from the map's x axis |  | ✓ |
 | `repair organization building` | sends an organization, by its id, to repair a building, by its id |  | ✓ |
 | `cancelsite` | calls off the selected building site |  | ✓ |
-| `look [hidden]` | says what the screen tells the person playing, in sections always in the same order: the time, the camera, resources, objectives, what's been said since the last look, what's selected, the buttons, then the player's things, others' in sight and the buildings the fog shows as last seen; hidden, for developing, adds what the fog hides |  | ✓ |
+| `look [hidden]` | says what the screen tells the person playing, in sections always in the same order: the time, the kingdom played, the camera, resources, objectives, what's been said since the last look, what's selected, the buttons, then the player's things, others' in sight and the buildings the fog shows as last seen; hidden, for developing, adds what the fog hides |  | ✓ |
 | `time` | says how far into the match it is, in seconds of game time |  | ✓ |
 | `record [file]` | says how many steps the match has played, how many orders it's carried out and its hash, which copies of a match share while they've played out the same way; given a file, keeps the match so far there as a film, for tgserver to play again |  | ✓ |
 | `gamespeed [speed]` | runs the game that many times as fast, 0.05 to 16; without, says how fast | ✓ |  |

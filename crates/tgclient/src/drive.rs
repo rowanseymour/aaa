@@ -22,6 +22,91 @@ use bevy::window::PrimaryWindow;
 use crate::keys::Chord;
 use crate::ui::{ButtonId, Chosen, Covers, Hint};
 
+/// Why something a person would do to the interface can't be done, as a
+/// kind to tell refusals apart by and the reason, which the console says
+/// in words and the driving port sends as data.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum Refused {
+    /// No button by that id is on screen where it can be reached.
+    Missing { button: String },
+    /// The button can't be pressed at all.
+    Disabled { button: String },
+    /// The button can be pressed, but only says why it can't do anything.
+    Dimmed { button: String, why: String },
+    /// What's named isn't a key.
+    NotAKey { key: String },
+    /// The ground clicked has something standing on it, which would take
+    /// the click: what, by id, or none for what has no id.
+    NotClear {
+        at: [f32; 2],
+        by: Option<u32>,
+        #[serde(skip)]
+        under: String,
+    },
+    /// Something other than the thing clicked is under the cursor.
+    NotUnderCursor {
+        thing: String,
+        by: Option<u32>,
+        #[serde(skip)]
+        under: String,
+    },
+    /// The cursor is off the screen.
+    OutOfView,
+    /// The player knows of no such thing.
+    Unknown { thing: u32 },
+    /// It's done only during a match.
+    NotInMatch,
+    /// It's done only in a match no other machine shares.
+    Shared,
+    /// The request itself is malformed.
+    BadRequest { why: String },
+    /// Anything else that can't be done, and why.
+    Other { why: String },
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Refused::Missing { button } => {
+                write!(f, "no button {button:?} to press; ui lists them")
+            }
+            Refused::Disabled { button } => write!(f, "button {button:?} is disabled"),
+            Refused::Dimmed { button, why } => write!(f, "{button} is dimmed: {why}"),
+            Refused::NotAKey { key } => write!(f, "{key:?} isn't a key"),
+            Refused::NotClear {
+                at: [x, y], under, ..
+            } => write!(f, "{x} {y} isn't clear: {under}"),
+            Refused::NotUnderCursor { thing, under, .. } => {
+                write!(f, "{thing} isn't under the cursor: {under}")
+            }
+            Refused::OutOfView => write!(f, "the cursor is out of view; lookat it first"),
+            Refused::Unknown { thing } => write!(f, "the player knows of no {thing}"),
+            Refused::NotInMatch => write!(f, "only during a match"),
+            Refused::Shared => write!(f, "only in a match no other machine shares"),
+            Refused::BadRequest { why } | Refused::Other { why } => write!(f, "{why}"),
+        }
+    }
+}
+
+impl From<String> for Refused {
+    fn from(why: String) -> Refused {
+        Refused::Other { why }
+    }
+}
+
+impl From<&str> for Refused {
+    fn from(why: &str) -> Refused {
+        Refused::Other { why: why.into() }
+    }
+}
+
+impl From<Refused> for String {
+    fn from(refused: Refused) -> String {
+        refused.to_string()
+    }
+}
+
 /// A button on screen that can be pressed.
 pub struct Seen {
     pub(crate) entity: Entity,
@@ -79,7 +164,7 @@ pub fn buttons(world: &mut World) -> (Vec<Seen>, usize) {
 }
 
 /// Activates the button with this id.
-pub fn click(world: &mut World, id: &str) -> Result<(), String> {
+pub fn click(world: &mut World, id: &str) -> Result<(), Refused> {
     let (button, _) = pressable(world, id)?;
     world.trigger(Activate { entity: button });
     world.flush();
@@ -90,7 +175,7 @@ pub fn click(world: &mut World, id: &str) -> Result<(), String> {
 /// person would: it's pressed and clicked where it stands, with the right
 /// button just let go, so it activates as a button does for any click and
 /// whatever answers a right click gets one.
-pub fn right_click(world: &mut World, id: &str) -> Result<(), String> {
+pub fn right_click(world: &mut World, id: &str) -> Result<(), Refused> {
     let (entity, middle) = pressable(world, id)?;
     let mut mouse = (world.get_resource_mut::<ButtonInput<MouseButton>>())
         .ok_or("there's no mouse to right-click with")?;
@@ -187,18 +272,18 @@ fn reachable(world: &mut World, id: &str) -> Result<(Entity, Vec2), String> {
 }
 
 /// The button on screen with id `id`, and where its middle is.
-fn seen(world: &mut World, id: &str) -> Result<(Entity, Vec2), String> {
+fn seen(world: &mut World, id: &str) -> Result<(Entity, Vec2), Refused> {
     let (seen, _) = buttons(world);
     let button = seen.iter().find(|b| b.id.eq_ignore_ascii_case(id));
-    let button = button.ok_or_else(|| format!("no button {id:?} to press; ui lists them"))?;
+    let button = button.ok_or_else(|| Refused::Missing { button: id.into() })?;
     Ok((button.entity, button.middle))
 }
 
 /// [`seen`], if it can be pressed.
-fn pressable(world: &mut World, id: &str) -> Result<(Entity, Vec2), String> {
+fn pressable(world: &mut World, id: &str) -> Result<(Entity, Vec2), Refused> {
     let (button, middle) = seen(world, id)?;
     if world.get::<bevy::ui::InteractionDisabled>(button).is_some() {
-        return Err(format!("button {id:?} is disabled"));
+        return Err(Refused::Disabled { button: id.into() });
     }
     Ok((button, middle))
 }
@@ -233,7 +318,7 @@ fn on(world: &World, cover: Entity, entity: Entity) -> bool {
 /// The button with id `id`, or else the part of the interface with that
 /// id that says something when hovered, such as the object display's
 /// economy line.
-fn hoverable(world: &mut World, id: &str) -> Result<Entity, String> {
+fn hoverable(world: &mut World, id: &str) -> Result<Entity, Refused> {
     if let Ok((button, _)) = seen(world, id) {
         return Ok(button);
     }
@@ -251,7 +336,7 @@ fn hoverable(world: &mut World, id: &str) -> Result<Entity, String> {
     });
     match found.next() {
         Some((entity, ..)) => Ok(entity),
-        None => Err(format!("no button {id:?} to press; ui lists them")),
+        None => Err(Refused::Missing { button: id.into() }),
     }
 }
 
@@ -262,7 +347,7 @@ pub struct Over(Option<Entity>);
 
 /// Holds the pointer over the button with id `id`, showing what hovering
 /// on it would, or with none, takes it off.
-pub fn hover(world: &mut World, id: Option<&str>) -> Result<(), String> {
+pub fn hover(world: &mut World, id: Option<&str>) -> Result<(), Refused> {
     let button = id.map(|id| hoverable(world, id)).transpose()?;
     world.resource_mut::<Over>().0 = button;
     Ok(())
@@ -297,9 +382,9 @@ fn primary(world: &mut World) -> Entity {
 /// The keys a chord holds down, written as a hotkey file does, such as
 /// `ctrl-s`: pressed as if on the keyboard, for [`release`] to let go a
 /// frame later, once whatever answers to them has seen them down together.
-pub fn press(world: &mut World, chord: &str) -> Result<Vec<KeyCode>, String> {
+pub fn press(world: &mut World, chord: &str) -> Result<Vec<KeyCode>, Refused> {
     let chord = chord.to_lowercase();
-    let parsed = Chord::parse(&chord).ok_or_else(|| format!("{chord:?} isn't a key"))?;
+    let parsed = Chord::parse(&chord).ok_or_else(|| Refused::NotAKey { key: chord.clone() })?;
     let held = [
         (parsed.ctrl, KeyCode::ControlLeft),
         (parsed.alt, KeyCode::AltLeft),
