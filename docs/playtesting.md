@@ -74,7 +74,7 @@ player winning leaves a screenshot, a save and the game's log.
 | Id | Where it's made | Named instead by |
 |---|---|---|
 | `action.N` | [`actions`](../crates/tgclient/src/actions/mod.rs), drawn by both HUDs | what fills the slot, below |
-| `object.slot.N`, `object.queued.N` | each HUD's object display | the template in it, with `:n` for the nth of several |
+| `object.slot.N`, `object.unit.N`, `object.queued.N` | each HUD's object display | the template in it, with `:n` for the nth of several |
 | `special_op.N` | each HUD's special operations | the operation's id in the data |
 | `mission.N` | the campaign screen | the map's name |
 

@@ -54,8 +54,7 @@ Started with this because this is the game I know and love.
 | Multiplayer       | 🟡 LAN games and a standalone server, with computer players, map sending, saved games and host handover |
 | Map editor        | 🟡 Basic viewing of maps and placed objects |
 
-✅ means played from start to finish as a player would, which for a map is a
-[playthrough](docs/driving.md#playthroughs) that still passes.
+✅ means played from start to finish as a player would.
 
 ## Kohan II
 
