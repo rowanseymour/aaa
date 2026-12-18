@@ -8,12 +8,13 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use bevy::prelude::*;
+use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
 use tgmap::SaveHeader;
 
 use crate::fields::{Entered, Field, Focused, field};
 use crate::ui::{self, Font, Ink, SpawnButton, called, label, layer};
-use crate::{Data, Screen, confirm};
+use crate::{Data, Orders, Screen, confirm};
 
 pub(crate) mod game_menu;
 
@@ -38,7 +39,8 @@ impl Plugin for SavesPlugin {
                 commands.remove_resource::<Dialog>()
             })
             .add_systems(OnExit(Screen::Match), |mut commands: Commands| {
-                commands.remove_resource::<Dialog>()
+                commands.remove_resource::<Dialog>();
+                commands.remove_resource::<SavedAs>();
             })
             .add_systems(
                 Update,
@@ -49,6 +51,7 @@ impl Plugin for SavesPlugin {
                     hold_keyboard.run_if(resource_exists::<Dialog>),
                     follow_typing.run_if(resource_exists::<Dialog>),
                     show_selection.run_if(resource_exists_and_changed::<Dialog>),
+                    grey_delete.run_if(resource_exists_and_changed::<Dialog>),
                 )
                     .chain()
                     .before(crate::pause::Toggle),
@@ -295,6 +298,16 @@ impl LastUsed {
     }
 }
 
+/// The save the match being played was last saved to, which stands in
+/// for the one it was loaded from.
+#[derive(Resource)]
+pub(crate) struct SavedAs(pub(crate) PathBuf);
+
+/// The Delete button, greyed while the save selected is the one being
+/// played.
+#[derive(Component)]
+pub(crate) struct DeleteButton;
+
 /// A save in the list, by its place.
 #[derive(Component)]
 pub(crate) struct Entry(pub(crate) usize);
@@ -502,7 +515,8 @@ fn ours(commands: &mut Commands, drawn: &Drawn, words: &Words) -> (Entity, Entit
         pressed_commit,
     );
     let delete = words.delete.clone();
-    commands.spawn_button(buttons, delete, Font::Large, "saves.delete", ask_delete);
+    (commands.spawn_button(buttons, delete, Font::Large, "saves.delete", ask_delete))
+        .insert(DeleteButton);
     let cancel = words.cancel.clone();
     commands.spawn_button(buttons, cancel, Font::Large, "saves.cancel", pressed_cancel);
     (root, field)
@@ -733,17 +747,81 @@ pub(crate) fn tell(world: &mut World, message: String) {
     world.flush();
 }
 
-/// Asks whether to delete the save selected.
+/// The save of the game being played, where the dialog is up over one:
+/// the file it was last saved to, else the one it was loaded from.
+fn being_played(
+    dialog: &Dialog,
+    saved_as: Option<&SavedAs>,
+    orders: Option<&Orders>,
+) -> Option<PathBuf> {
+    if dialog.screen != Screen::Match {
+        return None;
+    }
+    match saved_as {
+        Some(saved_as) => Some(saved_as.0.clone()),
+        None => orders.and_then(|o| o.setup().saved.clone()),
+    }
+}
+
+/// Whether `save` can be deleted: anything but the save of the game being
+/// played ([saved-games#load-dialog]).
+///
+/// [saved-games#load-dialog]: ../../../docs/spec/saved-games.toml
+fn deletable(save: &Listed, played: Option<&Path>) -> bool {
+    let Some(played) = played else {
+        return true;
+    };
+    if save.file == played {
+        return false;
+    }
+    match (
+        std::fs::canonicalize(&save.file),
+        std::fs::canonicalize(played),
+    ) {
+        (Ok(save), Ok(played)) => save != played,
+        _ => true,
+    }
+}
+
+/// Greys Delete while the save selected is the one being played; with
+/// nothing selected it stays usable ([file-dialogs#buttons]).
+///
+/// [file-dialogs#buttons]: ../../../docs/spec/file-dialogs.toml
+fn grey_delete(
+    mut commands: Commands,
+    dialog: Res<Dialog>,
+    saved_as: Option<Res<SavedAs>>,
+    orders: Option<Res<Orders>>,
+    buttons: Query<(Entity, Has<InteractionDisabled>), With<DeleteButton>>,
+) {
+    let played = being_played(&dialog, saved_as.as_deref(), orders.as_deref());
+    let held = (dialog.selection()).is_some_and(|s| !deletable(s, played.as_deref()));
+    for (button, greyed) in &buttons {
+        match (held, greyed) {
+            (true, false) => _ = commands.entity(button).insert(InteractionDisabled),
+            (false, true) => _ = commands.entity(button).remove::<InteractionDisabled>(),
+            _ => {}
+        }
+    }
+}
+
+/// Asks whether to delete the save selected, unless it's the one being
+/// played.
 pub(crate) fn ask_delete(
     _: On<Activate>,
     mut commands: Commands,
     dialog: Res<Dialog>,
     data: Res<Data>,
     confirm_words: Res<confirm::Words>,
+    (saved_as, orders): (Option<Res<SavedAs>>, Option<Res<Orders>>),
 ) {
     let Some(save) = dialog.selection() else {
         return;
     };
+    let played = being_played(&dialog, saved_as.as_deref(), orders.as_deref());
+    if !deletable(save, played.as_deref()) {
+        return;
+    }
     let words = Words::of(&data.0.strings());
     let question = words.delete_confirm.replacen("%s", &save.name, 1);
     let file = save.file.clone();
@@ -1000,6 +1078,29 @@ mod tests {
             previewed(&skirmish, String::new(), &words).0,
             "Battle of El Alamein (Save)"
         );
+    }
+
+    #[test]
+    fn the_save_being_played_alone_cant_be_deleted() {
+        let folder = std::env::temp_dir().join(format!("deletable-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let listed = |name: &str| Listed {
+            name: name.into(),
+            file: folder.join(format!("{name}.RSG")),
+            header: header(None, None, 0),
+        };
+        let (played, other) = (listed("played"), listed("other"));
+        std::fs::write(&played.file, b"").unwrap();
+        std::fs::write(&other.file, b"").unwrap();
+        let same = folder.join(".").join("played.RSG");
+        assert!(deletable(&played, None));
+        assert!(!deletable(&played, Some(&played.file)));
+        assert!(
+            !deletable(&played, Some(&same)),
+            "the same file by another path"
+        );
+        assert!(deletable(&other, Some(&played.file)));
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

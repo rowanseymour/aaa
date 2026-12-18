@@ -158,6 +158,7 @@ fn dialog(
     }
     if let Some(button) = widget.child(DELETE) {
         laid::button(commands, stage, (button, at), "saves.delete", false, kit)
+            .insert(saves::DeleteButton)
             .observe(saves::ask_delete);
     }
     if let Some(button) = widget.child(CANCEL) {
