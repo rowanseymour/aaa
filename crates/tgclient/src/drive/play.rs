@@ -1,5 +1,5 @@
-//! Verbs for the match itself: its kingdoms and outcome, what's on the
-//! map, and the orders given there.
+//! The match itself: its kingdoms and outcome, what's on the map, and the
+//! orders and cheats given there.
 
 use bevy::prelude::*;
 use tgrender::camera::RtsCamera;
@@ -10,23 +10,18 @@ use crate::{Loaded, Local, Orders, Raising, Selection, Sim};
 use tgdata::Id;
 use tgsim::Action;
 
-use super::verbs::{Reply, no_args, number, read_id, usage};
+use super::cheats::{Reply, number, usage};
 
-/// Turns the sun's colours to the preset `args` names at once, as a
-/// trigger would, or lists the presets.
-pub(crate) fn sun(world: &mut World, args: &[&str]) -> Reply {
+/// Turns the sun's colours to the preset `preset` names at once, as a
+/// trigger would.
+pub(super) fn sun(world: &mut World, preset: &str) -> Result<(), String> {
     let game = world.resource::<Loaded>().game.clone();
     let presets = game.sun_presets();
-    let ids = presets.iter().filter_map(|p| p.ids.as_ref());
-    let [id] = args else {
-        return match args {
-            [] => Ok(ids.map(Id::to_string).collect::<Vec<_>>().join(" ")),
-            _ => Err(usage("sun")),
-        };
-    };
-    let id = Id::from(*id);
+    let id = Id::from(preset);
     if presets.iter().all(|p| p.ids.as_ref() != Some(&id)) {
-        return Err(format!("no lighting preset \"{id}\""));
+        let ids = presets.iter().filter_map(|p| p.ids.as_ref());
+        let ids = ids.map(Id::to_string).collect::<Vec<_>>().join(" ");
+        return Err(format!("no lighting preset \"{id}\"; there are {ids}"));
     }
     let sim = &mut world.resource_mut::<Sim>().0;
     let at = sim.time;
@@ -35,7 +30,7 @@ pub(crate) fn sun(world: &mut World, args: &[&str]) -> Reply {
         at,
         seconds: 0.0,
     });
-    Ok(String::new())
+    Ok(())
 }
 
 /// How far a match has played, and its hash, which copies of a match
@@ -75,21 +70,15 @@ pub(crate) fn kingdom(sim: &tgsim::World, word: &str) -> Result<u32, String> {
     let players = &sim.sides.players;
     players
         .iter()
-        .find(|p| p.name.eq_ignore_ascii_case(word) || read_id(word) == Ok(p.id))
+        .find(|p| p.name.eq_ignore_ascii_case(word) || word.parse() == Ok(p.id))
         .map(|p| p.id)
-        .ok_or_else(|| format!("no kingdom {word:?}; {}", kingdoms(sim, None)))
+        .ok_or_else(|| format!("no kingdom {word:?}; {}", kingdoms(sim)))
 }
 
-/// The map's kingdoms, marking `current`.
-pub(super) fn kingdoms(sim: &tgsim::World, current: Option<u32>) -> String {
-    let names: Vec<String> = sim
-        .sides
-        .players
-        .iter()
-        .map(|p| {
-            let mark = if Some(p.id) == current { "*" } else { "" };
-            format!("{mark}\"{}\" ({})", p.name, p.id)
-        })
+/// The map's kingdoms.
+fn kingdoms(sim: &tgsim::World) -> String {
+    let names: Vec<String> = (sim.sides.players.iter())
+        .map(|p| format!("\"{}\" ({})", p.name, p.id))
         .collect();
     format!("kingdoms: {}", names.join(", "))
 }
@@ -129,11 +118,9 @@ impl Outcome {
 }
 
 /// Saves the match to `file`, as the game menu's Save would.
-pub(crate) fn save(world: &World, file: &str) -> Reply {
+pub(super) fn save(world: &World, file: &str) -> Result<(), String> {
     let file = std::path::Path::new(file);
-    crate::saves::game_menu::save_as(world, file)
-        .map(|()| format!("saved {}", file.display()))
-        .map_err(|e| format!("{}: {e}", file.display()))
+    crate::saves::game_menu::save_as(world, file).map_err(|e| format!("{}: {e}", file.display()))
 }
 
 /// The money a side has, its experience if it has a faction, then each
@@ -318,7 +305,7 @@ pub(crate) fn first_named(
     player: Option<u32>,
     word: &str,
 ) -> Option<tgsim::Piece> {
-    let id: Option<u32> = read_id(word).ok();
+    let id: Option<u32> = word.parse().ok();
     let named = |thing_id: u32, template: &str| match id {
         Some(id) => thing_id == id,
         None => template.eq_ignore_ascii_case(word),
@@ -378,19 +365,6 @@ pub(crate) fn decide(world: &mut World, kingdom: u32, won: bool) -> Result<Outco
         },
     )?;
     Ok(Outcome::of(&world.resource::<Sim>().0))
-}
-
-pub(super) fn player_kingdom(world: &mut World, args: &[&str]) -> Reply {
-    let sim = &world.resource::<Sim>().0;
-    match args {
-        [] => Ok(kingdoms(sim, world.resource::<Local>().0)),
-        [word] => {
-            let id = kingdom(sim, word)?;
-            play_as(world, id);
-            Ok(String::new())
-        }
-        _ => Err(usage("playerkingdom")),
-    }
 }
 
 /// Plays as the kingdom with id `kingdom` from here on, with nothing of
@@ -456,27 +430,7 @@ pub(crate) fn raise(
     })
 }
 
-/// Tells a thing to use one of its performer's abilities on another,
-/// once, as a map's script can. Whether it can is the match's to judge,
-/// as for the script's command, so it's sent whatever the ids name.
-pub(super) fn tell_ability(world: &mut World, args: &[&str]) -> Reply {
-    let [thing, ability, target] = args else {
-        return Err(usage("ability"));
-    };
-    let (Ok(thing), Ok(target)) = (read_id(thing), read_id(target)) else {
-        return Err(usage("ability"));
-    };
-    let player = playing(world)?;
-    let command = tgsim::Command::Ability {
-        thing,
-        ability: Id::from(*ability),
-        target,
-    };
-    give(world, player, command)?;
-    Ok(String::new())
-}
-
-/// The side the console plays.
+/// The side played here.
 fn playing(world: &World) -> Result<u32, String> {
     (world.resource::<Local>().0).ok_or_else(|| "nobody to play".into())
 }
@@ -592,15 +546,14 @@ pub(super) fn play_for(world: &mut World, seconds: f32) -> Result<f32, String> {
     world.insert_resource(orders);
     world.resource_mut::<Selection>().set_if_neq(selection);
     // A frame for the screen to catch up with the ticks, such as camera
-    // moves they made, before a camera verb after it.
-    if let Some(mut console) = world.get_resource_mut::<super::Console>() {
-        console.settling = 1;
+    // moves they made, before a request after it.
+    if let Some(mut driver) = world.get_resource_mut::<super::Driver>() {
+        driver.settling = 1;
     }
     Ok(world.resource::<Sim>().0.time)
 }
 
-pub(super) fn destroy_selected(world: &mut World, args: &[&str]) -> Reply {
-    no_args(args)?;
+pub(super) fn destroy_selected(world: &mut World) -> Result<(), String> {
     let selected = world.resource::<Selection>().organizations().to_vec();
     if selected.is_empty() {
         return Err("nothing selected".into());
@@ -609,7 +562,7 @@ pub(super) fn destroy_selected(world: &mut World, args: &[&str]) -> Reply {
         act(world, Action::Destroy(r))?;
     }
     world.resource_mut::<Selection>().clear();
-    Ok(String::new())
+    Ok(())
 }
 
 #[cfg(test)]
@@ -782,16 +735,16 @@ mod tests {
         assert_eq!(play_for(&mut world, 5.0), Ok(5.0));
         assert_eq!(play_for(&mut world, 0.0), Ok(5.0));
         assert!(play_for(&mut world, 601.0).is_err());
-        world.init_resource::<super::super::Console>();
+        world.init_resource::<super::super::Driver>();
         play_for(&mut world, 1.0).unwrap();
-        let console = world.resource::<super::super::Console>();
-        assert!(console.waiting(), "the next command waits a frame");
+        let driver = world.resource::<super::super::Driver>();
+        assert!(driver.waiting(), "the next request waits a frame");
     }
 
     #[test]
     fn save_says_why_it_cant_write_a_file() {
         let world = playing_on();
-        let dir = std::env::temp_dir().join("tgclient-console-save");
+        let dir = std::env::temp_dir().join("tgclient-drive-save");
         let file = dir.join("a.RSG");
         let said = save(&world, file.to_str().unwrap()).unwrap_err();
         assert!(said.starts_with(&format!("{}: ", file.display())), "{said}");

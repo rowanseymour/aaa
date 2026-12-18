@@ -14,17 +14,17 @@
 //! says comes between replies, as [`look::Heard`] events, such as
 //! `{"event": "message", "at": 10.3, "kind": ..., "about": 13399, "text": ...}`.
 //!
-//! Requests run in turn with the script commands, each answered once the
-//! screen has settled after it.
+//! Requests run in turn, each answered once the screen has settled after
+//! it.
 
 use bevy::prelude::*;
 use serde::Deserialize;
 
-use crate::drive::Refused;
+use super::Refused;
 use crate::{Orders, Screen};
 
 use super::interface::{self, Click, Lands};
-use super::{Console, SETTLE_FRAMES, look, play, watch};
+use super::{Driver, SETTLE_FRAMES, look, play, watch};
 
 /// A request, by what it's named in its `request`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -252,7 +252,7 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
     if request.in_match() && !playing {
         return Err(Refused::NotInMatch);
     }
-    let settle = |world: &mut World| world.resource_mut::<Console>().settling = SETTLE_FRAMES;
+    let settle = |world: &mut World| world.resource_mut::<Driver>().settling = SETTLE_FRAMES;
     match request {
         Request::Press { button, mouse } => {
             let ui = interface::ui(world);
@@ -270,7 +270,7 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
             interface::click_ui(world, &shown.id.clone(), mouse.into(), &[])?;
         }
         Request::Hover { button } => {
-            crate::drive::hover(world, button.as_deref())?;
+            super::input::hover(world, button.as_deref())?;
             settle(world);
         }
         Request::Click { mouse, held, on } => {
@@ -292,17 +292,13 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
             interface::aim(world, click)?;
         }
         Request::Key { key } => interface::key(world, &key)?,
-        Request::SkipScene {} => _ = interface::skip_cutscene(world, &[])?,
+        Request::SkipScene {} => interface::skip_cutscene(world)?,
         Request::Camera { at, zoom, pitch } => super::camera::aim(world, at, zoom, pitch)?,
         Request::Look { hidden } => return Ok(data(&look::Look::of(world, hidden)?)),
         Request::Ui {} => return Ok(data(&interface::ui(world))),
-        Request::Drag { from, to } => _ = interface::drag(world, &[&from, &to])?,
-        Request::Slide { slider, share } => {
-            _ = interface::slide(world, &[&slider, &share.to_string()])?;
-        }
-        Request::Pause { paused } => {
-            interface::game_pause(world, &[if paused { "1" } else { "0" }])?;
-        }
+        Request::Drag { from, to } => interface::drag(world, &from, &to)?,
+        Request::Slide { slider, share } => interface::slide(world, &slider, share)?,
+        Request::Pause { paused } => interface::game_pause(world, paused)?,
         Request::Advance { seconds } => {
             let time = play::play_for(world, seconds)?;
             return Ok(format!(r#"{{"time":{}}}"#, data(&time)));
@@ -314,8 +310,8 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
         Request::Record { file } => {
             return Ok(data(&play::recorded(world, file.as_deref())?));
         }
-        Request::Save { file } => _ = play::save(world, &file)?,
-        Request::Screenshot { file } => _ = interface::screenshot(world, &[&file])?,
+        Request::Save { file } => play::save(world, &file)?,
+        Request::Screenshot { file } => interface::screenshot(world, &file),
         Request::Quit {} => _ = world.write_message(AppExit::Success),
         Request::Create {
             template,
@@ -344,15 +340,12 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
             return Ok(data(&play::decide(world, id, won)?));
         }
         Request::Stuck {} => return Ok(data(&watch::stuck_units(world))),
-        Request::DestroySelected {} => _ = play::destroy_selected(world, &[])?,
-        Request::Trace { id } => {
-            let id = id.map_or("off".to_string(), |id| id.to_string());
-            _ = watch::trace(world, &[&id])?;
-        }
+        Request::DestroySelected {} => play::destroy_selected(world)?,
+        Request::Trace { id } => watch::trace(world, id)?,
         Request::Stranded {} => {
             return Ok(data(&play::stranded(&world.resource::<crate::Sim>().0)));
         }
-        Request::Sun { preset } => _ = play::sun(world, &[&preset])?,
+        Request::Sun { preset } => play::sun(world, &preset)?,
     }
     Ok("null".into())
 }

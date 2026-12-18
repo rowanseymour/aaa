@@ -1,7 +1,6 @@
-//! The `look` verb: what the screen tells the person playing, and nothing
-//! the fog hides from them, in one reply whose sections always come in the
-//! same order, a line for each thing, so two looks compare line by line.
-//! The driving port sends the same as data, and what the screen says as
+//! The `look` request: what the screen tells the person playing, and
+//! nothing the fog hides from them, its sections always in the same
+//! order, so two looks compare part by part; and what the screen says as
 //! it says it.
 
 use std::collections::HashMap;

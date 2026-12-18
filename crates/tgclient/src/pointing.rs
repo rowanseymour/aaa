@@ -12,12 +12,12 @@ use tgsim::World;
 use crate::deliveries::Flights;
 use crate::{Focus, Loaded, Sim, banners, fog, minimap, ui};
 
-/// A place on the map the console has put the cursor, in world units, for
+/// A place on the map the driving port has put the cursor, in world units, for
 /// a run with no window to have one.
 #[derive(Resource, Default)]
 pub struct Placed(pub Option<[f32; 2]>);
 
-/// The cursor's point on the ground: the window's, or the console's.
+/// The cursor's point on the ground: the window's, or the driving port's.
 #[derive(SystemParam)]
 pub(crate) struct GroundCursor<'w, 's> {
     pub(crate) windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
@@ -43,7 +43,7 @@ impl GroundCursor<'_, '_> {
     }
 
     /// Where the cursor is in the window, in logical pixels: the window's
-    /// own, or where the console's point on the map is drawn.
+    /// own, or where the driving port's point on the map is drawn.
     pub(crate) fn on_screen(&self, ground: &Ground) -> Option<Vec2> {
         let Some([x, y]) = self.placed.as_ref().and_then(|p| p.0) else {
             return self.windows.single().ok()?.cursor_position();
@@ -54,7 +54,7 @@ impl GroundCursor<'_, '_> {
     }
 
     /// The line of sight through the cursor, while it's over the view;
-    /// none while the console has put it on the map.
+    /// none while the driving port has put it on the map.
     pub(crate) fn ray(&self) -> Option<Ray3d> {
         if self.placed.as_ref().is_some_and(|p| p.0.is_some()) {
             return None;
@@ -73,9 +73,9 @@ impl GroundCursor<'_, '_> {
     }
 }
 
-/// Whether the console's cursor is on the map out of the view, so a
+/// Whether the driving port's cursor is on the map out of the view, so a
 /// script clicking there is told rather than nothing happening. Read from
-/// the camera's own transform, which the console's camera verbs set at
+/// the camera's own transform, which the driving port's camera requests set at
 /// once, ahead of the frame's propagation.
 pub(crate) fn placed_out_of_view(world: &mut bevy::ecs::world::World) -> bool {
     let Some([x, y]) = world.get_resource::<Placed>().and_then(|p| p.0) else {
@@ -230,7 +230,7 @@ pub(crate) fn focus(
         focus.set_if_neq(Focus::Nothing);
         return;
     };
-    // Put on the map by the console, the cursor takes a flare within reach
+    // Put on the map by the driving port, the cursor takes a flare within reach
     // of the point.
     let flare = match ray {
         Some(_) => None,
@@ -266,7 +266,7 @@ pub(crate) fn focus(
                     .is_some_and(|o| o.distance(point) == 0.0)
         })
     };
-    // Nor can it point at a banner: a regiment's centre, where the console
+    // Nor can it point at a banner: a regiment's centre, where the driving port
     // lists it, stands in for one.
     let unit = unit.or_else(|| {
         ray.is_none().then(|| {

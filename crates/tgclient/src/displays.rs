@@ -460,7 +460,7 @@ mod tests {
         app.add_plugins((MinimalPlugins, StatesPlugin, PausePlugin))
             .insert_state(Screen::Match)
             .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<crate::console::Console>()
+            .init_resource::<crate::drive::Driver>()
             .init_resource::<crate::actions::Page>()
             .init_resource::<crate::special_ops::Armed>()
             .init_resource::<crate::Focus>()

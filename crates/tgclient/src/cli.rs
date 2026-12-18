@@ -33,14 +33,11 @@ options:
   --side <n>                play the map's nth player instead of the first one
                             a person may play; 0 to watch computer players play
                             every side
-  --exec <script.txt>       run a file of script commands once the match starts,
-                            or from the first menu without a map; may be given
-                            more than once
   --drive <port>            take requests of what a player does and sees on a
                             port of this machine, as JSON lines, in a match no
                             other machine shares
   --screenshot <file.png>   save a frame to a file and exit, without a window
-                            or sound, once any scripts have run
+                            or sound
   --shot-after <seconds>    with --screenshot, play that long into the match first
   --headless                run without a window or sound, for a script to
                             drive and take screenshots of
@@ -57,9 +54,9 @@ options:
                             as the match plays, for finding what's slow
   --log <filter>            what to log, as for RUST_LOG, e.g. \"debug\" or
                             \"tgclient=debug\"; RUST_LOG still applies on top
-  --dev                     let the script commands for developing the game run,
-                            and the driving port take cheats, in a match no
-                            other machine shares
+  --dev                     let the hotkeys for developing the game run, and
+                            the driving port take cheats, in a match no other
+                            machine shares
   <name>=<value>            a user setting, over the one User/UVars.tgi or the
                             data gives, e.g. ViewShowSubtitles=false"
     )
@@ -101,7 +98,6 @@ fn take_settings(args: &mut Vec<String>) -> Vec<(String, String)> {
 /// What the command line asks for besides the game and map.
 pub(crate) struct Options {
     pub(crate) side: Option<usize>,
-    pub(crate) scripts: Vec<String>,
     pub(crate) drive: Option<u16>,
     pub(crate) screenshot: Option<String>,
     pub(crate) shot_after: f64,
@@ -133,10 +129,6 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
         Some(n) => Some(n.parse().ok()?),
         None => None,
     };
-    let mut scripts = Vec::new();
-    while let Some(script) = take_option(args, "--exec")? {
-        scripts.push(script);
-    }
     let drive = match take_option(args, "--drive")? {
         Some(p) => Some(p.parse().ok()?),
         None => None,
@@ -198,7 +190,6 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
     }
     Some(Options {
         side,
-        scripts,
         drive,
         screenshot,
         shot_after,

@@ -7,7 +7,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use bevy::prelude::*;
 use tgsim::{Blocker, Halted};
 
-use super::verbs::{Reply, read_id, usage};
 use crate::Sim;
 
 /// Game seconds a unit with a route stands in one spot before it counts as
@@ -91,10 +90,8 @@ pub(super) fn look(sim: Res<Sim>, dev: Option<Res<crate::Dev>>, mut watch: ResMu
     }
 }
 
-/// The surviving units `word` names: an organization's, by its id, or one
-/// by its own.
-fn named(sim: &tgsim::World, word: &str) -> Result<Vec<usize>, String> {
-    let id = read_id(word)?;
+/// The surviving units `id` names: an organization's, or one by its own.
+fn named(sim: &tgsim::World, id: u32) -> Result<Vec<usize>, String> {
     let organization =
         (0..sim.organizations.len()).find(|&r| sim.organizations[r].id == id && !sim.destroyed(r));
     let units: Vec<usize> = match organization {
@@ -110,30 +107,16 @@ fn named(sim: &tgsim::World, word: &str) -> Result<Vec<usize>, String> {
     }
 }
 
-pub(super) fn trace(world: &mut World, args: &[&str]) -> Reply {
-    match args {
-        [] => {
-            let traced = &world.resource::<Watch>().traced;
-            let ids: Vec<String> = traced.iter().map(|&id| id.to_string()).collect();
-            Ok(match ids.is_empty() {
-                true => "tracing nothing".into(),
-                false => format!("tracing {}", ids.join(" ")),
-            })
-        }
-        ["off"] => {
-            world.resource_mut::<Watch>().traced.clear();
-            Ok(String::new())
-        }
-        [word] => {
-            let sim = &world.resource::<Sim>().0;
-            let ids: Vec<u32> = (named(sim, word)?.iter())
-                .map(|&u| sim.units[u].id)
-                .collect();
-            world.resource_mut::<Watch>().traced.extend(ids);
-            Ok(String::new())
-        }
-        _ => Err(usage("trace")),
-    }
+/// Logs a line each tick on the units `id` names, or stops for `None`.
+pub(super) fn trace(world: &mut World, id: Option<u32>) -> Result<(), String> {
+    let Some(id) = id else {
+        world.resource_mut::<Watch>().traced.clear();
+        return Ok(());
+    };
+    let sim = &world.resource::<Sim>().0;
+    let ids: Vec<u32> = (named(sim, id)?.iter()).map(|&u| sim.units[u].id).collect();
+    world.resource_mut::<Watch>().traced.extend(ids);
+    Ok(())
 }
 
 /// A unit stuck: its id, its organization's, and how its
@@ -288,17 +271,13 @@ mod tests {
     #[test]
     fn trace_takes_a_unit_or_an_organization_and_drops_what_has_gone() {
         let mut world = watching(sent());
-        assert_eq!(trace(&mut world, &[]).unwrap(), "tracing nothing");
         let sim = &world.resource::<Sim>().0;
-        let organization = sim.organizations[0].id.to_string();
-        let members: Vec<String> = (sim.survivors(0))
-            .map(|u| sim.units[u].id.to_string())
-            .collect();
-        trace(&mut world, &[&organization]).unwrap();
-        let tracing = format!("tracing {}", members.join(" "));
-        assert_eq!(trace(&mut world, &[]).unwrap(), tracing);
-        assert!(trace(&mut world, &["999"]).is_err());
-        trace(&mut world, &["off"]).unwrap();
-        assert_eq!(trace(&mut world, &[]).unwrap(), "tracing nothing");
+        let organization = sim.organizations[0].id;
+        let members: BTreeSet<u32> = (sim.survivors(0)).map(|u| sim.units[u].id).collect();
+        trace(&mut world, Some(organization)).unwrap();
+        assert_eq!(world.resource::<Watch>().traced, members);
+        assert!(trace(&mut world, Some(999)).is_err());
+        trace(&mut world, None).unwrap();
+        assert!(world.resource::<Watch>().traced.is_empty());
     }
 }
