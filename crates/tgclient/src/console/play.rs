@@ -40,30 +40,36 @@ pub(crate) fn sun(world: &mut World, args: &[&str]) -> Reply {
     Ok(String::new())
 }
 
-pub(crate) fn record(world: &mut World, args: &[&str]) -> Reply {
+/// How far a match has played, and its hash, which copies of a match
+/// share while they've played out the same way.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub(crate) struct Recorded {
+    pub(crate) steps: u64,
+    pub(crate) orders: usize,
+    pub(crate) hash: String,
+}
+
+/// How far the match has played; given a file, keeps the match so far
+/// there as a film, for tgserver to play again.
+pub(crate) fn recorded(world: &World, file: Option<&str>) -> Result<Recorded, String> {
     let sim = &world.resource::<Sim>().0;
     let given = world.resource::<Orders>();
     let record = given.record();
     let orders = (record.given.iter())
         .filter(|g| matches!(g.action, Action::Order { .. }))
         .count();
-    let said = format!(
-        "{} steps, {orders} orders, hash {:016x}",
-        sim.steps,
-        sim.hash()
-    );
-    match args {
-        [] => Ok(said),
-        [file] => {
-            let film = tghost::Film {
-                setup: given.setup().clone(),
-                record: record.clone(),
-            };
-            film.write(std::path::Path::new(file))?;
-            Ok(said)
-        }
-        _ => Err(usage("record")),
+    if let Some(file) = file {
+        let film = tghost::Film {
+            setup: given.setup().clone(),
+            record: record.clone(),
+        };
+        film.write(std::path::Path::new(file))?;
     }
+    Ok(Recorded {
+        steps: sim.steps,
+        orders,
+        hash: format!("{:016x}", sim.hash()),
+    })
 }
 
 /// The player a word names, by name or id.

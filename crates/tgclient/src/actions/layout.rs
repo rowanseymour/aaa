@@ -169,7 +169,7 @@ pub(crate) fn offered(
     let builds = builder(sim, selected).is_some();
     let repairs = selected.iter().any(|&r| repairs(sim, r));
     let bombards = selected.iter().any(|&r| sim.offers_bombard(r));
-    let attacks = selected.iter().any(|&r| !sim.only_bombards(r));
+    let attacks = selected.iter().any(|&r| sim.offers_attack(r));
     let mut out = ORDERS.map(|(ids, _)| match ids {
         CommandId::GroupBehaviorEnable => behavior == Some(false),
         CommandId::GroupBehaviorDisable => behavior == Some(true),

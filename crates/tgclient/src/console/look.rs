@@ -150,7 +150,49 @@ pub(crate) struct Look {
     /// The ids of what's selected.
     pub(crate) selected: Vec<u32>,
     pub(crate) buttons: Vec<UiButton>,
+    /// What the tooltip of the button under the pointer says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) tip: Option<Tooltip>,
     pub(crate) things: Vec<Thing>,
+}
+
+/// A tooltip's words: the button's name, what it does, rows such as its
+/// cost, the lines under them and why it can't be pressed.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub(crate) struct Tooltip {
+    pub(crate) title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) help: Option<String>,
+    /// Each row as its label and amounts, such as `Cost: 300 Money`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) rows: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) notes: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) why: Option<String>,
+}
+
+impl Tooltip {
+    fn of(tip: &crate::actions::Tip) -> Tooltip {
+        let title = &tip.title;
+        let rows = tip.table.iter().map(|row| {
+            let amounts: Vec<String> = (row.amounts.iter())
+                .map(|q| format!("{} {}", q.number(), q.resource))
+                .collect();
+            format!(
+                "{}: {}",
+                row.label.trim_end_matches(':'),
+                amounts.join(", ")
+            )
+        });
+        Tooltip {
+            title: format!("{}{}{}", title.before, title.key, title.after),
+            help: tip.help.clone(),
+            rows: rows.collect(),
+            notes: tip.notes.clone(),
+            why: tip.why.clone(),
+        }
+    }
 }
 
 impl Look {
@@ -164,6 +206,9 @@ impl Look {
         let objectives = objectives(&world.resource::<Sim>().0, player);
         let selected = selected(world);
         let buttons = interface::ui(world).buttons;
+        let tip = (world.get_resource::<crate::actions::Said>())
+            .and_then(|said| said.0.as_ref())
+            .map(Tooltip::of);
         Ok(Look {
             time,
             paused,
@@ -173,6 +218,7 @@ impl Look {
             objectives: objectives.into_iter().map(|(_, o)| o).collect(),
             selected,
             buttons,
+            tip,
             things: things(world, hidden),
         })
     }
@@ -345,6 +391,33 @@ mod tests {
         world.insert_resource(Local(Some(1)));
         world.init_resource::<Said>();
         world
+    }
+
+    #[test]
+    fn a_tooltip_says_its_rows_as_words() {
+        let tip = crate::actions::Tip {
+            title: crate::ui::Marked {
+                before: "Supply ".into(),
+                key: "T".into(),
+                after: "ruck".into(),
+            },
+            table: vec![crate::actions::Row {
+                label: "Cost:".into(),
+                amounts: vec![crate::actions::Quantity {
+                    glyph: None,
+                    icon: None,
+                    amount: 300.0,
+                    sign: Default::default(),
+                    resource: "Money".into(),
+                }],
+            }],
+            notes: vec!["Resupplies regiments.".into()],
+            ..Default::default()
+        };
+        let told = Tooltip::of(&tip);
+        assert_eq!(told.title, "Supply Truck");
+        assert_eq!(told.rows, ["Cost: 300 Money"]);
+        assert_eq!(told.notes, ["Resupplies regiments."]);
     }
 
     #[test]

@@ -92,20 +92,19 @@ pub(super) enum Request {
         #[serde(default)]
         clear: bool,
     },
+    /// How far the match has played and its hash, as a
+    /// [`play::Recorded`]; given a file, also keeps the match so far there
+    /// as a film.
+    Record {
+        #[serde(default)]
+        file: Option<String>,
+    },
     /// Saves the match to a file, as the game menu's Save would.
     Save { file: String },
     /// Saves what the screen shows to a PNG file, replying once it's written.
     Screenshot { file: String },
     /// Ends the program, as the game menu's Quit would.
     Quit {},
-    /// How many steps the match has played, how many orders it's carried
-    /// out and its hash, which copies of a match share while they've played
-    /// out the same way; given a file, keeps the match so far there as a
-    /// film, for tgserver to play again.
-    Record {
-        #[serde(default)]
-        file: Option<String>,
-    },
 
     // Cheats, taken only with --dev.
     /// Raises an organization of a template for a kingdom, or the one
@@ -320,13 +319,12 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
         }
         Request::Perf { clear: true } => crate::perf::clear(world),
         Request::Perf { clear: false } => return Ok(data(&crate::perf::report(world))),
+        Request::Record { file } => {
+            return Ok(data(&play::recorded(world, file.as_deref())?));
+        }
         Request::Save { file } => _ = play::save(world, &file)?,
         Request::Screenshot { file } => _ = interface::screenshot(world, &[&file])?,
         Request::Quit {} => _ = world.write_message(AppExit::Success),
-        Request::Record { file } => {
-            let file: Vec<&str> = file.iter().map(String::as_str).collect();
-            return Ok(data(&play::record(world, &file)?));
-        }
         Request::Create {
             template,
             at,

@@ -328,6 +328,16 @@ class Match:
         if it isn't there or is dimmed."""
         self._press(button, mouse=mouse)
 
+    def hover(self, button):
+        """Holds the pointer over a button, by its id, and answers with what
+        its tooltip says, such as what it costs and what it's for, then
+        takes the pointer off it."""
+        self.port.ask("hover", button=button)
+        try:
+            return self._seen().get("tip")
+        finally:
+            self.port.ask("hover")
+
     def key(self, chord):
         """Presses a key as a hotkey file writes it, such as "esc" or "ctrl-s"."""
         self.port.ask("key", key=chord)
@@ -368,6 +378,12 @@ class Match:
     def screenshot(self, file):
         """Saves what the screen shows to a PNG file."""
         self.port.ask("screenshot", file=str(file))
+
+    def record(self, file=None):
+        """How many steps the match has played and its hash, which runs
+        that have played out the same way share; given a file, also keeps
+        the match so far there as a film for tgserver."""
+        return self.port.ask("record", **({"file": str(file)} if file else {}))
 
     # Cheats, which the game takes only with dev.
 
@@ -721,7 +737,7 @@ def until_in_match(port, game, deadline=None):
 
 # The requests stdin can make: Match's, by name.
 REQUESTS = {"look", "select", "move", "attack", "order", "recruit", "build", "research",
-            "click", "press", "key", "wait", "perf", "skip_scene", "camera"}
+            "click", "press", "hover", "key", "wait", "perf", "record"}
 # Those it can make of a game run with dev.
 CHEATS = {"create", "objects", "triggers", "play_as", "decide", "destroy_selected"}
 

@@ -62,7 +62,6 @@ The API is a Python module, so a script can play a map, and it's served over std
 lines of JSON, so anything else can, the model's loop included. It's Python because:
 
 - What it has to know of the game is the button names below, which the game gives it.
-- The Python SDK has a tool runner, and Rust's doesn't.
 - It changes without rebuilding the game.
 
 The match ends, and `tools/play.py` with it, when `outcome` says it's over, when the game time
@@ -127,6 +126,7 @@ known building ger_bunker 1475 of kingdom 2 at 42 148, health 40%, last seen 180
   the id of what it's about, which clicking it in the log goes to, subtitles shown only in their
   panel, and objectives as they come and change.
 - **button**: `ui` for the screen as it stands, with why each dimmed one is dimmed.
+- **tip**: what the tooltip of the button under the pointer says, such as what it costs.
 
 `look` isn't a cheat, since it only says what the screen already shows. Asked for what's
 hidden, which is a cheat, it adds what the fog hides, so a run's log can show what the model
@@ -164,21 +164,26 @@ interface of its own:
 look → model → requests → look → …
 ```
 
-- **Tools**: the requests in section 1, plus `report` for findings.
+- **Where it runs**: in a Claude Code session, so a map can be played from any session here,
+  with someone watching and steering it or with no one watching. The session plays through an
+  MCP server, [`tools/playtest/server.py`](../tools/playtest/server.py), and the `/playtest`
+  skill tells it how to go about a run.
+- **Tools**: the requests in section 1, `hover` to read a button's tooltip, and `report` for
+  findings. Pure runs offer no cheats.
 - **Notes**: besides the briefing and the screen, the model is given notes, so it plays well
-  enough to reach the parts of a map worth testing. Some come from the data, for the templates
-  on the map: their names, what they cost, what they're for and what they can do. The rest are
-  written by hand, a file per game in `tools/playtest/notes/`: how the game is played, such as
-  supply, what HQs do and how to take a city.
+  enough to reach the parts of a map worth testing. What the templates on the map are called,
+  cost and are for, it reads from their buttons' tooltips, as a player does, which the game
+  makes from the data. The rest are written by hand, a file per game in
+  [`tools/playtest/notes/`](../tools/playtest/notes), from this project's specs: how the game is
+  played, such as supply, what HQs do and how to take a city.
 - **Time**: to start with, the match is paused while the model thinks, and its `wait` requests
   play it on with the driving interface's `advance`. Pausing is a crutch, and the aim
   is to drop it and play in real time, as a person does (a later step).
-- **Context**: the system prompt, notes and tools come first, so they're cached. Each turn adds
-  a `look` and its requests' answers. Old looks are cleared as new ones come, keeping the
-  model's own notes, and a long mission is compacted.
+- **Context**: each look after the first leaves out the things that haven't changed since the
+  one before, so old looks cost little, and the session compacts a long mission.
+- **Limits**: a run ends unwon once it's used the game time or the tool calls it was started
+  with, so a model that's lost can't spend without end.
 - **Interface**: a run plays under ours or the original, and a map is played under both.
-- **Where it runs**: from the command line, for runs with no one watching. The same tools as an
-  MCP server would let a Claude Code session playtest while someone watches.
 
 A run *passes* if the match ends with the player winning. Either way, it reports *findings*:
 what a playtester would tell you, such as a press refused for no reason it could see, an order
@@ -186,9 +191,26 @@ not followed, or a mission waiting on something it never said. The model writes 
 with `report`, each with the `look` and requests from its moment. They go into the run's report
 for a person to sort, and don't fail the run.
 
-A run writes a log of JSON lines: each turn's look, what the model said it would do, the
-requests, what they sent the game and what it answered, and the match's `record` hash.
-`record` with a file also keeps the run as a film that `tgserver` can show.
+### Running one
+
+In a session here, `/playtest tutorial01`, or `/playtest tutorial01 original` for the original
+interface. With no one watching:
+
+```sh
+claude -p "/playtest tutorial01" --mcp-config .mcp.json --strict-mcp-config \
+  --allowedTools mcp__playtest "Bash(python3 tools/spec.py:*)" --max-budget-usd 10
+```
+
+A run leaves a folder in `target/playtest/`, which `start` names:
+
+- `report.md`, and the same as `report.json`: whether it passed, how the match ended, and the
+  findings.
+- `log.jsonl`: a line per tool call, with what the model said it meant it to do, what the call
+  sent the game and what came back, and the match's `record` hash after it.
+- `match.film`, the match as a film that `tgserver` can show.
+- For a run that didn't pass, the screenshot, save and game log `tools/play.py` leaves.
+
+`python3 -m unittest discover tools/playtest` tests what needs neither the game nor a model.
 
 ## Steps
 
@@ -206,13 +228,14 @@ Each step is one pull request, in this order. The first five are useful without 
 4. **Add the `look` verb**, with *said* (subtitles, messages and objective changes).
 5. **Serve the driving interface**, and move `tools/play.py` onto it, so it parses no console
    text.
-6. **Add the model**: its loop, tools, notes from the data, `report`, the run's report and its
-   log. The first targets are AA's tutorials.
+6. **Add the model**: the MCP server and `/playtest` skill, tooltips in `look`, the notes,
+   `report`, the run's report and its log. The first targets are AA's tutorials.
 7. **Play AA's campaign missions** one by one, from `allies01_el_alamein`, under both
    interfaces.
 8. **Play in real time**, without pausing: the model leaves orders running and waits it can
    come back to, and takes the turns that can't wait quickly.
-9. **Serve the tools over MCP**, for playtesting from a Claude Code session.
+9. **Play without a session**, from a loop of our own on the API, for batches of runs or CI,
+   where finer control of the context and cost pays for it.
 10. **K2**, once its own screens (designing companies, building) have names. Most of this comes
    for free, since names come from the data.
 
