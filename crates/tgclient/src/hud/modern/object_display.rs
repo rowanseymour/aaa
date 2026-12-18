@@ -505,17 +505,11 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
             .iter()
             .map(|&(u, _)| self.shows.picture(sim.units[u].template.as_str()))
             .collect();
-        let names = named(
-            "object.unit",
-            places
-                .iter()
-                .map(|&(u, _)| Some(sim.units[u].template.as_str())),
-        );
         self.commands.entity(self.root).with_children(|display| {
             display
                 .spawn((at(144.0, 44.0, 210.0, 110.0), Pickable::IGNORE))
                 .with_children(|cards| {
-                    for (n, (&(u, place), picture)) in places.iter().zip(pictures).enumerate() {
+                    for (&(u, place), picture) in places.iter().zip(pictures) {
                         let card = framed(Node {
                             flex_direction: FlexDirection::Column,
                             ..at(place.x, place.y, card.x, card.y)
@@ -524,7 +518,7 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
                         shows_alone(
                             &mut card,
                             Some(Target::Unit(u)),
-                            names[n].as_deref().unwrap_or_default(),
+                            &format!("object.unit.{}", sim.units[u].id),
                         );
                         centres(&mut card, Says::Unit(u));
                         card.with_children(|card| {

@@ -75,9 +75,11 @@ for where they are. Buttons that hold something from the data are named by it:
   command, such as `action.kill` or `action.recruit`, and an entry of a menu by its template or
   technology too, such as `action.recruit.usa-truck-supply`.
   [`called`](../crates/tgclient/src/actions/press.rs) names them.
-- The object display's places, units and queue by the template in each, such as
-  `object.unit.usa-infantry`, the second of a kind and later ones numbered,
-  `object.unit.usa-infantry:2`. [`named`](../crates/tgclient/src/object_display.rs) names them.
+- The object display's units, and the organizations in an HQ's places, by their ids, the
+  numbers the console writes after `@`, such as `object.unit.13402`. What's queued, or on its
+  way to a place, has no id yet, so goes by its template, such as
+  `object.queued.usa-truck-supply`; [`named`](../crates/tgclient/src/object_display.rs) says how
+  several of one are told apart.
 - Special operations, formations and missions by their ids, such as
   `special_op.assembly-line`, `formation.regiment-column` and `mission.allies01-el-alamein`.
 

@@ -847,14 +847,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
             separation,
             Vec2::new(at.width(), at.height()),
         );
-        let sim = self.shows.sim;
-        let names = shown::named(
-            "object.unit",
-            places
-                .iter()
-                .map(|&(u, _)| Some(sim.units[u].template.as_str())),
-        );
-        for (n, (u, place)) in places.into_iter().enumerate() {
+        for (u, place) in places {
             let within = moved(at, place.x, place.y);
             let parts = self.painter.paint(
                 self.s,
@@ -871,8 +864,8 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
             }
             self.fill(&parts, "Health/StatusBar", Fill::Unit(u));
             self.says(&parts, "", Says::Unit(u));
+            let id = format!("object.unit.{}", self.shows.sim.units[u].id);
             if let Some(mut button) = self.entity(&parts, "") {
-                let id = names[n].clone().unwrap_or_default();
                 shown::shows_alone(&mut button, Some(Target::Unit(u)), &id);
                 shown::centres(&mut button, Says::Unit(u));
             }

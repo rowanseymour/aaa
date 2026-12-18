@@ -1477,7 +1477,9 @@ impl Shows<'_> {
             .collect()
     }
 
-    /// What scripts call each of an HQ's places, by what's in it.
+    /// What scripts call each of an HQ's places, by what's in it: an
+    /// organization by its id, and what's on its way, which has none yet,
+    /// by its template.
     pub(crate) fn place_names(
         &self,
         places: &[Place],
@@ -1485,7 +1487,6 @@ impl Shows<'_> {
     ) -> Vec<Option<String>> {
         let template = |place: &Place| -> Option<&str> {
             match (*place, building) {
-                (Place::Organization(r), _) => Some(self.sim.organizations[r].template.as_str()),
                 (Place::Queued(n), Some(b)) => self.sim.buildings[b]
                     .queue
                     .get(n)
@@ -1494,7 +1495,13 @@ impl Shows<'_> {
                 _ => None,
             }
         };
-        named("object.slot", places.iter().map(template))
+        let mut names = named("object.slot", places.iter().map(template));
+        for (name, place) in names.iter_mut().zip(places) {
+            if let Place::Organization(r) = *place {
+                *name = Some(format!("object.slot.{}", self.sim.organizations[r].id));
+            }
+        }
+        names
     }
 
     /// What an HQ's place shows, holding `place`, of `building`'s queue.
@@ -3423,22 +3430,22 @@ mod tests {
     #[test]
     fn buttons_in_a_row_are_named_by_template_and_number_among_their_kind() {
         let names = named(
-            "object.unit",
+            "object.queued",
             [
-                Some("usa_infantry"),
-                Some("usa_infantry_mg"),
+                Some("usa_truck_supply"),
+                Some("usa_truck_ammo"),
                 None,
-                Some("usa_infantry"),
+                Some("usa_truck_supply"),
             ],
         );
         let names: Vec<_> = names.iter().map(|n| n.as_deref()).collect();
         assert_eq!(
             names,
             [
-                Some("object.unit.usa-infantry"),
-                Some("object.unit.usa-infantry-mg"),
+                Some("object.queued.usa-truck-supply"),
+                Some("object.queued.usa-truck-ammo"),
                 None,
-                Some("object.unit.usa-infantry:2"),
+                Some("object.queued.usa-truck-supply:2"),
             ]
         );
     }
