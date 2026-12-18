@@ -124,6 +124,29 @@ known building ger_bunker 1475 of kingdom 2 at 42 148, health 40%, last seen 180
 `look` isn't a developing verb, since it only says what the screen already shows. `look hidden`
 adds what the fog hides, so a run's log can show what the model didn't know.
 
+### The driving interface
+
+The console is for people: its replies are text to read, and a script that drives the game
+through it has to scrape that text, telling one refusal from another by its wording, and can
+only ask what's changed. So the game serves `tools/play.py` an interface of its own:
+
+- **Transport**: JSON lines on a port of its own (`--drive PORT`), a request a line and a reply a
+  line, in a match no other machine shares. Requests go through the console's queue, and wait
+  for the screen to settle, as its lines do.
+- **What it offers**: only what a player has. Pressing buttons and clicking the map, what the
+  screen shows (`look` and `ui`), and pausing and playing on until real-time play drops them,
+  with whether the match is over and what's stuck. Nothing skips the interface or sees through
+  the fog, so a playtester can't cheat by mistake.
+- **Replies are data**: `look` is an object, and a refusal has a kind and the reason, such as
+  `{"error": "dimmed", "why": "…"}` or `{"error": "not_clear", "by": 13392}`, so neither
+  `tools/play.py` nor the model reads wording to tell failures apart.
+- **Events**: what the screen says (messages, subtitles, objectives as they change) is sent as
+  it comes, so a run in real time hears it when a player would.
+
+The console's verbs for the same things print the same replies as text, so `look` reads the
+same in either. Its verbs that skip the interface, such as `move` or `commission`, stay for
+tests and scripts, and aren't the playtester's.
+
 ## 3. The model
 
 ```
@@ -153,12 +176,12 @@ with `report`, each with the `look` and requests from its moment. They go into t
 for a person to sort, and don't fail the run.
 
 A run writes a log of JSON lines: each turn's look, what the model said it would do, the
-requests, the console lines they became and what they answered, and the match's `record` hash.
+requests, what they sent the game and what it answered, and the match's `record` hash.
 `record <file>` also keeps the run as a film that `tgserver` can show.
 
 ## Steps
 
-Each step is one pull request, in this order. The first four are useful without a model.
+Each step is one pull request, in this order. The first five are useful without a model.
 
 1. **Replace `tools/play.py`**: it plays a map until the mission ends and takes requests, as a
    Python module and as JSON lines. It starts with what needs no new names: `select`, `move`
@@ -170,14 +193,16 @@ Each step is one pull request, in this order. The first four are useful without 
 3. **Name the other numbered buttons**: the object display's slots and queue, special
    operations and missions. Then the test that both HUDs list the same names.
 4. **Add the `look` verb**, with *said* (subtitles, messages and objective changes).
-5. **Add the model**: its loop, tools, notes from the data, `report`, the run's report and its
+5. **Serve the driving interface**, and move `tools/play.py` onto it, so it parses no console
+   text.
+6. **Add the model**: its loop, tools, notes from the data, `report`, the run's report and its
    log. The first targets are AA's tutorials.
-6. **Play AA's campaign missions** one by one, from `allies01_el_alamein`, under both
+7. **Play AA's campaign missions** one by one, from `allies01_el_alamein`, under both
    interfaces.
-7. **Play in real time**, without pausing: the model leaves orders running and waits it can
+8. **Play in real time**, without pausing: the model leaves orders running and waits it can
    come back to, and takes the turns that can't wait quickly.
-8. **Serve the tools over MCP**, for playtesting from a Claude Code session.
-9. **K2**, once its own screens (designing companies, building) have names. Most of this comes
+9. **Serve the tools over MCP**, for playtesting from a Claude Code session.
+10. **K2**, once its own screens (designing companies, building) have names. Most of this comes
    for free, since names come from the data.
 
 Once a model can play a map through, the same runs can do more, such as watching how fast the
