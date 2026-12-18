@@ -19,7 +19,6 @@ mod play;
 mod remote;
 mod verbs;
 mod watch;
-mod world_war;
 
 pub(crate) use interface::shot_taken;
 pub(crate) use look::{Said, subtitle};
@@ -291,11 +290,7 @@ pub(super) fn fail(world: &mut World, text: &str) {
 /// Whether `step` is only about what's on the screen, so runs while a
 /// match loads.
 fn runs_while_loading(step: &Step) -> bool {
-    let on_screen = |words: &Vec<String>| match words.as_slice() {
-        [verb, ..] if verb == "ui" || verb == "screenshot" => true,
-        [verb, _, on, ..] => verb == "mouse" && on == "ui",
-        _ => false,
-    };
+    let on_screen = |words: &Vec<String>| words.first().is_some_and(|v| v == "screenshot");
     match step {
         Step::Command(words, _) => on_screen(words),
         Step::Drive(line, _) => driving::Request::parse(line).is_ok_and(|r| r.on_screen()),
@@ -382,7 +377,10 @@ mod tests {
     #[test]
     fn a_key_is_let_go_and_the_screen_settles_before_the_next_command() {
         let mut world = console();
-        enter(&mut world, "press esc; echo after");
+        let (tx, _rx) = channel();
+        let asked = Step::Drive(r#"{"request":"key","key":"esc"}"#.into(), tx);
+        world.resource_mut::<Console>().queued.push_back(asked);
+        enter(&mut world, "echo after");
         run(&mut world);
         assert!(said(&world).is_empty());
         for _ in 0..SETTLE_FRAMES {
@@ -401,16 +399,18 @@ mod tests {
     fn only_what_is_about_the_screen_runs_while_a_match_loads() {
         let mut world = console();
         world.insert_resource(State::new(Screen::Loading));
-        enter(&mut world, "mouse left ui missing");
+        let (tx, rx) = channel();
+        let asked = Step::Drive(r#"{"request":"press","button":"missing"}"#.into(), tx);
+        world.resource_mut::<Console>().queued.push_back(asked);
         enter(&mut world, "echo after");
         run(&mut world);
-        let refused = said(&world);
-        assert!(refused.len() == 1 && refused[0].starts_with("mouse: no button"));
+        assert!(rx.try_recv().unwrap().contains(r#""error":"missing""#));
+        assert!(said(&world).is_empty());
         world.insert_resource(State::new(Screen::Match));
         for _ in 0..=SETTLE_FRAMES {
             run(&mut world);
         }
-        assert_eq!(said(&world)[1..], ["after"]);
+        assert_eq!(said(&world), ["after"]);
     }
 
     #[test]
@@ -500,12 +500,11 @@ mod tests {
             "# Script commands\n\n\
              <!-- Written from the verbs in crates/tgclient/src/console/verbs.rs by the \
              docs_list_the_verbs test; run it with UPDATE_DOCS=1 to rewrite. -->\n\n\
-             The commands `--exec` scripts can run. How lines are written is in \
+             The original games' script commands this project runs, from the files \
+             `--exec` and `exec` name. How lines are written is in \
              [the console module](../crates/tgclient/src/console/mod.rs). Words in \
-             [brackets] are optional, and (a | b) means either.\n\n\
-             - **Original**: the original games have a command of that name, though \
-             not always taking the same words.\n\
-             - **Match**: only during a match.\n",
+             [brackets] are optional, and (a | b) means either. **Match** marks those \
+             only during a match.\n",
         );
         let tick = |on: bool| if on { "✓" } else { "" };
         let dev = DEV_ONLY.trim_start_matches("; ");
@@ -514,14 +513,13 @@ mod tests {
             if dev_only {
                 page += &format!("These run {dev}.\n\n");
             }
-            page += "| Command | What it does | Original | Match |\n|---|---|:-:|:-:|\n";
+            page += "| Command | What it does | Match |\n|---|---|:-:|\n";
             for v in VERBS.iter().filter(|v| v.dev == dev_only) {
                 let usage = format!("{} {}", v.name, v.args);
                 page += &format!(
-                    "| `{}` | {} | {} | {} |\n",
+                    "| `{}` | {} | {} |\n",
                     usage.trim_end().replace('|', "\\|"),
                     v.does.replace('|', "\\|"),
-                    tick(v.original),
                     tick(v.in_match),
                 );
             }
@@ -544,9 +542,9 @@ mod tests {
     #[test]
     fn dev_verbs_run_only_with_dev() {
         let mut world = console();
-        enter(&mut world, "trace");
+        enter(&mut world, "fog");
         run(&mut world);
-        assert_eq!(said(&world), ["trace: only with --dev"]);
+        assert_eq!(said(&world), ["fog: only with --dev"]);
         world.insert_resource(crate::Dev(true));
         assert_eq!(developing(&world), Ok(()));
         let (_host, joined, _) = crate::orders::testing::joined(&[1]);

@@ -188,7 +188,7 @@ for a person to sort, and don't fail the run.
 
 A run writes a log of JSON lines: each turn's look, what the model said it would do, the
 requests, what they sent the game and what it answered, and the match's `record` hash.
-`record <file>` also keeps the run as a film that `tgserver` can show.
+`record` with a file also keeps the run as a film that `tgserver` can show.
 
 ## Steps
 
