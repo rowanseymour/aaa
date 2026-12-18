@@ -710,7 +710,29 @@ On opening, the file last saved or loaded through these dialogs is selected, els
 [[topic.rule]]
 id = "save-preview"
 tags = ["code"]
-text = '''The preview of a selected save shows, a line each, a label then its value: "<title> (Save)", the title being the name it was saved under ([save-header](#save-header)), a campaign save's without " (Save)"; Source, the map it came from (that map's title, or "World War II", "World War II (<battle>)", or "Unknown"); File, its file name; Time, when it was saved, in the system's date and time format; then any world rules that differ from their defaults, and the players. A campaign save shows only the first four lines.'''
+text = '''The preview of a selected save shows, a line each, a label then its value: "<title> (Save)", the title being the name it was saved under ([save-header](#save-header)), a campaign save's without " (Save)"; Source, the map it came from (that map's title, or "World War II", "World War II (<battle>)", or "Unknown"); File, its file name; Time, when it was saved, in the system's date and time format; then the world rules and, after one blank line, the players (below). There are no headings. A campaign save shows only the first four lines. Everything the preview shows comes from the save's MAP_HEADER (its rules and parameters), so the rest of the file needn't be read.'''
+
+[[topic.rule]]
+id = "save-preview-rules"
+tags = ["code", "game", "data"]
+text = '''
+The world rules lines list every rule in the save's `rules` whose value differs from the rule's default, in the order the save lists them, one line each: the rule's display name, then its value at the same tab as the lines above. Unlike the lobby's Game Info panel ([multiplayer](multiplayer.toml#game-info-world-rules)), none is left out: a rule the map fixes is listed, and so is `Multiplayer` when it isn't false, its default. Values:
+- a flag: "True" or "False" (the `true`/`false` display strings);
+- a whole number: as is;
+- a number with a fraction (`fixed`): rounded to a whole number, so "0" for Starting Experience 0;
+- a choice: the chosen option's display name.
+
+With no rule changed there are no lines, and the blank line still follows Time.
+'''
+
+[[topic.rule]]
+id = "save-preview-players"
+tags = ["code", "game", "data"]
+text = '''
+The players are the save's sides (`parameters.kingdoms`), not its list of people: one line for each side that isn't independent, is `playable`, and is `required` or has a `color`, in the order the save lists them. Observers, who have no side, and independent sides aren't listed. There's no heading and no mark for a computer player.
+
+Each line names the side by its `display_name_text`, the name it had when saved: after the player who took it ([players](players.toml#named-after-player)), so "Player", "Zhukov AI", "Rundstedt AI", "Konev AI" in a skirmish of Fall of Berlin. Before the name, in the side's colour, is its gem glyph (`ch_gem`): when the side's `color_markup` is set, as it is for every side a player took, the line is that markup (the colour and the gem, "<color=0,0.3,1>" then `ch_gem`) and then the name in the preview's white, with nothing between; when it's empty, the gem (`KingdomGlyphInfo`) in the colour its `color` names ([players](players.toml#side-colour)), a space, then the name.
+'''
 
 [[topic.rule]]
 id = "load-refusals"

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Rebuilds the README's screenshots in docs/screenshots/: those from the game
-# each set up by a script of commands, and the editor's with a window
-# open on an object. Name some to rebuild only those. K2's, named k2-*, are
+# each set up through its driving port by tools/screenshots.py, and the
+# editor's with a window open on an object. Name some to rebuild only those. K2's, named k2-*, are
 # shot from the folder K2_INSTALL names, and skipped without it.
 #
 #   tools/screenshots.sh "/path/to/Axis and Allies 2004" [name...]
@@ -12,7 +12,7 @@
 # drew before. The shots, and for each scene that differs an image of where,
 # go in target/screenshots-compare/. TAKES sets how many shots each build
 # takes of a scene (default 2); more catch rarer flickers. The ref's game has
-# to understand the script commands the scenes below use.
+# to take the driving requests the scenes use.
 #
 #   tools/screenshots.sh --compare main "/path/to/Axis and Allies 2004" [name...]
 #
@@ -98,71 +98,10 @@ taken() {
     fi
 }
 
-# options <hud>: an options file of the game's that chooses that HUD and
-# leaves the rest as they start, so shots don't take the player's own.
-# Without subtitles, which a mission's opening scene leaves up once skipped.
-options() {
-    printf 'hud = "%s"\nsubtitles = false\n' "$1" >"$work/$1.toml"
-    echo "$work/$1.toml"
-}
-
-# created <name> <map>: the ids the scene's `create` lines answer with, in
-# order, from playing its script that far with nothing drawn. They're the
-# same every run of a build, but not from one build to the next.
-created() {
-    last=$(grep -n '^create ' "$work/$1.txt" | tail -n 1 | cut -d: -f1)
-    [ -n "$last" ] || return 0
-    {
-        head -n "$last" "$work/$1.txt"
-        echo quit
-    } >"$work/$1.create.txt"
-    "$prog" "$dir" "$2" --headless --dev --exec "$work/$1.create.txt" \
-        --options "$(options modern)" 2>&1 |
-        sed -n 's/.*console: [^ ]* \([0-9][0-9]*\) of [0-9]* units at .*/\1/p' | tr '\n' ' '
-}
-
-# game <name> <map> [seconds [hud]], with the script on stdin, in which $1 is
-# the first organization its `create` lines raise, $2 the second and so on.
-# Effects only play as frames are drawn, not through `advance`, so seconds
-# plays on that long before the shot. Campaign maps open on a scripted scene,
-# which scripts skip first, since it plays on through frames rather than
-# `advance`.
-game() {
-    cat >"$work/$1.txt"
+# scene <name>: shoots a scene of tools/screenshots.py's.
+scene() {
     wanted "$1" && play "$1" || return 0
-    hud=${4:-modern}
-    # The game reads an options file it can't make sense of as the defaults.
-    case $hud in
-    modern | original) ;;
-    *)
-        echo "no HUD called $hud" >&2
-        exit 2
-        ;;
-    esac
-    if grep -q '\$[0-9]' "$work/$1.txt"; then
-        ids=$(created "$1" "$2")
-        # One that wasn't raised would leave the later ones misnumbered.
-        if [ "$(echo "$ids" | wc -w)" -ne "$(grep -c '^create ' "$work/$1.txt")" ]; then
-            echo "$1: not everything its script creates was raised" >&2
-            failed="$failed $1"
-            return 0
-        fi
-        awk -v ids="$ids" '
-            BEGIN { n = split(ids, id, " ") }
-            { for (i = n; i >= 1; i--) gsub("\\$" i, id[i]); print }
-        ' "$work/$1.txt" >"$work/$1.ids.txt"
-        mv "$work/$1.ids.txt" "$work/$1.txt"
-    fi
-    shoot "$1" "$prog" "$dir" "$2" --dev --exec "$work/$1.txt" --shot-after "${3:-0}" \
-        --options "$(options "$hud")" --screenshot "$work/$1.png"
-}
-
-# menus <name> [hud], with the script on stdin, which starts from the first menu.
-menus() {
-    cat >"$work/$1.txt"
-    wanted "$1" && play "$1" || return 0
-    shoot "$1" "$prog" "$dir" --dev --exec "$work/$1.txt" --options "$(options "${2:-modern}")" \
-        --screenshot "$work/$1.png"
+    shoot "$1" python3 "$root/tools/screenshots.py" "$prog" "$dir" "$1" "$work/$1.png"
 }
 
 # editor <name> <map> <camera> <ids to inspect>
@@ -173,102 +112,10 @@ editor() {
 }
 
 scenes() {
-    menus main-menu </dev/null
-
-    game stalingrad allies03_stalingrad <<'EOF'
-skipcutscene
-mouse left object 2551
-destroyselected
-advance 1
-mouse left object 2762
-mouse left ui action.recruit
-mouse left ui action.recruit.regiment-rus-tank-light
-advance 4
-lookat map 30 423
-zoom 0.55
-EOF
-
-    game normandy allies06_normandy <<'EOF'
-skipcutscene
-create regiment_usa_infantry_flame 334 224
-create regiment_usa_infantry 352 226
-mouse left object $1; mouse shift-left object $2
-lookat map 342 230
-zoom 0.6
-advance 3
-EOF
-
-    game el-alamein allies01_el_alamein 2.65 <<'EOF'
-skipcutscene
-create regiment_gbr_tank_heavy 340 300
-create regiment_gbr_tank_medium 348 294
-placementkingdom kingdom_1
-create regiment_ger_tank_heavy 330 280
-create regiment_ger_halftrack_at 342 278
-advance 4
-mouse left object $1
-lookat map 342 289
-zoom 0.6
-EOF
-
-    # Japan's corps HQ just after commissioning an infantry division HQ.
-    menus berlin original <<'EOF'
-mouse left ui menu.new-game
-mouse left ui menu.custom
-mouse left ui lobby.side1.nation; mouse left ui lobby.side1.nation.nation-jpn
-mouse left ui lobby.side1.general; mouse left ui lobby.side1.general.yamamoto
-mouse left ui lobby.launch
-mouse left ui loading.continue
-mouse left object 13392
-mouse left ui action.recruit
-mouse left ui action.recruit.regiment-jpn-hq-infantry
-advance 34
-lookat map 56 377
-zoom 0.5
-EOF
-
-    game pearl-harbor axis12_hawaii <<'EOF'
-skipcutscene
-lookat map 312 155
-zoom 0.4
-pitch 30
-EOF
-
-    game okinawa allies12_okinawa <<'EOF'
-skipcutscene
-lookat map 215 205
-zoom 0.7
-EOF
-
-    # Each side's nation, then the list of the first side's generals.
-    menus lobby <<'EOF'
-mouse left ui menu.new-game
-mouse left ui menu.custom
-mouse left ui lobby.side3.nation; mouse left ui lobby.side3.nation.nation-ger
-mouse left ui lobby.side4.nation; mouse left ui lobby.side4.nation.nation-jpn
-mouse left ui lobby.side1.nation; mouse left ui lobby.side1.nation.nation-usa
-mouse left ui lobby.side2.nation; mouse left ui lobby.side2.nation.nation-gbr
-mouse left ui lobby.side3.general
-EOF
-
+    for name in $(python3 "$root/tools/screenshots.py"); do
+        scene "$name"
+    done
     editor berlin-editor '(2v2)Berlin' 0.235,0.26,70,0.785,0.75 12193
-
-    menus k2-main-menu </dev/null
-
-    game k2-battleground '(1v1)Battleground' </dev/null
-
-    # Three of the Drauga's companies meet two of the Gauri's.
-    game k2-skirmish '(1v1)Battleground' 2.5 <<'EOF'
-create company_swordsman 66 318
-create company_lancer 72 316
-create company_bowman 62 322
-placementkingdom kingdom_1
-create company_juggernaut 72 306
-create company_pikeman 78 308
-advance 4
-lookat map 68 316
-zoom 0.6
-EOF
 }
 
 # build <checkout> [cargo options...]

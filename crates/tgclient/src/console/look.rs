@@ -16,19 +16,15 @@ use crate::{Local, Orders, Selection, Sim};
 use super::camera::View;
 use super::interface::UiButton;
 use super::play::Resources;
-use super::verbs::no_args;
 use super::{Remote, interface};
 
-/// Heard lines kept for the next look, so a run that never looks doesn't
-/// keep them all.
+/// Heard lines kept for the driving port, so a run that never serves one
+/// doesn't keep them all.
 const KEPT: usize = 500;
 
-/// What the screen has said, kept for the next look and to send the
-/// driving port.
+/// What the screen has said, kept to send the driving port.
 #[derive(Resource, Default)]
 pub(crate) struct Said {
-    /// Since the last look.
-    heard: Vec<Heard>,
     /// Not yet sent the driving port.
     unsent: Vec<Heard>,
     /// The message log's next line not yet heard.
@@ -39,10 +35,9 @@ pub(crate) struct Said {
 
 impl Said {
     fn hear(&mut self, heard: Heard) {
-        if self.heard.len() >= KEPT {
-            self.heard.remove(0);
+        if self.unsent.len() >= KEPT {
+            self.unsent.remove(0);
         }
-        self.heard.push(heard.clone());
         self.unsent.push(heard);
     }
 }
@@ -70,24 +65,7 @@ pub(crate) enum Heard {
     },
 }
 
-impl Heard {
-    /// Its line in `look`.
-    fn line(&self) -> String {
-        match self {
-            Heard::Message {
-                at,
-                kind,
-                about,
-                text,
-            } => {
-                let about = about.map_or(String::new(), |id| format!(" about {id}"));
-                format!("said {at:.1} message {kind}{about}: {text}")
-            }
-            Heard::Subtitle { at, text } => format!("said {at:.1} subtitle: {text}"),
-            Heard::Objective { at, objective } => format!("said {at:.1} {}", objective.line()),
-        }
-    }
-}
+impl Heard {}
 
 /// An objective of the side played.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -100,18 +78,7 @@ pub(crate) struct Objective {
     pub(crate) text: String,
 }
 
-impl Objective {
-    fn line(&self) -> String {
-        let secondary = if self.secondary { " secondary" } else { "" };
-        let Objective {
-            name,
-            standing,
-            text,
-            ..
-        } = self;
-        format!("objective {name} {standing}{secondary}: {text}")
-    }
-}
+impl Objective {}
 
 /// Hears the message log's new lines, as they're posted, and objectives
 /// as they come and change, and sends the driving port what's been heard.
@@ -140,9 +107,8 @@ pub(crate) fn hear(
             }
         }
     }
-    let unsent = std::mem::take(&mut said.unsent);
     if let Some(remote) = remote {
-        for heard in unsent {
+        for heard in std::mem::take(&mut said.unsent) {
             remote.tell(&serde_json::to_string(&heard).expect("serializes"));
         }
     }
@@ -181,10 +147,6 @@ pub(crate) struct Look {
     pub(crate) camera: Option<View>,
     pub(crate) resources: Resources,
     pub(crate) objectives: Vec<Objective>,
-    /// What's been said since the last look, for the console, which can't
-    /// be told as it's said.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) said: Option<Vec<Heard>>,
     /// The ids of what's selected.
     pub(crate) selected: Vec<u32>,
     pub(crate) buttons: Vec<UiButton>,
@@ -248,28 +210,17 @@ impl Tooltip {
             why: None,
         })
     }
-
-    fn lines(&self) -> impl Iterator<Item = String> + '_ {
-        let said = [Some(&self.title), self.help.as_ref()]
-            .into_iter()
-            .flatten();
-        let said = said.chain(&self.rows).chain(&self.notes);
-        let why = self.why.iter().map(|why| format!("tip why: {why}"));
-        said.map(|line| format!("tip {line}")).chain(why)
-    }
 }
 
 impl Look {
-    /// What the screen shows, and with `said`, what it's said since this
-    /// was last asked with it; with `hidden`, what the fog hides too.
-    pub(crate) fn of(world: &mut World, said: bool, hidden: bool) -> Result<Look, String> {
+    /// What the screen shows; with `hidden`, what the fog hides too.
+    pub(crate) fn of(world: &mut World, hidden: bool) -> Result<Look, String> {
         let player = (world.resource::<Local>().0).ok_or("nobody to play")?;
         let time = world.resource::<Sim>().0.time;
         let paused = world.get_resource::<Orders>().is_some_and(Orders::pausing);
         let camera = super::camera::view(world);
         let resources = Resources::of(world, player);
         let objectives = objectives(&world.resource::<Sim>().0, player);
-        let said = said.then(|| std::mem::take(&mut world.resource_mut::<Said>().heard));
         let selected = selected(world);
         let buttons = interface::ui(world).buttons;
         let grid = (world.get_resource::<crate::actions::Said>()).and_then(|said| said.0.clone());
@@ -286,49 +237,12 @@ impl Look {
             camera,
             resources,
             objectives: objectives.into_iter().map(|(_, o)| o).collect(),
-            said,
             selected,
             buttons,
             tip,
             things: things(world, hidden),
         })
     }
-
-    pub(crate) fn text(&self) -> String {
-        let paused = if self.paused { " paused" } else { "" };
-        let mut lines = vec![
-            format!("time {:.1}{paused}", self.time),
-            format!("kingdom {}", self.kingdom),
-        ];
-        if let Some(View {
-            at: [x, y],
-            zoom,
-            panning,
-        }) = &self.camera
-        {
-            let panning = if *panning { ", panning" } else { "" };
-            lines.push(format!("camera {x:.1} {y:.1}{panning} zoom {zoom:.2}"));
-        }
-        lines.extend(self.resources.text().lines().map(String::from));
-        lines.extend(self.objectives.iter().map(Objective::line));
-        lines.extend(self.said.iter().flatten().map(Heard::line));
-        lines.push(match self.selected.is_empty() {
-            true => "selected nothing".into(),
-            false => {
-                let ids: Vec<String> = self.selected.iter().map(u32::to_string).collect();
-                format!("selected {}", ids.join(" "))
-            }
-        });
-        lines.extend(self.buttons.iter().map(|b| format!("button {}", b.line())));
-        lines.extend(self.tip.iter().flat_map(Tooltip::lines));
-        lines.extend(self.things.iter().map(Thing::line));
-        lines.join("\n")
-    }
-}
-
-pub(crate) fn look(world: &mut World, args: &[&str]) -> Result<String, String> {
-    no_args(args)?;
-    Ok(Look::of(world, true, false)?.text())
 }
 
 /// The objectives the side played holds, in the order they show, each with
@@ -388,29 +302,7 @@ pub(crate) struct Thing {
     pub(crate) relation: Option<&'static str>,
 }
 
-impl Thing {
-    fn line(&self) -> String {
-        let [x, y] = self.at;
-        let mut line = format!(
-            "{} {} {} {} of kingdom {} at {x:.0} {y:.0}",
-            self.section, self.kind, self.template, self.id, self.kingdom
-        );
-        if let Some(units) = self.units {
-            line += &format!(", {units} units");
-        }
-        line += &format!(", health {:.0}%", self.health * 100.0);
-        if self.moving {
-            line += ", moving";
-        }
-        if let Some(t) = self.last_seen {
-            line += &format!(", last seen {t:.1}");
-        }
-        if let Some(relation) = self.relation {
-            line += &format!(", {relation}");
-        }
-        line
-    }
-}
+impl Thing {}
 
 /// Whether the player knows of the thing with id `id`, as `look` lists it.
 pub(crate) fn knows(world: &World, id: u32) -> bool {
@@ -543,23 +435,22 @@ mod tests {
             notes: vec!["Resupplies regiments.".into()],
             ..Default::default()
         };
-        let lines: Vec<String> = Tooltip::of(&tip).lines().collect();
-        assert_eq!(
-            lines,
-            [
-                "tip Supply Truck",
-                "tip Cost: 300 Money",
-                "tip Resupplies regiments."
-            ]
-        );
+        let told = Tooltip::of(&tip);
+        assert_eq!(told.title, "Supply Truck");
+        assert_eq!(told.rows, ["Cost: 300 Money"]);
+        assert_eq!(told.notes, ["Resupplies regiments."]);
     }
 
     #[test]
     fn the_players_things_come_before_others_in_sight() {
-        let lines: Vec<String> = things(&playing(), false).iter().map(Thing::line).collect();
-        assert_eq!(lines.len(), 2);
-        assert!(lines[0].starts_with("mine organization squad 1 of kingdom 1 at 10 10"));
-        assert!(lines[1].starts_with("seen organization squad 3 of kingdom 2 at 10 20"));
+        let seen = things(&playing(), false);
+        let seen: Vec<_> = (seen.iter())
+            .map(|t| (t.section, t.id, t.kingdom, t.at))
+            .collect();
+        assert_eq!(
+            seen,
+            [("mine", 1, 1, [10.0, 10.0]), ("seen", 3, 2, [10.0, 20.0])]
+        );
     }
 
     #[test]
@@ -571,10 +462,10 @@ mod tests {
         app.add_systems(Update, hear);
         let heard = |app: &mut App| {
             app.update();
-            let said = &mut app.world_mut().resource_mut::<Said>().heard;
+            let said = &mut app.world_mut().resource_mut::<Said>().unsent;
             std::mem::take(said)
                 .iter()
-                .map(Heard::line)
+                .map(|h| serde_json::to_string(h).unwrap())
                 .collect::<Vec<_>>()
         };
         let objectives = |app: &mut App, f: &dyn Fn(&mut tgsim::Objectives)| {
@@ -584,7 +475,9 @@ mod tests {
         objectives(&mut app, &|o| o.give("take", "Take the town", true, true));
         assert_eq!(
             heard(&mut app),
-            ["said 0.0 objective take active: Take the town"]
+            [
+                r#"{"event":"objective","at":0.0,"name":"take","standing":"active","text":"Take the town"}"#
+            ]
         );
         assert!(heard(&mut app).is_empty());
         objectives(&mut app, &|o| {
@@ -592,7 +485,9 @@ mod tests {
         });
         assert_eq!(
             heard(&mut app),
-            ["said 0.0 objective take completed: Take the town"]
+            [
+                r#"{"event":"objective","at":0.0,"name":"take","standing":"completed","text":"Take the town"}"#
+            ]
         );
     }
 
@@ -606,28 +501,12 @@ mod tests {
             Some(About::Organization(0)),
         );
         assert_eq!(
-            message.line(),
-            "said 0.0 message company_recruited about 1: Squad recruited"
-        );
-        assert_eq!(
             serde_json::to_string(&message).unwrap(),
             r#"{"event":"message","at":0.0,"kind":"company_recruited","about":1,"text":"Squad recruited"}"#
         );
         assert_eq!(
-            heard(&sim, "TUTORIAL", "Welcome", None).line(),
-            "said 0.0 message tutorial: Welcome"
+            serde_json::to_string(&heard(&sim, "TUTORIAL", "Welcome", None)).unwrap(),
+            r#"{"event":"message","at":0.0,"kind":"tutorial","text":"Welcome"}"#
         );
-    }
-
-    #[test]
-    fn what_was_said_is_said_once() {
-        let mut world = playing();
-        world.resource_mut::<Said>().hear(Heard::Subtitle {
-            at: 5.0,
-            text: "Welcome".into(),
-        });
-        let said = |world: &mut World| std::mem::take(&mut world.resource_mut::<Said>().heard);
-        assert_eq!(said(&mut world).len(), 1);
-        assert!(said(&mut world).is_empty());
     }
 }

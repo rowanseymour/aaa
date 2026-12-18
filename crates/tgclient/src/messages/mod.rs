@@ -12,7 +12,7 @@ pub(crate) use draw::{
     LogBox, Paged, Shade, WholeLog, cycle, list, log_node, our_window, relist, show, spawn,
     spawn_window,
 };
-pub(crate) use log::{About, MessageLog, TUTORIAL, filled, start};
+pub(crate) use log::{About, MessageLog, TUTORIAL, colour_markup, filled, start};
 pub(crate) use settings::{FADE_MS, LINES, LogSettings, Notification, keep_to};
 pub(crate) use told::{By, Failed, Refused, refuse, tell, tell_computers, tell_leaving};
 

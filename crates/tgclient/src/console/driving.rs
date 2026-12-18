@@ -9,13 +9,13 @@
 //! `{"error": "dimmed", "button": ..., "why": ...}`.
 //!
 //! [`Request`] lists the requests, each named in snake case. What they
-//! answer with is what the console's verbs of the same name print as text,
-//! such as [`look::Look`], and a refusal is a [`Refused`]. What the screen
+//! answer with is data, such as a [`look::Look`], and a refusal is a
+//! [`Refused`]. What the screen
 //! says comes between replies, as [`look::Heard`] events, such as
 //! `{"event": "message", "at": 10.3, "kind": ..., "about": 13399, "text": ...}`.
 //!
-//! Requests run in turn with the console's lines, each answered once the
-//! screen has settled after it, as a line is.
+//! Requests run in turn with the script commands, each answered once the
+//! screen has settled after it.
 
 use bevy::prelude::*;
 use serde::Deserialize;
@@ -53,6 +53,20 @@ pub(super) enum Request {
     },
     /// Presses a key as a hotkey file writes it, such as `esc`.
     Key { key: String },
+    /// Hurries on the scripted scene playing, as Escape does, replying once
+    /// it's ended.
+    SkipScene {},
+    /// Points the camera at a place, zoomed from 0, all the way out, to 1,
+    /// all the way in, and tilted a pitch in degrees down, as the minimap,
+    /// the mouse wheel and the keys can; what's left out stays as it is.
+    Camera {
+        #[serde(default)]
+        at: Option<[f32; 2]>,
+        #[serde(default)]
+        zoom: Option<f32>,
+        #[serde(default)]
+        pitch: Option<f32>,
+    },
     /// What the screen shows; with `hidden`, a cheat, also what the fog
     /// hides.
     Look {
@@ -61,14 +75,19 @@ pub(super) enum Request {
     },
     /// The buttons on screen.
     Ui {},
+    /// Drags a part of the interface onto another, by their ids, such as a
+    /// lobby's slot onto a team's header.
+    Drag { from: String, to: String },
+    /// Moves a slider, by its id, from 0 at its start to 1 at its end.
+    Slide { slider: String, share: f32 },
     /// Pauses the match, or plays it on.
     Pause { paused: bool },
     /// Plays the match on at once, for game seconds.
     Advance { seconds: f32 },
     /// Whether the match is over, and how it's come out.
     Outcome {},
-    /// How long the match's frames and ticks have taken, as the console's
-    /// `perf` says it; with `clear`, starts timing again.
+    /// How long the match's frames and ticks have taken, as text; with
+    /// `clear`, starts timing again.
     Perf {
         #[serde(default)]
         clear: bool,
@@ -113,6 +132,20 @@ pub(super) enum Request {
     /// The units that have had a route for a while without leaving where
     /// they stand, as [`watch::Stuck`]s.
     Stuck {},
+    /// Destroys the organizations selected.
+    DestroySelected {},
+    /// Logs a line each tick on a unit, by its id, or on each member of an
+    /// organization, by its id; without one, stops.
+    Trace {
+        #[serde(default)]
+        id: Option<u32>,
+    },
+    /// The units standing where they'd have no room if the match were saved
+    /// and loaded: off the map or on ground they can't cross.
+    Stranded {},
+    /// Lights the map with a lighting preset's colours at once, by its id,
+    /// such as `sun_dusk`, as a trigger setting them would.
+    Sun { preset: String },
 }
 
 /// A kingdom, by id or by name.
@@ -179,6 +212,8 @@ impl Request {
             Request::Press { .. }
                 | Request::Hover { .. }
                 | Request::Ui {}
+                | Request::Drag { .. }
+                | Request::Slide { .. }
                 | Request::Screenshot { .. }
         )
     }
@@ -198,6 +233,10 @@ impl Request {
             Request::PlayAs { .. } => "play_as",
             Request::Decide { .. } => "decide",
             Request::Stuck {} => "stuck",
+            Request::DestroySelected {} => "destroy_selected",
+            Request::Trace { .. } => "trace",
+            Request::Stranded {} => "stranded",
+            Request::Sun { .. } => "sun",
             _ => return None,
         })
     }
@@ -259,8 +298,14 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
             interface::aim(world, click)?;
         }
         Request::Key { key } => interface::key(world, &key)?,
-        Request::Look { hidden } => return Ok(data(&look::Look::of(world, false, hidden)?)),
+        Request::SkipScene {} => _ = interface::skip_cutscene(world, &[])?,
+        Request::Camera { at, zoom, pitch } => super::camera::aim(world, at, zoom, pitch)?,
+        Request::Look { hidden } => return Ok(data(&look::Look::of(world, hidden)?)),
         Request::Ui {} => return Ok(data(&interface::ui(world))),
+        Request::Drag { from, to } => _ = interface::drag(world, &[&from, &to])?,
+        Request::Slide { slider, share } => {
+            _ = interface::slide(world, &[&slider, &share.to_string()])?;
+        }
         Request::Pause { paused } => {
             interface::game_pause(world, &[if paused { "1" } else { "0" }])?;
         }
@@ -277,7 +322,7 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
         Request::Record { file } => {
             return Ok(data(&play::recorded(world, file.as_deref())?));
         }
-        Request::Save { file } => _ = play::save(world, &[&file])?,
+        Request::Save { file } => _ = play::save(world, &file)?,
         Request::Screenshot { file } => _ = interface::screenshot(world, &[&file])?,
         Request::Quit {} => _ = world.write_message(AppExit::Success),
         Request::Create {
@@ -307,6 +352,15 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
             return Ok(data(&play::decide(world, id, won)?));
         }
         Request::Stuck {} => return Ok(data(&watch::stuck_units(world))),
+        Request::DestroySelected {} => _ = play::destroy_selected(world, &[])?,
+        Request::Trace { id } => {
+            let id = id.map_or("off".to_string(), |id| id.to_string());
+            _ = watch::trace(world, &[&id])?;
+        }
+        Request::Stranded {} => {
+            return Ok(data(&play::stranded(&world.resource::<crate::Sim>().0)));
+        }
+        Request::Sun { preset } => _ = play::sun(world, &[&preset])?,
     }
     Ok("null".into())
 }

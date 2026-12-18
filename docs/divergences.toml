@@ -475,14 +475,14 @@ see = ["crates/tghost/src/pausing.rs"]
 title = "Tools"
 
 [[group.divergence]]
-id = "test-scripts"
-title = "Test scripts"
+id = "driving-port"
+title = "Driving port"
 kind = "addition"
 plays-out = "same"
 rules = []
-text = '''Scripts run with `--exec` take commands of this project's own beside the original's, such as clicking a button by its id; and the driving port takes requests of what a player does and sees.'''
-why = '''For testing and scripting.'''
-see = ["docs/script-commands.md", "docs/driving.md"]
+text = '''The game takes requests of what a player does and sees on a port of its own, and with `--dev` cheats for setting a scenario up.'''
+why = '''For testing, and for scripts and agents to play.'''
+see = ["docs/driving.md"]
 
 [[group.divergence]]
 id = "fog-override"
