@@ -83,9 +83,9 @@ TOOLS = {
                      ["technology", "building"], technology={"type": "string"},
                      building=THING),
     "hover": tool(
-        "Holds the pointer over one of the action grid's buttons (action.*), by its id, and "
-        "answers with its tooltip: its name, what it costs and what it's for. Other buttons' "
-        "tooltips aren't read, so they answer null.", ["button"], button={"type": "string"}),
+        "Holds the pointer over a button, by its id, and answers with its tooltip, such as "
+        "its name, what it costs and what it's for, or null if it shows none.", ["button"],
+        button={"type": "string"}),
     "press": tool("Presses a button on screen by its id, as look lists it.", ["button"],
                   button={"type": "string"},
                   mouse={"type": "string", "enum": ["left", "right"], "default": "left"}),

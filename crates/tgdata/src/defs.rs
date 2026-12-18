@@ -1748,6 +1748,7 @@ pub struct SVars {
     pub static_map_starting_square_size: Option<u32>,
     pub static_map_fast_square_reduction_mult: Option<u32>,
     pub static_map_fast_square_reduction_div: Option<u32>,
+    pub static_map_use_fast_square_reduction: Option<bool>,
     pub static_map_max_rectangle_width: Option<f32>,
     pub static_map_base_map_width: Option<f32>,
     pub static_map_max_rectangle_width_exp: Option<f32>,
@@ -1822,6 +1823,8 @@ pub struct SVars {
     /// How much nearer the intruder a guard is already after counts.
     pub guard_old_target_bias: Option<f32>,
     pub max_flares_per_kingdom: Option<u32>,
+    /// What the Give and Request Resources box's buttons step its amount by.
+    pub team_command_transfer_resource_increment_value: Option<u32>,
     /// What [`crate::ExploreRules`] are read from.
     pub explore_num_actor_locations: Option<u32>,
     pub explore_num_waypoint_locations: Option<u32>,
@@ -1859,6 +1862,17 @@ pub struct SVars {
     /// Whether a regiment's attack target comes before all else its
     /// members could fire on.
     pub kill_target_is_highest_priority: Option<bool>,
+    /// The share of its control range a regiment closes to on a thing it's
+    /// moving onto.
+    #[serde(rename = "CAITargetInRangeZOCMultiplier")]
+    pub target_in_range_zoc_multiplier: Option<f32>,
+    /// Whether a thing is revealed to the sides of what it attacks.
+    #[serde(rename = "EngagementShowReverseRZOD")]
+    pub engagement_show_reverse_rzod: Option<bool>,
+    /// The share of its health a building taken over by force is left with.
+    pub capture_health_factor: Option<f32>,
+    /// The least an added amount that lowers a figure takes it to.
+    pub modifier_attribute_clamp_add: Option<f32>,
     /// The longest a unit waits, having picked a target while not
     /// fighting one, before it decides what to do about it.
     pub engage_reaction_time_range: Option<f32>,
@@ -1986,6 +2000,8 @@ pub struct SVars {
     /// Seconds between refreshes of computer players' picture of strength.
     pub dynamic_map_analysis_think_frequency: Option<f32>,
     pub settlement_cv_range_fudge_factor: Option<f32>,
+    /// The share of a thing's strength left at the edge of its reach.
+    pub min_cv_propogation_factor: Option<f32>,
     /// 0, 1 or 2 for no fog, explored or full; the world rule overrides it.
     pub fog_of_war: Option<u8>,
 }

@@ -61,8 +61,9 @@ pub struct Player {
     /// `stockpile_bonus` on top.
     pub default_stockpile: bool,
     pub stockpile_bonus: f32,
-    /// The technologies it starts with.
-    pub technologies: Vec<Id>,
+    /// The technologies it starts with, each with the game time it was
+    /// gained: a saved game's own, or 0 for a map's.
+    pub technologies: Vec<(Id, f32)>,
     /// The handicap the map gives it, e.g. `handicap_hard`, which the
     /// lobby's choice replaces.
     pub handicap: Option<Id>,
@@ -202,10 +203,10 @@ pub(crate) fn players_and_teams(
                 stockpile_bonus: bonus,
                 technologies: match default_stockpile.is_none() {
                     true => (k.properties.iter())
-                        .map(|p| Id::from(p.id.as_str()))
+                        .map(|p| (Id::from(p.id.as_str()), p.gained_at))
                         .collect(),
                     false => (k.start_technologies.iter().flatten())
-                        .map(|t| Id::from(t.as_str()))
+                        .map(|t| (Id::from(t.as_str()), 0.0))
                         .collect(),
                 },
                 handicap: handicaps.get(&k.name).cloned(),

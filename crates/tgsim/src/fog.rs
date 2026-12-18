@@ -420,7 +420,9 @@ impl World {
     }
 
     /// The sides other than its own fighting the organization at `r`: those
-    /// engaging or bombarding it, and those it engages or fires on.
+    /// engaging or bombarding it, and, as
+    /// [`reveal_attacker`](crate::Rules::reveal_attacker) has it, those it
+    /// engages or fires on ([fog#remote-detection-range]).
     fn organization_shown_to(&self, r: usize) -> BTreeSet<u32> {
         let organization = &self.organizations[r];
         let mut sides = BTreeSet::new();
@@ -434,12 +436,14 @@ impl World {
             .iter()
             .filter(|b| b.time + b.length >= self.time);
         sides.extend(bombarding.map(|b| self.piece_owner(b.by)));
-        sides.extend(organization.engaged.iter().map(|&e| self.piece_owner(e)));
-        let targets = organization
-            .units
-            .iter()
-            .filter_map(|&u| self.units[u].target);
-        sides.extend(targets.map(|t| self.owner(t)));
+        if self.rules.reveal_attacker {
+            sides.extend(organization.engaged.iter().map(|&e| self.piece_owner(e)));
+            let targets = organization
+                .units
+                .iter()
+                .filter_map(|&u| self.units[u].target);
+            sides.extend(targets.map(|t| self.owner(t)));
+        }
         sides.remove(&organization.owner);
         sides
     }
@@ -637,6 +641,25 @@ mod tests {
         w.organizations.iter_mut().for_each(|r| r.engaged.clear());
         w.tick();
         assert_eq!(w.seen(2, [10.0, 10.0]), Seen::Unexplored);
+    }
+
+    #[test]
+    fn an_attacker_is_shown_its_victim_only_where_the_data_says() {
+        // Only the first can fire.
+        let firing = |reveal| {
+            let mut w = sighted(
+                vec![soldier(vec![rifle(12.0, 1.0)]), soldier(Vec::new())],
+                2.0,
+                3.0,
+                tgdata::FogSetting::Full,
+            );
+            w.rules.reveal_attacker = reveal;
+            w.tick();
+            assert!(w.sees_unit(1, 1));
+            w.sees_unit(2, 0)
+        };
+        assert!(firing(true));
+        assert!(!firing(false));
     }
 
     #[test]

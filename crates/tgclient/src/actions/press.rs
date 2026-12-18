@@ -311,6 +311,18 @@ impl Presser<'_, '_> {
                     *self.page = Page::Flaring(i, target);
                     return;
                 }
+                let way = match ids {
+                    Some(CommandId::TeamGiveResources) => Some(crate::transfer::Way::Give),
+                    Some(CommandId::TeamRequestResources) => Some(crate::transfer::Way::Request),
+                    _ => None,
+                };
+                // The menu stays up while the amount is asked.
+                if let (Some(way), Target::Side(ally)) = (way, target) {
+                    let words = &self.looks.transfer;
+                    let sides = (player, ally);
+                    crate::transfer::open(&mut self.commands, words, &self.words, sides, way);
+                    return;
+                }
                 // Chat is all the sim lets be asked; the rest stay up.
                 if self.looks.team.get(i).is_some_and(|t| t.ids == TEAM_CHAT) {
                     let filter = match target {

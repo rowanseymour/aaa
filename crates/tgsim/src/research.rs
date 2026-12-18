@@ -43,10 +43,15 @@ pub enum Researchable {
 
 /// One of a side's grants of a technology. A side holds a technology
 /// while it holds any grant of it, and each grant goes on its own.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Granted {
     pub technology: Id,
     pub source: Source,
+    /// The game time it was given, which a saved game keeps
+    /// ([saved-state#property-time-gained]).
+    ///
+    /// [saved-state#property-time-gained]: ../../../docs/spec/saved-state.toml
+    pub gained_at: f32,
 }
 
 /// Where a grant came from, which decides what can take it away.
@@ -78,6 +83,15 @@ impl World {
         self.add_grant(player, technology, Source::Kept);
     }
 
+    /// Gives `player` a technology as [`World::grant`] does, but as gained
+    /// at `gained_at`: one a side starts with, which a saved game says
+    /// when it gained.
+    pub fn grant_as_saved(&mut self, player: u32, technology: Id, gained_at: f32) {
+        if !self.barred(player, &technology) {
+            self.push_grant_at(player, technology, Source::Kept, gained_at);
+        }
+    }
+
     /// Adds a grant of `technology` from `source` to `player`'s, unless the
     /// map bars it. Returns whether the technology is new to the side.
     fn add_grant(&mut self, player: u32, technology: Id, source: Source) -> bool {
@@ -90,9 +104,23 @@ impl World {
     /// Adds a grant of `technology` from `source` to `player`'s, whatever
     /// the map bars. Returns whether the technology is new to the side.
     fn push_grant(&mut self, player: u32, technology: Id, source: Source) -> bool {
+        self.push_grant_at(player, technology, source, self.time)
+    }
+
+    fn push_grant_at(
+        &mut self,
+        player: u32,
+        technology: Id,
+        source: Source,
+        gained_at: f32,
+    ) -> bool {
         let new = !self.holds(player, &technology);
         let grants = self.technologies.entry(player).or_default();
-        grants.push(Granted { technology, source });
+        grants.push(Granted {
+            technology,
+            source,
+            gained_at,
+        });
         new
     }
 
@@ -533,6 +561,19 @@ mod tests {
         w
     }
 
+    #[test]
+    fn a_grant_keeps_when_it_was_gained() {
+        // `saved-state#property-time-gained`
+        let mut w = economy();
+        w.grant_as_saved(1, Id::from("tech_heavy"), 90.4);
+        w.time = 120.0;
+        w.gain_taken_back(1, Id::from("tech_tiger"));
+        let gained: Vec<_> = (w.technologies[&1].iter())
+            .map(|g| (g.technology.as_str(), g.gained_at))
+            .collect();
+        assert_eq!(gained, [("tech_heavy", 90.4), ("tech_tiger", 120.0)]);
+    }
+
     fn research(technology: &str) -> Command {
         Command::Research {
             building: 0,
@@ -596,6 +637,7 @@ mod tests {
         let grant = |technology: &str, source| crate::Granted {
             technology: Id::from(technology),
             source,
+            gained_at: 0.0,
         };
         let grants = vec![
             grant("tech_diesel", Source::Given),

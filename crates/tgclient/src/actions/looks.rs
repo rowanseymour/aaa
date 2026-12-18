@@ -134,6 +134,8 @@ pub struct Looks {
     pub(crate) team_commands: (Option<Place>, Look),
     pub(crate) team: Vec<TeamCommand>,
     pub(crate) team_cancel: Look,
+    /// The box Give and Request Resources ask their amount in.
+    pub(crate) transfer: crate::transfer::Words,
     /// The ally page's buttons for all allies and for one, which say only
     /// what their tooltip does: the button for one, the ally's name.
     all_allies: Look,
@@ -630,6 +632,7 @@ pub fn setup(
         team_commands,
         team,
         team_cancel,
+        transfer: crate::transfer::Words::of(game),
         all_allies,
         ally,
         requires,

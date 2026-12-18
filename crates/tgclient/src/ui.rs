@@ -652,9 +652,14 @@ fn rounded(surface: Surface, node: Node, radius: fn(Val) -> BorderRadius) -> imp
     )
 }
 
+/// A [`tooltip`] box.
+#[derive(Component)]
+pub struct TooltipBox;
+
 /// A [`panel`] of text over the map, which the pointer passes through.
 pub fn tooltip(node: Node) -> impl Bundle {
     (
+        TooltipBox,
         panel(
             Surface::Popup,
             Node {
@@ -849,6 +854,116 @@ fn spawn_hint(mut commands: Commands) {
     ));
 }
 
+/// A part with a [`Hint`], as [`hint_said`] picks among them.
+pub(crate) type Hinting<'a> = (
+    Entity,
+    &'a Hint,
+    Option<&'a Marked>,
+    &'a Hovered,
+    &'a InheritedVisibility,
+);
+
+/// The hint that's said, of those of the parts given: a part counts as
+/// hovered with everything it's in, so of those hovered with something to
+/// say, the innermost's.
+pub(crate) fn hint_said<'a>(
+    hints: impl Iterator<Item = Hinting<'a>>,
+    parents: &Query<&ChildOf>,
+    tooltips: Tooltips,
+) -> Option<Hinting<'a>> {
+    hints
+        .filter(|_| tooltips.0)
+        .filter(|(_, h, name, on, shown)| {
+            on.get() && shown.get() && !(h.0.is_empty() && name.is_none())
+        })
+        .max_by_key(|(entity, ..)| parents.iter_ancestors(*entity).count())
+}
+
+/// The words of the hint that's said, as [`hint_said`] picks it: its part's
+/// name, if it has one, then its lines, with each resource's glyph as its
+/// id; for the driving port, which shows no glyphs or colours.
+pub(crate) fn hinted_words(world: &mut World) -> Option<(Option<String>, Vec<String>)> {
+    use bevy::ecs::system::RunSystemOnce;
+    let words = |hints: Query<Hinting>, parents: Query<&ChildOf>, tooltips: Res<Tooltips>| {
+        let (_, hint, name, ..) = hint_said(hints.iter(), &parents, *tooltips)?;
+        let text: String = (pieces(&hint.0).into_iter())
+            .map(|piece| match piece {
+                Piece::Words(words, _) => words,
+                Piece::Glyph(id) => id.to_string(),
+            })
+            .collect();
+        let name = name.map(|m| format!("{}{}{}", m.before, m.key, m.after));
+        let lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+        Some((name, lines.map(String::from).collect()))
+    };
+    world.run_system_once(words).ok().flatten()
+}
+
+/// The lines of a [`tooltip`] box that's showing what no [`Hint`] says,
+/// such as an operation's: a line per text in it, or per row of texts
+/// laid side by side; for the driving port.
+pub(crate) fn tooltip_words(world: &mut World) -> Option<Vec<String>> {
+    let mut boxes = world.query_filtered::<(Entity, &Node, &InheritedVisibility), (
+        With<TooltipBox>,
+        Without<HintBox>,
+    )>();
+    let shown = (boxes.iter(world))
+        .find(|(_, node, seen)| node.display != Display::None && seen.get())
+        .map(|(entity, ..)| entity)?;
+    let mut lines: Vec<String> = Vec::new();
+    // The row the last line was in, if its texts are laid side by side.
+    let mut row = None;
+    let descendants: Vec<Entity> = match world.get::<Children>(shown) {
+        Some(_) => {
+            let mut children = world.query::<&Children>();
+            let children = children.query(world);
+            children.iter_descendants_depth_first(shown).collect()
+        }
+        None => Vec::new(),
+    };
+    for entity in descendants {
+        let Some(text) = world.get::<Text>(entity) else {
+            continue;
+        };
+        // Visibility doesn't follow a node laid out as none, so each of
+        // the text's nodes up to the box is asked too.
+        let mut up = std::iter::successors(Some(entity), |&e| {
+            Some(world.get::<ChildOf>(e)?.parent()).filter(|&p| p != shown)
+        });
+        let laid = up.all(|e| (world.get::<Node>(e)).is_none_or(|n| n.display != Display::None));
+        let shows = laid
+            && world
+                .get::<InheritedVisibility>(entity)
+                .is_none_or(|v| v.get());
+        if !shows {
+            continue;
+        }
+        let mut line = text.0.clone();
+        for &span in world.get::<Children>(entity).into_iter().flatten() {
+            if let Some(span) = world.get::<TextSpan>(span) {
+                line += &span.0;
+            }
+        }
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let parent = world.get::<ChildOf>(entity).map(ChildOf::parent);
+        let across = parent.filter(|&p| {
+            (world.get::<Node>(p)).is_some_and(|n| n.flex_direction == FlexDirection::Row)
+        });
+        match lines.last_mut() {
+            Some(last) if across.is_some() && across == row => {
+                *last += " ";
+                *last += line;
+            }
+            _ => lines.push(line.to_string()),
+        }
+        row = across;
+    }
+    (!lines.is_empty()).then_some(lines)
+}
+
 /// Shows the hint under the pointer: in its pane's box, or beside the
 /// pointer, on the side with more room.
 #[allow(clippy::too_many_arguments)]
@@ -873,15 +988,7 @@ fn hint(
     tooltips: Res<Tooltips>,
     mut commands: Commands,
 ) {
-    // A part counts as hovered with everything it's in, so of those with
-    // something to say, the innermost.
-    let hovered = hints
-        .iter()
-        .filter(|_| tooltips.0)
-        .filter(|(_, h, name, on, shown)| {
-            on.get() && shown.get() && !(h.0.is_empty() && name.is_none())
-        })
-        .max_by_key(|(entity, ..)| parents.iter_ancestors(*entity).count());
+    let hovered = hint_said(hints.iter(), &parents, *tooltips);
     let dock = hovered.and_then(|(entity, ..)| {
         let mut panes = parents.iter_ancestors(entity);
         panes.find_map(|pane| Some(docks.get(pane).ok()?.0))
@@ -1961,6 +2068,43 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
 
     use super::*;
+
+    #[test]
+    fn a_tooltip_boxs_words_are_its_texts_with_a_row_on_one_line() {
+        let mut world = World::new();
+        let shown = || (Node::default(), InheritedVisibility::VISIBLE);
+        world.spawn((TooltipBox, shown())).with_children(|tip| {
+            tip.spawn((Text::new("Supply "), shown()))
+                .with_child(TextSpan::new("Drop"));
+            let row = Node {
+                flex_direction: FlexDirection::Row,
+                ..default()
+            };
+            tip.spawn((row, InheritedVisibility::VISIBLE))
+                .with_children(|row| {
+                    row.spawn((Text::new("Cost"), shown()));
+                    row.spawn((Text::new("400"), shown()));
+                });
+            let hidden = Node {
+                display: Display::None,
+                ..default()
+            };
+            tip.spawn((Text::new("Recharging"), hidden.clone()));
+            tip.spawn((hidden, InheritedVisibility::VISIBLE))
+                .with_child((Text::new("Within"), shown()));
+        });
+        let hidden = Node {
+            display: Display::None,
+            ..default()
+        };
+        world
+            .spawn((TooltipBox, hidden, InheritedVisibility::VISIBLE))
+            .with_child((Text::new("Other"), shown()));
+        assert_eq!(
+            tooltip_words(&mut world),
+            Some(vec!["Supply Drop".to_string(), "Cost 400".to_string()])
+        );
+    }
 
     #[test]
     fn a_widget_plays_the_sound_its_layout_names() {

@@ -93,6 +93,7 @@ mod random;
 mod random_map;
 mod returning;
 mod ticking;
+mod transfer;
 mod ui_scale;
 mod views;
 use tghost::presets;
@@ -1152,10 +1153,29 @@ pub(crate) fn keys_heard(menu: Res<pause::PauseMenu>) -> bool {
     pause::closed(menu)
 }
 
-/// Whether the match has the keyboard: neither the chat bar nor the
-/// connection dialog, which both take what's typed, has it.
-pub fn keys_free(chat: Option<Res<chat::Chat>>, dialog: Option<Res<connection::Dialog>>) -> bool {
-    chat::closed(chat) && dialog.is_none_or(connection::closed)
+/// Whether the match has the keyboard: neither the chat bar, the
+/// connection dialog nor a field to type in, such as the amount Give
+/// Resources asks for, has it.
+pub fn keys_free(
+    chat: Option<Res<chat::Chat>>,
+    dialog: Option<Res<connection::Dialog>>,
+    typing: Typing,
+) -> bool {
+    chat::closed(chat) && dialog.is_none_or(connection::closed) && !typing.is_typing()
+}
+
+/// Whether a field to type in has the keyboard.
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct Typing<'w, 's> {
+    focused: Option<Res<'w, fields::Focused>>,
+    fields: Query<'w, 's, (), With<fields::Field>>,
+}
+
+impl Typing<'_, '_> {
+    fn is_typing(&self) -> bool {
+        let focused = self.focused.as_ref().and_then(|f| f.0);
+        focused.is_some_and(|f| self.fields.contains(f))
+    }
 }
 
 /// Names the match's map in the window's title.

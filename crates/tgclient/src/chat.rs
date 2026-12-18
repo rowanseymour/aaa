@@ -464,14 +464,15 @@ fn give_way(mut chat: ResMut<Chat>, dialog: Option<Res<crate::connection::Dialog
     }
 }
 
-/// Keeps the camera off the keyboard while the bar or the connection
-/// dialog's chat has it; the mouse still moves it.
+/// Keeps the camera off the keyboard while the bar, the connection
+/// dialog's chat or a field has it; the mouse still moves it.
 fn hold_camera_keys(
     chat: Option<Res<Chat>>,
     dialog: Option<Res<crate::connection::Dialog>>,
+    typing: crate::Typing,
     mut cameras: Query<&mut RtsCamera>,
 ) {
-    let keys = crate::keys_free(chat, dialog);
+    let keys = crate::keys_free(chat, dialog, typing);
     for mut camera in &mut cameras {
         if camera.keys != keys {
             camera.keys = keys;

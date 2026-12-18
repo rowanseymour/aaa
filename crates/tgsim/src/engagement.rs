@@ -732,9 +732,9 @@ impl World {
     }
 
     /// Moves an organization that isn't engaged on after the enemy `enemy`
-    /// it's pursuing: engaging it once it's in [`PURSUIT_REACH`](crate::PURSUIT_REACH), else
-    /// turning after it as it gets away, and giving up where it stops short of
-    /// it.
+    /// it's pursuing: engaging it once it's within its reach
+    /// ([`Rules::pursuit_reach`](crate::Rules::pursuit_reach)), else turning
+    /// after it as it gets away, and giving up where it stops short of it.
     fn pursue(&mut self, r: usize, enemy: Piece) {
         if self.destroyed(r) {
             return;

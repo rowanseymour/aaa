@@ -215,6 +215,8 @@ pub enum Notice {
     Flared { flare: u32 },
     /// It gave `amount` money to its ally `to`: theirs both to tell.
     Given { player: u32, to: u32, amount: f32 },
+    /// It asked its ally `to` for `amount` money: theirs both to tell.
+    Requested { player: u32, to: u32, amount: f32 },
     /// It holds, with its team, the share of the map's cities that wins
     /// the match: this many.
     CitiesHeld { player: u32, cities: usize },
