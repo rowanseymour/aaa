@@ -155,7 +155,9 @@ fn things(world: &World, hidden: bool) -> Vec<String> {
     };
     let (mut mine, mut seen, mut known, mut unseen) = (vec![], vec![], vec![], vec![]);
     for (b, building) in sim.buildings.iter().enumerate() {
-        if building.gone() {
+        let look = fog.map_or(Look::Shown, |f| f.building(b));
+        // The fog keeps a picture of what's gone until it's seen gone.
+        if building.gone() && look != Look::Remembered {
             continue;
         }
         let health = building.health / sim.building_max_health(b).max(f32::EPSILON);
@@ -169,7 +171,6 @@ fn things(world: &World, hidden: bool) -> Vec<String> {
                 health * 100.0,
             )
         };
-        let look = fog.map_or(Look::Shown, |f| f.building(b));
         match look {
             _ if Some(building.owner) == player => {
                 mine.push(format!("mine {}", line(health, building.owner)));
@@ -207,7 +208,11 @@ fn things(world: &World, hidden: bool) -> Vec<String> {
         let o = &sim.organizations[r];
         let survivors: Vec<usize> = sim.survivors(r).collect();
         let health: f32 = (survivors.iter())
-            .map(|&u| sim.units[u].health / sim.max_health(u).max(f32::EPSILON))
+            .map(|&u| match sim.max_health(u) {
+                // One that can't be hurt is whole.
+                most if most > 0.0 => sim.units[u].health / most,
+                _ => 1.0,
+            })
             .sum::<f32>()
             / survivors.len().max(1) as f32;
         let [x, y] = sim.centre(r);
