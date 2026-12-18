@@ -765,6 +765,11 @@ impl Default for Tooltips {
     }
 }
 
+/// On a part with a [`Hint`], that it's said just under the part, its left
+/// edge at the part's, rather than by the pointer.
+#[derive(Component)]
+pub struct HintBeneath;
+
 /// On a pane, the [`hint_box`] that the [`Hint`]s inside it are said in.
 #[derive(Component)]
 pub struct Docks(pub Entity);
@@ -857,6 +862,7 @@ fn hint(
     )>,
     parents: Query<&ChildOf>,
     docks: Query<&Docks>,
+    beneath: Query<(&ComputedNode, &bevy::ui::UiGlobalTransform), With<HintBeneath>>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     scale: Res<UiScale>,
     mut boxes: Query<(Entity, &mut Node, &Children, Has<ByPointer>), With<HintBox>>,
@@ -892,10 +898,11 @@ fn hint(
         .single()
         .ok()
         .and_then(|w| Some((w.cursor_position()?, w.size())));
+    let under = hovered.and_then(|(entity, ..)| beneath.get(entity).ok());
     for (entity, mut node, children, by_pointer) in &mut boxes {
         let here = match dock {
             Some(dock) => dock == entity,
-            None => by_pointer && at.is_some(),
+            None => by_pointer && (at.is_some() || under.is_some()),
         };
         let (Some((_, hint, name, ..)), true) = (hovered, here) else {
             if node.display != Display::None {
@@ -906,7 +913,13 @@ fn hint(
         if node.display != Display::Flex {
             node.display = Display::Flex;
         }
-        if let (true, Some((cursor, window))) = (by_pointer, at) {
+        if let (true, Some((part, place))) = (by_pointer, under) {
+            let corner = place.translation - part.size / 2.0;
+            let scale = part.inverse_scale_factor;
+            (node.left, node.right) = (px(corner.x * scale), Val::Auto);
+            let bottom = corner.y + part.size.y;
+            (node.top, node.bottom) = (px(bottom * scale), Val::Auto);
+        } else if let (true, Some((cursor, window))) = (by_pointer, at) {
             const GAP: f32 = 16.0;
             // Each way, on the side of the pointer with more of the window.
             let beside = |at: f32, across: f32| match at > across / 2.0 {
@@ -2080,6 +2093,35 @@ mod tests {
             hinted.map(|h| (h.dock, h.hint)),
             Some((docked, "Entrenched".into()))
         );
+    }
+
+    #[test]
+    fn a_hint_beneath_its_part_is_said_under_it() {
+        let mut app = App::new();
+        app.init_resource::<UiScale>()
+            .init_resource::<Hinted>()
+            .init_resource::<Tooltips>()
+            .add_systems(Startup, spawn_hint)
+            .add_systems(Update, hint);
+        let world = app.world_mut();
+        let part = ComputedNode {
+            size: Vec2::new(200.0, 20.0),
+            inverse_scale_factor: 0.5,
+            ..default()
+        };
+        let place = bevy::ui::UiGlobalTransform::from_translation(Vec2::new(300.0, 110.0));
+        let on = (Hint("Ping 80ms".into()), Hovered(true), HintBeneath);
+        world.spawn((on, part, place, InheritedVisibility::VISIBLE));
+        app.update();
+        let world = app.world_mut();
+        let by_pointer = world
+            .query_filtered::<&Node, With<ByPointer>>()
+            .single(world)
+            .unwrap();
+        assert_eq!(by_pointer.display, Display::Flex);
+        // Its left edge at the part's, its top at the part's foot, in the
+        // interface's own units.
+        assert_eq!((by_pointer.left, by_pointer.top), (px(100.0), px(60.0)));
     }
 
     #[test]

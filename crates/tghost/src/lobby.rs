@@ -22,7 +22,8 @@ use crate::protocol::{
 use crate::sending::{Holding, Incoming, Outgoing, sendable};
 use crate::slots::{Slots, chosen};
 use crate::{
-    Clock, Host, Link, Lost, Naming, NotJoined, Refusal, Setup, ping, refuse, typeable, unheard,
+    Clock, Host, Link, Lost, Naming, NotJoined, Refusal, Setup, packet_loss, ping, refuse,
+    typeable, unheard,
 };
 
 /// The seconds a launch counts down, unless the game's data says
@@ -691,6 +692,7 @@ impl<L: Link> Lobby<L> {
                 vote: held.is_some_and(|h| h.votes.contains(&g.client)),
                 kicking: Vec::new(),
                 ping: g.ping,
+                loss: self.links.get(&g.client).and_then(packet_loss),
             })
             .collect();
         let voters: Vec<u32> = self.links.keys().copied().collect();

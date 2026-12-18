@@ -176,6 +176,18 @@ pub struct Words {
     leave_confirm: String,
     send: String,
     standings: HashMap<Standing, String>,
+    /// What the slot's tooltip says.
+    tip: TipWords,
+}
+
+/// What a slot's [tooltip](connection-dialog#slot-tooltip) says.
+#[derive(Clone)]
+struct TipWords {
+    host: String,
+    ping: String,
+    ms: String,
+    loss: String,
+    percent: String,
 }
 
 impl Words {
@@ -236,6 +248,13 @@ impl Words {
             standings: (standings.into_iter())
                 .map(|(s, key, stock)| (s, said(key, stock)))
                 .collect(),
+            tip: TipWords {
+                host: said("ui_tooltip_item_title_host", "Host"),
+                ping: said("ui_tooltip_item_title_ping", "Ping"),
+                ms: said("ui_tooltip_item_ping|f", "%.0fms"),
+                loss: said("ui_tooltip_item_title_packet_loss", "Packet Loss"),
+                percent: said("ui_tooltip_item_packet_loss|f", "%.0f%%"),
+            },
         }
     }
 
@@ -347,6 +366,9 @@ pub(crate) struct PingOf(pub u32);
 pub(crate) struct PingGlyphOf(pub u32);
 #[derive(Component)]
 pub(crate) struct StandingOf(pub u32);
+/// A client's slot, which says its tooltip.
+#[derive(Component)]
+pub(crate) struct SlotOf(pub u32);
 
 /// The vote to kick a client out, and how it stands, by the client.
 #[derive(Component)]
@@ -663,6 +685,7 @@ fn ours<C: Connected>(
     ));
     for slotted in &shown.seats {
         let line = slot(commands, panel, &slotted.seat, look, naming);
+        commands.entity(line).insert(slot_tip(&slotted.seat, words));
         if let Some(toggle) = slotted.kicks {
             kick_vote::<C>(commands, line, &slotted.seat, words, toggle, shown.voter);
         }
@@ -714,7 +737,8 @@ fn fill_in<C: Connected>(
         Or<(With<PingOf>, With<KicksOf>, With<Votes>, With<Countdown>)>,
     >,
     mut glyphs: Query<(&mut ImageNode, &PingGlyphOf), Without<StandingOf>>,
-    mut marks: Query<(&mut ImageNode, &mut ui::Hint, &StandingOf)>,
+    mut marks: Query<(&mut ImageNode, &StandingOf)>,
+    mut slots: Query<(&mut ui::Hint, &SlotOf)>,
     mut kick: Query<(&mut ui::Chosen, Option<&KickOf>), Or<(With<Kick>, With<KickOf>)>>,
 ) {
     let Some(status) = orders.status().filter(|_| dialog.opened.is_some()) else {
@@ -756,7 +780,11 @@ fn fill_in<C: Connected>(
             image.image = glyph;
         }
     }
-    for (mut image, mut hint, StandingOf(client)) in &mut marks {
+    for (mut hint, SlotOf(client)) in &mut slots {
+        let said = seat(*client).map(|s| tip(s, &words)).unwrap_or_default();
+        hint.set_if_neq(ui::Hint(said));
+    }
+    for (mut image, StandingOf(client)) in &mut marks {
         let standing = seat(*client).map_or(Standing::Ok, |s| s.standing);
         let mark = look
             .standings
@@ -766,8 +794,6 @@ fn fill_in<C: Connected>(
         if image.image != mark {
             image.image = mark;
         }
-        let said = words.standings.get(&standing).cloned().unwrap_or_default();
-        hint.set_if_neq(ui::Hint(said));
     }
     for (mut chosen, of) in &mut kick {
         let voted = match of {
@@ -776,6 +802,44 @@ fn fill_in<C: Connected>(
         };
         chosen.set_if_neq(ui::Chosen(voted));
     }
+}
+
+/// What a slot's tooltip says under its title, which [`tip_title`] gives:
+/// the ping, the packet loss and the standing's words when it isn't ok
+/// ([connection-dialog#slot-tooltip]).
+fn tip(seat: &Seated, words: &Words) -> String {
+    let tip = &words.tip;
+    let mut lines = Vec::new();
+    if let Some(ms) = seat.ping {
+        let ms = messages::filled(&tip.ms, &[ms.to_string()]);
+        lines.push(format!("{} {ms}", tip.ping));
+    }
+    if let Some(loss) = seat.loss {
+        let loss = messages::filled(&tip.percent, &[format!("{loss:.0}")]);
+        lines.push(format!("{} {loss}", tip.loss));
+    }
+    // Only those that aren't ok have words.
+    lines.extend(words.standings.get(&seat.standing).cloned());
+    lines.join("\n")
+}
+
+/// A slot's tooltip's title: its name, and on the host's, "Host" after it.
+fn tip_title(seat: &Seated, words: &Words) -> ui::Marked {
+    match seat.host {
+        true => ui::Marked::plain(format!("{}  {}", seat.name, words.tip.host)),
+        false => ui::Marked::plain(seat.name.clone()),
+    }
+}
+
+/// The parts that make a client's slot show its tooltip, under it, kept by
+/// [`fill_in`].
+pub(crate) fn slot_tip(seat: &Seated, words: &Words) -> impl Bundle + use<> {
+    (
+        SlotOf(seat.client),
+        ui::Hint(String::new()),
+        ui::HintBeneath,
+        tip_title(seat, words),
+    )
 }
 
 fn row() -> Node {
@@ -813,12 +877,7 @@ fn slot(
     let line = commands.spawn((ChildOf(panel), row())).id();
     let host = look.host.as_ref().filter(|_| seat.host);
     commands.spawn((ChildOf(line), icon(host)));
-    commands.spawn((
-        ChildOf(line),
-        icon(None),
-        ui::Hint(String::new()),
-        StandingOf(seat.client),
-    ));
+    commands.spawn((ChildOf(line), icon(None), StandingOf(seat.client)));
     let name = commands
         .spawn((
             ChildOf(line),
@@ -1464,5 +1523,26 @@ mod tests {
         m.app.update();
         assert_eq!(roots(&mut m), root, "the description stays");
         assert_eq!(m.shown(), before);
+    }
+
+    #[test]
+    fn a_slots_tooltip_gives_its_ping_loss_and_standing() {
+        let words = Words::default();
+        let mut seat = Seated {
+            client: 2,
+            players: vec![1],
+            name: "Bob".into(),
+            host: true,
+            standing: Standing::Ok,
+            vote: false,
+            kicking: Vec::new(),
+            ping: Some(80),
+            loss: Some(2.4),
+        };
+        assert_eq!(tip_title(&seat, &words).before, "Bob  Host");
+        assert_eq!(tip(&seat, &words), "Ping 80ms\nPacket Loss 2%");
+        (seat.host, seat.standing, seat.loss) = (false, Standing::CatchingUp, None);
+        assert_eq!(tip_title(&seat, &words).before, "Bob");
+        assert_eq!(tip(&seat, &words), "Ping 80ms\nCatching Up");
     }
 }

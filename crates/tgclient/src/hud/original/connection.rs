@@ -79,6 +79,7 @@ pub(super) fn draw(
     mut commands: Commands,
     layout: Res<Look>,
     look: Res<shared::Look>,
+    words: Res<shared::Words>,
     sim: Option<Res<Sim>>,
     mut drawing: Drawing,
     roots: Query<(Entity, &Shown), Without<Drawn>>,
@@ -89,21 +90,22 @@ pub(super) fn draw(
     let sides = sim.as_ref().map(|sim| &sim.0.sides);
     drawing.draw(|kit| {
         for (root, shown) in &roots {
-            layout.draw::<Orders>(&mut commands, root, shown, &look, sides, kit);
+            let looks = (&*look, &*words);
+            layout.draw::<Orders>(&mut commands, root, shown, looks, sides, kit);
             commands.entity(root).insert(Drawn);
         }
     });
 }
 
 impl Look {
-    /// Draws the dialog as `shown` over `root`, with `look`'s icons and
-    /// each client's side from `sides`.
+    /// Draws the dialog as `shown` over `root`, with `look`'s icons,
+    /// `words` and each client's side from `sides`.
     fn draw<C: Connected>(
         &self,
         commands: &mut Commands,
         root: Entity,
         shown: &Shown,
-        look: &shared::Look,
+        (look, words): (&shared::Look, &shared::Words),
         sides: Option<&Sides>,
         kit: &mut Kit,
     ) {
@@ -138,7 +140,7 @@ impl Look {
                 (players, at),
                 (slot, self),
                 shown,
-                look,
+                (look, words),
                 sides,
                 kit,
             );
@@ -176,7 +178,7 @@ fn slots<C: Connected>(
     (players, within): (&Widget, Rect),
     (slot, glyphs): (&Widget, &Look),
     shown: &Shown,
-    look: &shared::Look,
+    (look, words): (&shared::Look, &shared::Words),
     sides: Option<&Sides>,
     kit: &mut Kit,
 ) {
@@ -199,6 +201,7 @@ fn slots<C: Connected>(
                     ..default()
                 },
                 Node::default(),
+                shared::slot_tip(seat, words),
                 ChildOf(column),
             ))
             .id();
@@ -220,7 +223,7 @@ fn slots<C: Connected>(
         }
         if let Some(status_at) = part("StatusDecal") {
             let mark = icon(commands, status_at, None);
-            (commands.entity(mark)).insert((StandingOf(seat.client), ui::Hint(String::new())));
+            commands.entity(mark).insert(StandingOf(seat.client));
         }
         if let Some(name) = slot.child("NameLabel") {
             // Its side's mark in its colour, or an observer's in white, a
