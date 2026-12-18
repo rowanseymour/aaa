@@ -59,6 +59,9 @@ pub struct Fog {
     /// Each building's owner when last seen, for those the person has a
     /// picture of.
     owners: Vec<Option<u32>>,
+    /// When, in game seconds, each building was last seen, for those seen
+    /// since the start.
+    seen_at: Vec<Option<f32>>,
     /// The step and lifting it was taken for.
     taken: Option<(u64, bool)>,
     /// Whether it was taken afresh this frame.
@@ -98,6 +101,12 @@ impl Fog {
             Look::Shown => None,
             _ => self.healths.get(b).copied().flatten(),
         }
+    }
+
+    /// When, in game seconds, the building at `b` was last seen, if it's
+    /// been seen since the start.
+    pub fn last_seen(&self, b: usize) -> Option<f32> {
+        self.seen_at.get(b).copied().flatten()
     }
 
     /// Who the person knows the building at `b` as owned by: its owner
@@ -176,6 +185,7 @@ pub fn look(mut fog: ResMut<Fog>, sim: Res<Sim>, local: Res<Local>) {
     fog.known.resize(sim.buildings.len(), false);
     fog.healths.resize(sim.buildings.len(), None);
     fog.owners.resize(sim.buildings.len(), None);
+    fog.seen_at.resize(sim.buildings.len(), None);
     fog.buildings = (0..sim.buildings.len())
         .map(|b| {
             if sim.sees_building(p, b) {
@@ -185,6 +195,7 @@ pub fn look(mut fog: ResMut<Fog>, sim: Res<Sim>, local: Res<Local>) {
                 let health = (sim.buildings[b].health, sim.building_max_health(b));
                 fog.healths[b] = Some(health);
                 fog.owners[b] = Some(sim.buildings[b].owner);
+                fog.seen_at[b] = Some(sim.time);
                 return Look::Shown;
             }
             // The side's own picture, such as a saved game gives back.

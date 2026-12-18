@@ -10,6 +10,7 @@ use super::interface::{
     ask, click, drag, game_pause, game_speed, hover, mouse, pointer, press, resolution, screenshot,
     set, skip_cutscene, slide, toggle_uvar, ui, ui_scale, ui_tint, wait,
 };
+use super::look::look;
 use super::parse::{commands, kingdoms, listed_research, listed_templates, raisable, verb_names};
 use super::play::{
     advance, air_attack, air_recon, attach, attach_hero, build, building_order, commission, create,
@@ -572,6 +573,13 @@ pub(crate) const VERBS: &[Verb] = &[
         |world, args, _| advance(world, args),
     )
     .dev()
+    .in_match(),
+    verb(
+        "look",
+        "[hidden]",
+        "says what the screen tells the person playing, in sections always in the same order: the time, the camera, resources, objectives, what's been said since the last look, what's selected, the buttons, then the player's things, others' in sight and the buildings the fog shows as last seen; hidden, for developing, adds what the fog hides",
+        |world, args, _| look(world, args),
+    )
     .in_match(),
     verb(
         "time",

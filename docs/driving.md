@@ -37,8 +37,8 @@ knows where the match stands. For a sequence that never changes,
 ## Finding your way
 
 [docs/console.md](console.md) lists every verb. Some only report: what's on the map and its ids
-(`objects`), the buttons on screen (`ui`), where a map's triggers stand (`triggers`), and whether
-the match is over (`outcome`). Ids from these are what the ordering verbs take.
+(`objects`), what the person playing can see of it (`look`), the buttons on screen (`ui`), where
+a map's triggers stand (`triggers`), and whether the match is over (`outcome`). Ids from these are what the ordering verbs take.
 
 To work out what a campaign mission waits for before playing it, print its triggers from the
 map file with `tgck`, which the workspace builds alongside the game, taking the map out of the

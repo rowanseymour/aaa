@@ -12,6 +12,7 @@
 
 mod camera;
 mod interface;
+mod look;
 mod parse;
 mod play;
 mod remote;
@@ -20,6 +21,7 @@ mod watch;
 mod world_war;
 
 pub(crate) use interface::shot_taken;
+pub(crate) use look::{Said, subtitle};
 pub(crate) use parse::{commands, complete};
 pub(crate) use verbs::run_command;
 
@@ -57,6 +59,7 @@ impl Plugin for ConsolePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Console>()
             .init_resource::<watch::Watch>()
+            .init_resource::<Said>()
             .init_resource::<crate::drive::Over>()
             .add_systems(
                 FixedUpdate,
@@ -65,8 +68,10 @@ impl Plugin for ConsolePlugin {
                     .run_if(in_state(Screen::Match)),
             )
             .add_systems(OnExit(Screen::Match), |mut commands: Commands| {
-                commands.insert_resource(watch::Watch::default())
+                commands.insert_resource(watch::Watch::default());
+                commands.insert_resource(Said::default());
             })
+            .add_systems(PostUpdate, look::hear.run_if(in_state(Screen::Match)))
             .add_observer(shot_taken)
             .add_systems(
                 PreUpdate,

@@ -153,33 +153,38 @@ class Match:
         self.close()
 
     def look(self):
-        """What the player can see: the time, their kingdom, money and each
-        resource's net a minute, objectives, what's selected, the buttons
-        on screen, each a dict of its id and, if it can't do anything now,
-why it's dimmed, and what's on the map. Things are each a dict of kind,
-        template, id, kingdom, x, y, moving and whether they're the
-        player's."""
-        say = self.console.say
-        things = []
-        for line in say("objects").splitlines():
-            m = re.fullmatch(r"(\w+) (\S+) (@\d+) of kingdom (@\d+) at (\S+) (\S+)(, moving)?",
-                             line)
-            if m:
-                kind, template, id, kingdom, x, y, moving = m.groups()
-                things.append({"kind": kind, "template": template, "id": id,
-                               "kingdom": kingdom, "x": float(x), "y": float(y),
-                               "moving": bool(moving), "mine": kingdom == self.kingdom})
-        selected = say("select")
-        return {
-            "time": self.now(),
-            "kingdom": self.kingdom,
-            "resources": say("resources").splitlines(),
-            "objectives": [o for o in say("objectives").splitlines() if o != "no objectives"],
-            "selected": [] if selected == "nothing selected" else selected.split(),
-            "buttons": [{"id": id, **({"dimmed": why} if why else {})}
-                        for id, why in self._buttons().items()],
-            "things": things,
-        }
+        """What the player can see, as the game's `look` says it: the time,
+        the camera, resources, objectives, what's been said since the last
+        look, what's selected, the buttons, each a dict of its id and, if it
+        can't do anything now, why it's dimmed, and the things the player
+        knows of. Things are each a dict of what `look` says of them, and
+        whether they're the player's."""
+        seen = {"time": None, "paused": False, "kingdom": self.kingdom, "camera": None,
+                "resources": [],
+                "objectives": [], "said": [], "selected": [], "buttons": [], "things": []}
+        for line in self.console.say("look").splitlines():
+            word, _, rest = line.partition(" ")
+            if word == "time":
+                at, _, paused = rest.partition(" ")
+                seen["time"], seen["paused"] = float(at), paused == "paused"
+            elif word == "camera":
+                seen["camera"] = rest
+            elif word == "objective":
+                seen["objectives"].append(rest)
+            elif word == "said":
+                at, _, what = rest.partition(" ")
+                seen["said"].append({"time": float(at), "said": what})
+            elif word == "selected":
+                seen["selected"] = [] if rest == "nothing" else rest.split()
+            elif word == "button":
+                id, _, note = rest.partition("  # ")
+                dimmed = note.removeprefix("dimmed: ") if note.startswith("dimmed: ") else None
+                seen["buttons"].append({"id": id, **({"dimmed": dimmed} if dimmed else {})})
+            elif word in ("mine", "seen", "known", "hidden"):
+                seen["things"].append(described(word, rest))
+            else:
+                seen["resources"].append(line)
+        return seen
 
     def select(self, things):
         """Selects things, clicking the first and shift-clicking the rest.
@@ -484,6 +489,31 @@ def thing(at):
     if isinstance(at, str) and at and " " not in at:
         return at
     raise Failed(f"not a thing or place: {at!r}")
+
+
+THING = re.compile(r"(\w+) (\S+) (@\d+) of kingdom (@\d+) at (\S+) (\S+)(?:, (.*))?")
+
+
+def described(section, said):
+    """A thing as a dict, from what `look` says of it after its section:
+    its kind, template, id, kingdom and place, then what else it says,
+    such as its health, whether it's moving and how its side stands."""
+    kind, template, id, kingdom, x, y, more = THING.fullmatch(said).groups()
+    thing = {"section": section, "mine": section == "mine", "kind": kind,
+             "template": template, "id": id, "kingdom": kingdom, "x": float(x), "y": float(y),
+             "moving": False}
+    for part in (more or "").split(", "):
+        if part == "moving":
+            thing["moving"] = True
+        elif part in ("ally", "enemy", "neutral"):
+            thing["relation"] = part
+        elif part.startswith("health "):
+            thing["health"] = float(part.removeprefix("health ").rstrip("%"))
+        elif part.endswith(" units"):
+            thing["units"] = int(part.removesuffix(" units"))
+        elif part.startswith("last seen "):
+            thing["last_seen"] = float(part.removeprefix("last seen "))
+    return thing
 
 
 def slug(name):
