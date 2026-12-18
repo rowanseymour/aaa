@@ -1,0 +1,39 @@
+# Playing AA
+
+What a player knows going in. The rules behind each point are in `docs/spec`, which
+`tools/spec.py find WORDS` searches.
+
+## The screen
+
+- `look` lists what's yours (`mine`), others' things in sight (`seen`), and buildings the fog
+  shows as last seen (`known`), each with its id and place in metres. Click things by id.
+- What the screen says (messages, subtitles, objectives) comes in `said`. Tutorials and
+  missions say what they want there, and often wait for you to press what they name, such as
+  the message log's button (`panel.messages`).
+- Buttons are named for what they do. A dimmed one says why. Hover one to read its tooltip:
+  name, cost, upkeep and what it's for.
+
+## Money and supply
+
+- Only money is stockpiled. Ammo and oil are rates: production either covers upkeep or it
+  doesn't, and a shortfall costs money. What you recruit or research is paid in full up front.
+- A regiment fights well only in supply: attached to a Division HQ, standing in a supply zone
+  of its side or an ally's, not being fought and not bombarded lately. Recruiting at a Division
+  HQ attaches what it recruits there.
+- Supply zones come from the Corps HQ, Division HQs, depots, city centres and airfields. Division
+  HQs and depots are relays: they give supply only while linked through zones to a source, such
+  as the Corps HQ or a city.
+
+## HQs
+
+- HQs recruit what their Deploy menu lists; what the menu offers is the tooltip's to explain.
+  A Division HQ can be a truck, which drives where it's sent and unpacks there into its
+  building; packed, it produces less.
+- A Division HQ holds a few regiments (three to six, by kind): one that's full refuses more.
+
+## Taking a city
+
+- A city goes to whoever has weight in its centre's zone while its owner has none there. Weight
+  is armed things, by their strength and health: armed buildings count, planes don't.
+- A city is contested while its owner's side doesn't outweigh its enemies there.
+- A capturable building brought to no health by an attack changes hands instead of falling.

@@ -73,6 +73,13 @@ pub(super) enum Request {
         #[serde(default)]
         clear: bool,
     },
+    /// How far the match has played and its hash, as a
+    /// [`play::Recorded`]; given a file, also keeps the match so far there
+    /// as a film.
+    Record {
+        #[serde(default)]
+        file: Option<String>,
+    },
     /// Saves the match to a file, as the game menu's Save would.
     Save { file: String },
     /// Saves what the screen shows to a PNG file, replying once it's written.
@@ -267,6 +274,9 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
         }
         Request::Perf { clear: true } => crate::perf::clear(world),
         Request::Perf { clear: false } => return Ok(data(&crate::perf::report(world))),
+        Request::Record { file } => {
+            return Ok(data(&play::recorded(world, file.as_deref())?));
+        }
         Request::Save { file } => _ = play::save(world, &[&file])?,
         Request::Screenshot { file } => _ = interface::screenshot(world, &[&file])?,
         Request::Quit {} => _ = world.write_message(AppExit::Success),

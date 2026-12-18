@@ -30,6 +30,8 @@ pub(crate) use card_buttons::{
 pub(crate) use layout::{air_bases, allied, allies, builder, builds, contents, lit};
 pub(crate) use looks::{Looks, Quantity, setup};
 pub(crate) use press::{act, widget};
+#[cfg(test)]
+pub(crate) use tips::Row;
 pub(crate) use tips::whys;
 pub(crate) use tips::{Said, Tip, fill, hover, tell};
 
