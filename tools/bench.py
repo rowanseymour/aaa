@@ -118,20 +118,21 @@ def main():
     perf = os.path.join(scratch, "perf.jsonl")
     capture, log = None, os.path.join(scratch, "capture.log")
     if args.tracy:
-        # The game keeps what it records until this connects, and it
-        # finishes writing once the game has gone.
+        if not shutil.which("tracy-capture"):
+            sys.exit("bench.py: --tracy needs Tracy's tracy-capture")
         TRACE.parent.mkdir(exist_ok=True)
         TRACE.unlink(missing_ok=True)
-        try:
-            with open(log, "w") as out:
-                capture = subprocess.Popen(["tracy-capture", "-o", TRACE, "-f"],
-                                           stdout=out, stderr=subprocess.STDOUT)
-        except FileNotFoundError:
-            sys.exit("bench.py: --tracy needs Tracy's tracy-capture")
     try:
         match = play.Match("tutorial02", data=os.path.abspath(args.data), seed=1, dev=True, realtime=window,
                            headless=not window, features=["tracy"] if args.tracy else [],
                            args=["--perf", perf])
+        if args.tracy:
+            # Connecting before the game is listening fails its handshake.
+            # The game keeps what it records until this connects, and this
+            # finishes writing once the game has gone.
+            with open(log, "w") as out:
+                capture = subprocess.Popen(["tracy-capture", "-o", TRACE, "-f"],
+                                           stdout=out, stderr=subprocess.STDOUT)
         try:
             rows = [(kingdom, raise_row(match, kingdom, nation, at))
                     for kingdom, nation, at in SIDES]
