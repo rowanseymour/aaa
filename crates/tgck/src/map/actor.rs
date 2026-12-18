@@ -662,28 +662,25 @@ impl Actor {
         })
     }
 
-    /// Whose a Mind in its record is, as its template's components
-    /// decide; none for one of no known class.
-    fn mind_class(&self) -> Option<MindClass> {
+    /// Its Mind, read as whose its template's components say it is; none
+    /// for one of no known class.
+    fn parse_mind(&self, cur: &mut Cursor) -> Option<Result<Mind>> {
         let has = |bit: u32| self.template_components >> bit & 1 != 0;
-        match () {
-            _ if has(ORGANIZATION) => Some(MindClass::Organization),
-            _ if has(AIRCRAFT) => Some(MindClass::Aircraft),
-            _ if has(ELEMENT) => Some(MindClass::Element),
-            _ => None,
-        }
+        Some(match () {
+            _ if has(ORGANIZATION) => Mind::parse(cur, true),
+            _ if has(AIRCRAFT) => AircraftMind::parse(cur).map(Mind::Aircraft),
+            _ if has(ELEMENT) => Mind::parse(cur, false),
+            _ => return None,
+        })
     }
 
     fn parse_component(&self, cur: &mut Cursor, bit: u32, depth: u32) -> Result<Component> {
         if let Some(component) = Component::decode(cur, bit, depth) {
             return component;
         }
-        if let (MIND, Some(class)) = (bit, self.mind_class()) {
-            let mind = match class {
-                MindClass::Organization => Mind::parse(cur, true),
-                MindClass::Element => Mind::parse(cur, false),
-                MindClass::Aircraft => AircraftMind::parse(cur).map(Mind::Aircraft),
-            };
+        if bit == MIND
+            && let Some(mind) = self.parse_mind(cur)
+        {
             return mind.map(|m| Component::Mind(Box::new(m)));
         }
         let start = cur.pos();
@@ -1161,13 +1158,9 @@ impl Trailer {
             required_object: cur.optional(v >= 2, Cursor::u32)?,
             old_stance: cur.optional((3..12).contains(&v), Cursor::u32)?,
             saved_group: cur.optional(v >= 4, |cur| {
-                let set = cur.bool("saved group flag")?;
-                cur.optional(set, Cursor::string)
+                cur.flagged("saved group flag", Cursor::string)
             })?,
-            group: cur.optional(v >= 5, |cur| {
-                let set = cur.bool("group flag")?;
-                cur.optional(set, Cursor::u32)
-            })?,
+            group: cur.optional(v >= 5, |cur| cur.flagged("group flag", Cursor::u32))?,
             map_string: cur.optional(v >= 6, Cursor::string)?,
             map_text: None,
             towing: None,
@@ -1198,12 +1191,10 @@ impl Trailer {
         w.optional(old, "old stance", self.old_stance, Writer::u32)?;
         let saved_group = self.saved_group.as_ref().map(Option::as_deref);
         w.optional(v >= 4, "saved group", saved_group, |w, s| {
-            w.bool(s.is_some());
-            s.map_or(Ok(()), |s| w.string(s))
+            w.flagged(s, Writer::string)
         })?;
         w.optional(v >= 5, "group", self.group, |w, g| {
-            w.bool(g.is_some());
-            g.into_iter().for_each(|g| w.u32(g));
+            w.flagged(g, Writer::u32)
         })?;
         w.optional(
             v >= 6,
@@ -1230,14 +1221,6 @@ impl Trailer {
         })?;
         w.optional(v >= 13, "num deploying", self.num_deploying, Writer::u32)
     }
-}
-
-/// Whose a mind is.
-#[derive(Clone, Copy)]
-enum MindClass {
-    Organization,
-    Element,
-    Aircraft,
 }
 
 /// Reads past the state of a component not decoded into a type, to find
@@ -1290,12 +1273,8 @@ fn skip_strings(cur: &mut Cursor) -> Result<()> {
     cur.strings().map(drop)
 }
 
-/// A layout id, then the layout's own state.
 fn skip_layout(cur: &mut Cursor) -> Result<()> {
-    cur.string()?;
-    cur.expect("layout version", 0)?;
-    cur.string()?;
-    skip_strings(cur)
+    super::flight::Layout::parse(cur).map(drop)
 }
 
 fn skip_character(cur: &mut Cursor) -> Result<()> {
@@ -1447,8 +1426,7 @@ fn skip_id_list(cur: &mut Cursor) -> Result<()> {
 }
 
 fn skip_resource_amounts(cur: &mut Cursor) -> Result<()> {
-    cur.expect("resource amounts version", 0)?;
-    cur.list(Cursor::f32).map(drop)
+    super::flight::resource_amounts(cur).map(drop)
 }
 
 fn skip_defender(cur: &mut Cursor) -> Result<()> {
@@ -1605,7 +1583,7 @@ impl Actor {
 
     /// What it is as a shell, bomb or grenade in flight, if it's one.
     pub fn aircraft(&self) -> Option<&Aircraft> {
-        self.decoded()?.iter().find_map(|c| match c {
+        self.component(|c| match c {
             Component::Aircraft(a) => Some(a),
             _ => None,
         })
@@ -1620,7 +1598,7 @@ impl Actor {
 
     /// What it keeps for the things it houses, if it houses any.
     pub fn denizen(&self) -> Option<&Denizen> {
-        self.decoded()?.iter().find_map(|c| match c {
+        self.component(|c| match c {
             Component::Denizen(d) => Some(d),
             _ => None,
         })
@@ -1634,7 +1612,7 @@ impl Actor {
     }
 
     pub fn transport(&self) -> Option<&Transport> {
-        self.decoded()?.iter().find_map(|c| match c {
+        self.component(|c| match c {
             Component::Transport(t) => Some(&**t),
             _ => None,
         })

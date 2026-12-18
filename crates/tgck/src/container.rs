@@ -146,18 +146,22 @@ impl<R: Read + Seek> Container<R> {
                 section.name, section.unpacked_size
             )));
         }
-        let data = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(
-            &stored,
-            section.unpacked_size as usize,
+        // Inflated straight into a buffer of the size it claims, so it isn't
+        // grown and copied on the way.
+        let mut data = vec![0; section.unpacked_size as usize];
+        let n = miniz_oxide::inflate::decompress_slice_iter_to_slice(
+            &mut data,
+            std::iter::once(&stored[..]),
+            true,
+            false,
         )
-        // The error's Debug includes everything inflated before it.
-        .map_err(|e| Error::Corrupt(format!("section {:?}: zlib: {:?}", section.name, e.status)))?;
-        if data.len() as u64 != section.unpacked_size {
+        .map_err(|status| {
+            Error::Corrupt(format!("section {:?}: zlib: {status:?}", section.name))
+        })?;
+        if n != data.len() {
             return Err(Error::Corrupt(format!(
-                "section {:?} inflated to {} bytes, expected {}",
-                section.name,
-                data.len(),
-                section.unpacked_size
+                "section {:?} inflated to {n} bytes, expected {}",
+                section.name, section.unpacked_size
             )));
         }
         Ok(data)
