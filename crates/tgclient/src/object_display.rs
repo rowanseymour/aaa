@@ -1267,6 +1267,28 @@ pub(crate) struct Owner {
     pub gem: Option<[f32; 3]>,
 }
 
+/// What scripts call the buttons of things shown in a row, by `of` and
+/// each one's template: the first of a template by it alone, and those
+/// after it by `:2`, `:3` and so on, so a name stays put as more are
+/// added behind it. One with no template goes without.
+pub(crate) fn named<'a>(
+    of: &str,
+    templates: impl IntoIterator<Item = Option<&'a str>>,
+) -> Vec<Option<String>> {
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    (templates.into_iter())
+        .map(|template| {
+            let template = ui::slug(template?);
+            let n = seen.entry(template.clone()).or_default();
+            *n += 1;
+            Some(match *n {
+                1 => format!("{of}.{template}"),
+                n => format!("{of}.{template}:{n}"),
+            })
+        })
+        .collect()
+}
+
 /// What one of an HQ's places shows.
 pub(crate) enum Holding {
     /// The organization at this index, with its banner.
@@ -1288,12 +1310,14 @@ pub(crate) enum Holding {
 impl Holding {
     /// What the `i`th place's card does: an organization's selects it, a
     /// commission's calls it off, and the others say what they hold.
-    pub(crate) fn hook(&self, card: &mut EntityCommands, i: usize) {
-        let id = ui::called(format!("object.slot.{}", i + 1));
+    pub(crate) fn hook(&self, card: &mut EntityCommands, name: Option<&String>) {
+        if let Some(name) = name {
+            card.insert(ui::called(name.clone()));
+        }
         match self {
             &Holding::Organization(r) => {
                 let of = says(Says::Organization(r));
-                card.insert((Button, id, Pick(r), of, Pickable::default()))
+                card.insert((Button, Pick(r), of, Pickable::default()))
                     .observe(pick);
                 centres(card, Says::Organization(r));
             }
@@ -1306,11 +1330,11 @@ impl Holding {
                     held: true,
                 };
                 let queued = Queued(Recruiter::Building(building), place);
-                card.insert((Button, id, queued, says(of), Pickable::default()))
+                card.insert((Button, queued, says(of), Pickable::default()))
                     .observe(cancel);
             }
             &Holding::Flown(_, d, plane) => {
-                card.insert((Button, id, says(Says::Delivery(d)), Pickable::default()));
+                card.insert((Button, says(Says::Delivery(d)), Pickable::default()));
                 if let Some(r) = plane {
                     card.insert(Pick(r)).observe(pick);
                 }
@@ -1451,6 +1475,33 @@ impl Shows<'_> {
             .take(most)
             .map(|w| w.shown.icon.clone())
             .collect()
+    }
+
+    /// What scripts call each of an HQ's places, by what's in it: an
+    /// organization by its id, and what's on its way, which has none yet,
+    /// by its template.
+    pub(crate) fn place_names(
+        &self,
+        places: &[Place],
+        building: Option<usize>,
+    ) -> Vec<Option<String>> {
+        let template = |place: &Place| -> Option<&str> {
+            match (*place, building) {
+                (Place::Queued(n), Some(b)) => self.sim.buildings[b]
+                    .queue
+                    .get(n)
+                    .map(|c| c.template().as_str()),
+                (Place::Flown(d), _) => Some(self.sim.deliveries[d].template.as_str()),
+                _ => None,
+            }
+        };
+        let mut names = named("object.slot", places.iter().map(template));
+        for (name, place) in names.iter_mut().zip(places) {
+            if let Place::Organization(r) = *place {
+                *name = Some(format!("object.slot.{}", self.sim.organizations[r].id));
+            }
+        }
+        names
     }
 
     /// What an HQ's place shows, holding `place`, of `building`'s queue.
@@ -3377,17 +3428,37 @@ mod tests {
     }
 
     #[test]
+    fn buttons_in_a_row_are_named_by_template_and_number_among_their_kind() {
+        let names = named(
+            "object.queued",
+            [
+                Some("usa_truck_supply"),
+                Some("usa_truck_ammo"),
+                None,
+                Some("usa_truck_supply"),
+            ],
+        );
+        let names: Vec<_> = names.iter().map(|n| n.as_deref()).collect();
+        assert_eq!(
+            names,
+            [
+                Some("object.queued.usa-truck-supply"),
+                Some("object.queued.usa-truck-ammo"),
+                None,
+                Some("object.queued.usa-truck-supply:2"),
+            ]
+        );
+    }
+
+    #[test]
     fn an_hq_place_held_by_a_transport_selects_the_transport() {
         let mut app = App::new();
         let hook = |mut commands: Commands| {
-            for (i, holding) in [
+            for holding in [
                 Holding::Flown(None, 0, Some(3)),
                 Holding::Flown(None, 1, None),
-            ]
-            .iter()
-            .enumerate()
-            {
-                holding.hook(&mut commands.spawn_empty(), i);
+            ] {
+                holding.hook(&mut commands.spawn_empty(), None);
             }
         };
         app.add_systems(Update, hook);

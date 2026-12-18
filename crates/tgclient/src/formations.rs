@@ -44,7 +44,6 @@ pub fn button_bundle(n: usize) -> impl Bundle {
     (
         FormationButton(n),
         crate::button_flashes::Sends::default(),
-        crate::ui::called(format!("formation.{}", n + 1)),
         bevy::ui_widgets::Button,
         Pickable::default(),
         Visibility::Hidden,
@@ -372,6 +371,25 @@ pub(crate) fn told(
         lines.extend(modifiers.iter().cloned());
     }
     lines.join("\n")
+}
+
+/// Names each interface's formation buttons by the formation they offer,
+/// for scripts; one offering none goes without.
+pub fn name(
+    formations: Res<Formations>,
+    buttons: Query<(Entity, &FormationButton, Option<&crate::ui::ButtonId>)>,
+    mut commands: Commands,
+) {
+    for (button, place, called) in &buttons {
+        let name = (formations.offered.get(place.0))
+            .map(|f| format!("formation.{}", crate::ui::slug(f.as_str())));
+        match (name, called) {
+            (Some(name), Some(called)) if name == called.0 => {}
+            (Some(name), _) => _ = commands.entity(button).insert(crate::ui::called(name)),
+            (None, Some(_)) => _ = commands.entity(button).remove::<crate::ui::ButtonId>(),
+            (None, None) => {}
+        }
+    }
 }
 
 type Parts<'a> = (

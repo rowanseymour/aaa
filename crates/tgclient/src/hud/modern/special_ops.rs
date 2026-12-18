@@ -168,7 +168,7 @@ pub fn spawn(
                     recharge_line,
                 },
                 Button,
-                ui::called(format!("special_op.{}", index + 1)),
+                ui::called(format!("special_op.{}", ui::slug(op.id.as_str()))),
                 Asks::new(action(index)),
                 Click::COMMAND,
                 Hovered::default(),

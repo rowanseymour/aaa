@@ -68,26 +68,28 @@ player winning leaves a screenshot, a save and the game's log.
 
 ### Button names
 
-`ButtonId`s are names already: most menus and panels have ids named for what they do, such as
-`lobby.ready` or `worldwar.buy.<kind>`. The exceptions are numbered by place:
+`ButtonId`s are named for what they do, such as `lobby.ready` or `worldwar.buy.<kind>`, never
+for where they are. Buttons that hold something from the data are named by it:
 
-| Id | Where it's made | Named instead by |
-|---|---|---|
-| `object.slot.N`, `object.unit.N`, `object.queued.N` | each HUD's object display | the template in it, with `:n` for the nth of several |
-| `special_op.N` | each HUD's special operations | the operation's id in the data |
-| `mission.N` | the campaign screen | the map's name |
+- The action grid's, by what fills them, in the data's own words: an order or menu by its
+  command, such as `action.kill` or `action.recruit`, and an entry of a menu by its template or
+  technology too, such as `action.recruit.usa-truck-supply`.
+  [`called`](../crates/tgclient/src/actions/press.rs) names them.
+- The object display's units, and the organizations in an HQ's places, by their ids, the
+  numbers the console writes after `@`, such as `object.unit.13402`. What's queued, or on its
+  way to a place, has no id yet, so goes by its template, such as
+  `object.queued.usa-truck-supply`; [`named`](../crates/tgclient/src/object_display.rs) says how
+  several of one are told apart.
+- Special operations, formations and missions by their ids, such as
+  `special_op.assembly-line`, `formation.regiment-column` and `mission.allies01-el-alamein`.
 
-The action grid's buttons are named by what fills them, in the data's own words: an order or
-menu by its command, such as `action.kill` or `action.recruit`, and an entry of a menu by its
-template or technology too, such as `action.recruit.usa-truck-supply`.
-[`called`](../crates/tgclient/src/actions/press.rs) names them, for both HUDs. `ui` lists the
-names, with why each dimmed one is dimmed, which is what a playtester most wants to know.
+`ui` lists the names, with why each dimmed one is dimmed, which is what a playtester most wants
+to know.
 
 A button that does the same thing has the same name under our interface and the original, so
-`tools/play.py` works the same under either. Where one HUD has a button the other doesn't, the
-name is still the one the other would give it. A test opens each screen under both interfaces
-and checks `ui` lists the same names, apart from a short list of buttons only one HUD has, each
-with why.
+`tools/play.py` works the same under either. [`tools/same_names.py`](../tools/same_names.py)
+plays the same screens under both and checks `ui` lists the same names, apart from the buttons
+only one HUD has, each with why.
 
 ### `look`
 

@@ -151,6 +151,8 @@ impl Panel {
 pub(crate) struct Operation {
     /// Its place in the faction's list.
     pub(crate) index: usize,
+    /// What the data calls it.
+    pub(crate) id: tgdata::Id,
     pub(crate) name: String,
     /// Its button's picture, by its path in the game's files.
     pub(crate) icon: Option<String>,
@@ -216,6 +218,7 @@ fn setup(mut commands: Commands, loaded: Res<Loaded>, local: Res<Local>, leaders
     let listed = offered(&faction.operations, &operations)
         .map(|(index, o, op)| Operation {
             index,
+            id: o.id.clone(),
             name: op.name.clone(),
             icon: op.icon.clone(),
             effects: op.effects.clone(),
@@ -615,6 +618,7 @@ pub(crate) mod tests {
             player: 1,
             operations: vec![Operation {
                 index: 0,
+                id: "resupply".into(),
                 name: "Resupply".into(),
                 icon: None,
                 effects: Vec::new(),

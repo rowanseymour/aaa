@@ -509,7 +509,7 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
             display
                 .spawn((at(144.0, 44.0, 210.0, 110.0), Pickable::IGNORE))
                 .with_children(|cards| {
-                    for (n, (&(u, place), picture)) in places.iter().zip(pictures).enumerate() {
+                    for (&(u, place), picture) in places.iter().zip(pictures) {
                         let card = framed(Node {
                             flex_direction: FlexDirection::Column,
                             ..at(place.x, place.y, card.x, card.y)
@@ -518,7 +518,7 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
                         shows_alone(
                             &mut card,
                             Some(Target::Unit(u)),
-                            &format!("object.unit.{}", n + 1),
+                            &format!("object.unit.{}", sim.units[u].id),
                         );
                         centres(&mut card, Says::Unit(u));
                         card.with_children(|card| {
@@ -830,15 +830,17 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
     /// it, which a click selects, with the picture and progress of what
     /// `building`'s queue holds it for, which a click calls off, or empty.
     fn places(&mut self, building: Option<usize>) {
-        let count = self.shows.detail.slots.len();
-        for (i, place) in self.shows.detail.slots.clone().into_iter().enumerate() {
+        let slots = self.shows.detail.slots.clone();
+        let count = slots.len();
+        let names = self.shows.place_names(&slots, building);
+        for (i, place) in slots.into_iter().enumerate() {
             let [left, top] = slot_at(i, count);
             let node = at(left, top, SLOT.x, SLOT.y);
             let mut card = self.commands.spawn((framed(node), ChildOf(self.root)));
             let [left, top, side] = SLOT_BANNER;
             let inside = at(left, top, side, side);
             let held = self.shows.held(place, building);
-            held.hook(&mut card, i);
+            held.hook(&mut card, names[i].as_ref());
             match held {
                 Holding::Organization(r) => {
                     card.with_children(|card| {
@@ -994,6 +996,7 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
         let queue = self.shows.detail.queued.clone();
         // A truck commissioned shows its building's button.
         let pictures: Vec<_> = queue.iter().map(|t| self.shows.picture(t)).collect();
+        let names = named("object.queued", queue.iter().map(|t| Some(t.as_str())));
         self.commands.entity(self.root).with_children(|display| {
             for (i, picture) in pictures.into_iter().enumerate().take(MAX_QUEUED) {
                 let node = match i {
@@ -1014,7 +1017,7 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
                     held: false,
                 };
                 let card = (framed(node), picture_node(picture), Button, Queued(of, i));
-                let id = ui::called(format!("object.queued.{}", i + 1));
+                let id = ui::called(names[i].clone().unwrap_or_default());
                 display.spawn((card, id, says(says_of))).observe(cancel);
             }
             if !queue.is_empty() {
