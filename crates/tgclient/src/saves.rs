@@ -609,6 +609,7 @@ fn show_selection(
     mut entries: Query<(&Entry, &mut ui::Chosen)>,
     previews: Query<Entity, With<Preview>>,
     data: Res<Data>,
+    gem: Res<ui::Gem>,
     mut sources: Local<Sources>,
 ) {
     for (Entry(i), mut chosen) in &mut entries {
@@ -621,9 +622,12 @@ fn show_selection(
     let Some(save) = dialog.selection() else {
         return;
     };
-    let (title, lines) = preview(save, &data.0, &mut sources);
-    commands.spawn((ChildOf(shown), label(title, Font::Heading, Ink::Body)));
-    for (what, value) in lines {
+    let shown_save = preview(save, &data.0, &mut sources);
+    commands.spawn((
+        ChildOf(shown),
+        label(shown_save.title, Font::Heading, Ink::Body),
+    ));
+    for (what, value) in shown_save.lines {
         commands.spawn((
             ChildOf(shown),
             Node {
@@ -642,18 +646,62 @@ fn show_selection(
             ],
         ));
     }
+    if shown_save.players.is_empty() {
+        return;
+    }
+    commands.spawn((ChildOf(shown), label("", Font::Body, Ink::Body)));
+    for player in shown_save.players {
+        let mark = Node {
+            width: px(ui::GEM / 2.0),
+            height: px(ui::GEM),
+            ..default()
+        };
+        commands.spawn((
+            ChildOf(shown),
+            Node {
+                column_gap: px(6),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            children![
+                ui::side_mark(&gem, player.rgb, mark),
+                label(player.name, Font::Body, Ink::Body),
+            ],
+        ));
+    }
 }
 
 /// Where the maps saves came from are kept, by the map, as their titles.
 pub(crate) type Sources = HashMap<String, Option<String>>;
 
-/// The preview of `save`: its title, then each line's label and value,
-/// what it came from looked up in `game` and kept in `sources`.
-pub(crate) fn preview(
-    save: &Listed,
-    game: &tgdata::GameData,
-    sources: &mut Sources,
-) -> (String, Vec<(String, String)>) {
+/// What a save's preview shows ([saved-games#save-preview]).
+///
+/// [saved-games#save-preview]: ../../../docs/spec/saved-games.toml
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Shown {
+    pub(crate) title: String,
+    /// Each line's label and value, the world rules last.
+    pub(crate) lines: Vec<(String, String)>,
+    /// After a blank line, a line for each side.
+    pub(crate) players: Vec<PlayerLine>,
+}
+
+/// A side's line in a save's preview ([saved-games#save-preview-players]).
+///
+/// [saved-games#save-preview-players]: ../../../docs/spec/saved-games.toml
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PlayerLine {
+    /// The colour its gem is drawn in.
+    pub(crate) rgb: [f32; 3],
+    /// Whether a space comes between the gem and the name, as it does
+    /// where the side's colour is named rather than written as markup.
+    pub(crate) spaced: bool,
+    pub(crate) name: String,
+}
+
+/// The preview of `save`, what it came from looked up in `game` and kept
+/// in `sources`.
+pub(crate) fn preview(save: &Listed, game: &tgdata::GameData, sources: &mut Sources) -> Shown {
     let words = Words::of(&game.strings());
     let source = sources.entry(save.header.map.clone()).or_insert_with(|| {
         let found = game.find_map(&save.header.map)?;
@@ -663,12 +711,32 @@ pub(crate) fn preview(
         true => words.world_war.clone(),
         false => source.clone().unwrap_or(words.unknown.clone()),
     };
-    previewed(save, source, &words)
+    let mut shown = previewed(save, source, &words);
+    if save.header.campaign.is_none() {
+        shown.lines.extend(game.saved_rules_shown(&save.header.rules));
+        let colours = game.kingdom_colors();
+        let default = game.default_colour();
+        shown.players = (save.header.sides.iter())
+            .map(|side| {
+                let marked = side.markup.as_deref().and_then(crate::messages::colour_markup);
+                let rgb = marked.map(|(rgb, _)| rgb).unwrap_or_else(|| {
+                    let named = colours.get(&tgdata::Id::from(side.color.as_str()));
+                    named.copied().unwrap_or(default)
+                });
+                PlayerLine {
+                    rgb,
+                    spaced: marked.is_none(),
+                    name: side.name.clone(),
+                }
+            })
+            .collect();
+    }
+    shown
 }
 
-/// A save's preview: its title, then each line's label and value, given
-/// what it came from.
-fn previewed(save: &Listed, source: String, words: &Words) -> (String, Vec<(String, String)>) {
+/// A save's preview but its world rules and players, given what it came
+/// from.
+fn previewed(save: &Listed, source: String, words: &Words) -> Shown {
     let title = match save.header.campaign {
         Some(_) => save.header.title.clone(),
         None => words.saved.replacen("%s", &save.header.title, 1),
@@ -680,7 +748,11 @@ fn previewed(save: &Listed, source: String, words: &Words) -> (String, Vec<(Stri
         (words.file.clone(), file.to_string_lossy().into_owned()),
         (words.time.clone(), time),
     ];
-    (title, lines)
+    Shown {
+        title,
+        lines,
+        players: Vec::new(),
+    }
 }
 
 /// `time` in the system's time zone.
@@ -976,6 +1048,8 @@ mod tests {
             campaign: campaign.map(str::to_string),
             mission,
             saved: None,
+            rules: Vec::new(),
+            sides: Vec::new(),
         }
     }
 
@@ -1064,7 +1138,7 @@ mod tests {
             file: PathBuf::from("saves/mine.RCG"),
             header: saved_at(0),
         };
-        let (title, lines) = previewed(&save, "El Alamein".into(), &words);
+        let Shown { title, lines, .. } = previewed(&save, "El Alamein".into(), &words);
         assert_eq!(title, "Battle of El Alamein");
         let labels: Vec<_> = lines.iter().map(|(l, _)| l.as_str()).collect();
         assert_eq!(labels, ["Source", "File", "Time"]);
@@ -1075,7 +1149,7 @@ mod tests {
             ..save
         };
         assert_eq!(
-            previewed(&skirmish, String::new(), &words).0,
+            previewed(&skirmish, String::new(), &words).title,
             "Battle of El Alamein (Save)"
         );
     }

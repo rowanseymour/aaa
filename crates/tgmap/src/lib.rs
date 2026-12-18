@@ -1786,6 +1786,37 @@ pub struct SaveHeader {
     pub mission: Option<usize>,
     /// When it was saved.
     pub saved: Option<std::time::SystemTime>,
+    /// The world rules it's played with, in the order it lists them.
+    pub rules: Vec<Rule>,
+    /// The sides its preview lists ([saved-games#save-preview-players]).
+    ///
+    /// [saved-games#save-preview-players]: ../../../docs/spec/saved-games.toml
+    pub sides: Vec<SavedSide>,
+}
+
+/// A side a save's preview lists.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedSide {
+    /// The name it had when saved.
+    pub name: String,
+    /// The colour markup written before its name, where it has one.
+    pub markup: Option<String>,
+    /// Its colour's id, e.g. `blue`.
+    pub color: String,
+}
+
+impl SavedSide {
+    /// The sides of `kingdoms` a save's preview lists, in their order.
+    fn listed(kingdoms: &[tgck::map::KingdomSetup]) -> Vec<SavedSide> {
+        (kingdoms.iter())
+            .filter(|k| !k.independent && k.playable && (k.required || !k.color.is_empty()))
+            .map(|k| SavedSide {
+                name: k.display_text.clone().unwrap_or(k.display_name.clone()),
+                markup: k.color_markup.clone().filter(|m| !m.is_empty()),
+                color: k.color.clone(),
+            })
+            .collect()
+    }
 }
 
 impl SaveHeader {
@@ -1804,6 +1835,8 @@ impl SaveHeader {
                 .campaign_mission
                 .and_then(|m| usize::try_from(m).ok()),
             saved: from_filetime(header.saved),
+            sides: SavedSide::listed(&header.parameters.kingdoms),
+            rules: header.rules.rules,
         })
     }
 
@@ -1864,6 +1897,59 @@ fn default_stockpile(players: &mut [Player], amount: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saves_preview_lists_the_playable_sides_that_take_part() {
+        let side = |name: &str, color: &str, required, playable, independent| {
+            tgck::map::KingdomSetup {
+                name: name.into(),
+                independent,
+                nation: String::new(),
+                faction: String::new(),
+                color: color.into(),
+                handicap: String::new(),
+                display_name: name.into(),
+                display_text: Some(format!("{name} AI")),
+                color_markup: Some(String::new()),
+                ai: String::new(),
+                required,
+                playable,
+                team: String::new(),
+                objectives: Vec::new(),
+                technologies: Vec::new(),
+                merge_into: String::new(),
+                actors: Vec::new(),
+                removed: false,
+                ai_controlled: false,
+                resources: None,
+            }
+        };
+        let mut played = side("Zhukov", "red", true, true, false);
+        played.color_markup = Some("<color=1,0,0>".into());
+        let kingdoms = [
+            played,
+            side("Konev", "blue", false, true, false),
+            side("Empty", "", false, true, false),
+            side("Unplayable", "green", true, false, false),
+            side("Civilians", "grey", true, true, true),
+        ];
+        let listed = SavedSide::listed(&kingdoms);
+        assert_eq!(
+            listed,
+            [
+                SavedSide {
+                    name: "Zhukov AI".into(),
+                    markup: Some("<color=1,0,0>".into()),
+                    color: "red".into(),
+                },
+                SavedSide {
+                    name: "Konev AI".into(),
+                    markup: None,
+                    color: "blue".into(),
+                },
+            ]
+        );
+    }
     use crate::fixtures::{placed, stored_organization};
     use tgdata::Fighter;
 

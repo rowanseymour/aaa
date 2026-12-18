@@ -604,7 +604,7 @@ pub fn start(
 
 /// The colour `<color=r,g,b>` at the start of `text` sets, and what
 /// follows it.
-fn colour_markup(text: &str) -> Option<([f32; 3], &str)> {
+pub(crate) fn colour_markup(text: &str) -> Option<([f32; 3], &str)> {
     let (inside, after) = text.strip_prefix("<color=")?.split_once('>')?;
     let mut parts = inside.split(',').map(|p| p.trim().parse::<f32>().ok());
     let rgb = [parts.next()??, parts.next()??, parts.next()??];

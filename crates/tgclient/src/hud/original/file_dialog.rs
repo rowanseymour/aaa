@@ -90,6 +90,8 @@ fn redraw(world: &mut World) {
 pub(crate) struct Preview {
     font: String,
     colour: Color,
+    /// The font's picture of a side's gem, and its size.
+    gem: Option<(Handle<Image>, UVec2)>,
 }
 
 /// A row's highlight strip, drawn in the states its picture is for.
@@ -287,9 +289,12 @@ fn preview(
         return;
     };
     let font = kit.font(part);
+    let gem = (kit.pictures.game.side_glyph())
+        .and_then(|name| kit.pictures.sized(&format!("{}/{name}.png", ui::GLYPH_DIR)));
     commands.entity(column).insert(Preview {
         font,
         colour: Color::srgb_from_array(part.colour),
+        gem,
     });
 }
 
@@ -371,7 +376,8 @@ pub(super) fn show_rows(
 }
 
 /// Fills the preview in with the selected save's lines: its title, then
-/// each label and its value at a tab ([file-dialogs#preview-look]).
+/// each label and its value at a tab, then a blank line and each player's,
+/// its gem then its name ([file-dialogs#preview-look]).
 ///
 /// [file-dialogs#preview-look]: ../../../../../docs/spec/file-dialogs.toml
 pub(super) fn fill_preview(
@@ -389,14 +395,14 @@ pub(super) fn fill_preview(
     let Some(save) = dialog.selection() else {
         return;
     };
-    let (title, lines) = saves::preview(save, &data.0, &mut sources);
+    let shown = saves::preview(save, &data.0, &mut sources);
     let text = |words: &str| {
         (
             letters.text(&look.font, words, look.colour),
             TextLayout::new(Justify::Left, LineBreak::NoWrap),
         )
     };
-    commands.spawn((text(&title), ChildOf(column)));
+    commands.spawn((text(&shown.title), ChildOf(column)));
     let table = commands
         .spawn((
             Node {
@@ -410,9 +416,44 @@ pub(super) fn fill_preview(
             ChildOf(column),
         ))
         .id();
-    for (what, value) in lines {
+    for (what, value) in shown.lines {
         commands.spawn((text(&what), ChildOf(table)));
         commands.spawn((text(&value), ChildOf(table)));
+    }
+    if shown.players.is_empty() {
+        return;
+    }
+    // A space, as an empty line would take no height.
+    commands.spawn((text(" "), ChildOf(column)));
+    for player in shown.players {
+        let line = commands
+            .spawn((
+                Node {
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                Pickable::IGNORE,
+                ChildOf(column),
+            ))
+            .id();
+        if let Some((image, size)) = &look.gem {
+            commands.spawn((
+                Laid {
+                    width: Some(size.x as f32),
+                    height: Some(size.y as f32),
+                    ..default()
+                },
+                Node::default(),
+                ImageNode::new(image.clone()).with_color(Color::srgb_from_array(player.rgb)),
+                Pickable::IGNORE,
+                ChildOf(line),
+            ));
+        }
+        let name = match player.spaced {
+            true => format!(" {}", player.name),
+            false => player.name,
+        };
+        commands.spawn((text(&name), ChildOf(line)));
     }
 }
 

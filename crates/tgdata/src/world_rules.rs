@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 
 use log::warn;
 
+use tgck::map::RuleValue;
+
 use crate::strings::localized;
 use crate::{GameData, Id, defs};
 
@@ -167,58 +169,107 @@ impl GameData {
     /// [`MULTIPLAYER`], in the order the data defines them, as Game Info
     /// lists them: its name and what it's set to.
     pub fn rules_shown(&self, values: &RuleValues) -> Vec<(String, String)> {
+        let rules = self.world_rules();
+        (rules.iter())
+            .filter_map(|rule| {
+                let id = rule.ids.as_ref()?;
+                if id.as_str().eq_ignore_ascii_case(MULTIPLAYER) {
+                    return None;
+                }
+                self.rule_shown(rule, values.get(id)?.trim(), false)
+            })
+            .collect()
+    }
+
+    /// Each of a save's world rules, `stored` in the order the save lists
+    /// them, that's set otherwise than its default, as the Load dialog's
+    /// preview lists them ([saved-games#save-preview-rules]): its name and
+    /// what it's set to.
+    ///
+    /// [saved-games#save-preview-rules]: ../../../docs/spec/saved-games.toml
+    pub fn saved_rules_shown(&self, stored: &[tgck::map::Rule]) -> Vec<(String, String)> {
+        let rules = self.world_rules();
+        (stored.iter())
+            .filter_map(|saved| {
+                let rule = (rules.iter())
+                    .find(|r| r.ids.as_ref().is_some_and(|id| id.as_str().eq_ignore_ascii_case(&saved.name)))?;
+                let value = match saved.value {
+                    RuleValue::Bool(b) => b.to_string(),
+                    RuleValue::Int(n) => n.to_string(),
+                    RuleValue::Float(n) => n.to_string(),
+                    // Counted among the choices with an id, as a lobby
+                    // offers and stores them.
+                    RuleValue::Choice(i) => {
+                        let choices = self.choices_of(rule);
+                        let mut ids = choices.iter().filter_map(|c| c.ids.as_ref());
+                        ids.nth(i as usize)?.to_string()
+                    }
+                };
+                self.rule_shown(rule, &value, true)
+            })
+            .collect()
+    }
+
+    /// `rule`'s name and `value` as shown, unless `value` is its default;
+    /// a number with a fraction `rounded` to a whole one, or as short as
+    /// it can be written.
+    fn rule_shown(
+        &self,
+        rule: &defs::WorldRule,
+        value: &str,
+        rounded: bool,
+    ) -> Option<(String, String)> {
         let strings = self.strings();
         let word = |key: &str, or: &str| strings.get(key).cloned().unwrap_or(or.into());
         let flag = |v: &str| tgi_bool(v);
-        let mut out = Vec::new();
-        for rule in self.world_rules().iter() {
-            let Some(id) = rule.ids.clone() else {
-                continue;
-            };
-            let Some(value) = values.get(&id).map(|v| v.trim()) else {
-                continue;
-            };
-            if id.as_str().eq_ignore_ascii_case(MULTIPLAYER) {
-                continue;
-            }
-            let default = rule.default.as_deref().unwrap_or_default().trim();
-            let kind = rule
-                .kind
-                .as_deref()
-                .unwrap_or_default()
-                .to_ascii_lowercase();
-            let float = |v: &str| v.parse::<f32>().ok();
-            let same = match kind.as_str() {
-                "bool" => flag(value) == flag(default),
-                "fixed" | "int" => float(value).is_some() && float(value) == float(default),
-                _ => value.eq_ignore_ascii_case(default),
-            };
-            if same {
-                continue;
-            }
-            let shown = match kind.as_str() {
-                "bool" => match flag(value) {
-                    Some(true) => word("true", "True"),
-                    Some(false) => word("false", "False"),
-                    None => value.to_string(),
-                },
-                "fixed" => float(value).map_or_else(|| value.to_string(), |n| n.to_string()),
-                "enum" | "enum_specified" => {
-                    let choices = match kind.as_str() {
-                        "enum" => rule.enum_value.clone(),
-                        _ => self.rule_values(&id),
-                    };
-                    let value_id = Some(Id::from(value));
-                    let chosen = (choices.iter()).find(|c| c.ids == value_id);
-                    (chosen.and_then(|c| localized(&strings, c.name.as_deref())))
-                        .unwrap_or_else(|| value.to_string())
-                }
-                _ => value.to_string(),
-            };
-            let name = localized(&strings, rule.name.as_deref()).unwrap_or_else(|| id.to_string());
-            out.push((name, shown));
+        let id = rule.ids.as_ref()?;
+        let default = rule.default.as_deref().unwrap_or_default().trim();
+        let kind = rule
+            .kind
+            .as_deref()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let float = |v: &str| v.parse::<f32>().ok();
+        let same = match kind.as_str() {
+            "bool" => flag(value) == flag(default),
+            "fixed" | "int" => float(value).is_some() && float(value) == float(default),
+            _ => value.eq_ignore_ascii_case(default),
+        };
+        if same {
+            return None;
         }
-        out
+        let shown = match kind.as_str() {
+            "bool" => match flag(value) {
+                Some(true) => word("true", "True"),
+                Some(false) => word("false", "False"),
+                None => value.to_string(),
+            },
+            "fixed" => float(value).map_or_else(
+                || value.to_string(),
+                |n| match rounded {
+                    true => (n.round() as i64).to_string(),
+                    false => n.to_string(),
+                },
+            ),
+            "enum" | "enum_specified" => {
+                let value_id = Some(Id::from(value));
+                let choices = self.choices_of(rule);
+                let chosen = (choices.iter()).find(|c| c.ids == value_id);
+                (chosen.and_then(|c| localized(&strings, c.name.as_deref())))
+                    .unwrap_or_else(|| value.to_string())
+            }
+            _ => value.to_string(),
+        };
+        let name = localized(&strings, rule.name.as_deref()).unwrap_or_else(|| id.to_string());
+        Some((name, shown))
+    }
+
+    /// The choices a rule of a choice type offers, in its order.
+    fn choices_of(&self, rule: &defs::WorldRule) -> Vec<defs::WorldRuleChoice> {
+        match rule.kind.as_deref().map(str::to_ascii_lowercase).as_deref() {
+            Some("enum_specified") => rule.ids.as_ref().map(|id| self.rule_values(id)).unwrap_or_default(),
+            _ => rule.enum_value.clone(),
+        }
     }
 
     /// The choices of a rule whose values are blocks named as its id, such
