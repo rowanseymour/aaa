@@ -962,6 +962,13 @@ pub(crate) fn unpack(world: &mut World, args: &[&str]) -> Reply {
     let &[r] = world.resource::<Selection>().organizations() else {
         return Err("select one packed building".into());
     };
+    // As aiming does: the order itself doesn't test the place.
+    let sim = &world.resource::<Sim>().0;
+    if let Some(u) = &sim.organizations[r].unpacks
+        && !sim.room_to_aim_unpack(player, u, point, facing)
+    {
+        return Err("no room to unpack there".into());
+    }
     let command = tgsim::Command::Unpack {
         organization: r,
         at: point,

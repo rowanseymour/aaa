@@ -99,6 +99,11 @@ A thing has room when all of these hold:
 '''
 
 [[topic.rule]]
+id = "enemy-units-only"
+tags = ["code"]
+text = '''In play, apart from unpacking (where no unit counts, [above](#room-conditions)), when the thing being placed is **static** and has a side (a building being aimed, put up or made by a trigger), a thing that can move is in its way only if that side stands `ENEMY` to the mover's side ([players](players.toml#how-a-stands-to-b)), or the mover has no side: its own, allied and neutral units are no obstacle to it. A thing that can move, being placed, has every blocking thing in its way.'''
+
+[[topic.rule]]
 id = "units-load-past-things"
 tags = ["game"]
 text = '''While a map or saved game loads, a thing that can move (a unit, as opposed to a **static** thing) is never kept out by another thing, static or not: only the map's edge and its terrain can keep it out. So a unit standing inside a building's footprint loads where it stands, whether it's stored before or after the building, in a regiment or on its own, and whatever it was doing. The building is kept too, since a unit is no obstacle to it. Plain maps and saved games are alike in this.'''

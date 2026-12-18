@@ -29,6 +29,30 @@ impl World {
         self.clear(&placed)
     }
 
+    /// Whether `player` may aim an unpack of what `unpacks` makes at `at`
+    /// facing `facing`: by Build's test, where units count only when
+    /// they're enemies in sight ([buildings#unpack-aim]). The truck, once
+    /// there, has only [`World::room_to_unpack`] to pass.
+    ///
+    /// [buildings#unpack-aim]: ../../../docs/spec/buildings.toml
+    pub fn room_to_aim_unpack(
+        &self,
+        player: u32,
+        unpacks: &Unpacks,
+        at: [f32; 2],
+        facing: [f32; 2],
+    ) -> bool {
+        let facing = unpack_facing(facing);
+        let Some(obstacle) = unpacks.building.obstacle.as_ref() else {
+            return self
+                .pathing
+                .on_map(&Obstacle::new(at, facing, unpacks.room));
+        };
+        let footprint = crate::delivery::spot(at, facing, Some(obstacle.shape));
+        let room = Obstacle::new(at, facing, unpacks.room);
+        self.room_in_sight(player, &footprint, &room, true)
+    }
+
     /// Whether the organization at `r` is unpacking, when it takes no
     /// orders: at the spot it was sent to unpack, or with the building it
     /// unpacked into still unpacking. On its way there it takes them all.
@@ -428,39 +452,9 @@ mod tests {
         let mut w = headquarters();
         let r = placed_truck(&mut w, |_| {});
         // Over the HQ, too close beside it, and over the map's edge.
-        assert_eq!(
-            w.apply(
-                1,
-                crate::Command::Unpack {
-                    organization: r,
-                    at: [22.0, 22.0],
-                    facing: NORTH
-                }
-            ),
-            Err(Refused::NoRoom)
-        );
-        assert_eq!(
-            w.apply(
-                1,
-                crate::Command::Unpack {
-                    organization: r,
-                    at: [28.0, 20.0],
-                    facing: NORTH
-                }
-            ),
-            Err(Refused::NoRoom)
-        );
-        assert_eq!(
-            w.apply(
-                1,
-                crate::Command::Unpack {
-                    organization: r,
-                    at: [78.0, 30.0],
-                    facing: NORTH
-                }
-            ),
-            Err(Refused::NoRoom)
-        );
+        assert!(!aims(&w, r, [22.0, 22.0], NORTH));
+        assert!(!aims(&w, r, [28.0, 20.0], NORTH));
+        assert!(!aims(&w, r, [78.0, 30.0], NORTH));
         assert_eq!(
             w.apply(
                 2,
@@ -520,18 +514,8 @@ mod tests {
         assert!(w.units[0].alive());
         assert_eq!(w.buildings.len(), 1);
         assert!(w.units[0].position[1] < 25.0);
-        // A person's order there is refused at once.
-        assert_eq!(
-            w.apply(
-                1,
-                crate::Command::Unpack {
-                    organization: r,
-                    at: [28.0, 20.0],
-                    facing: NORTH
-                }
-            ),
-            Err(Refused::NoRoom)
-        );
+        // A person's aim there is refused at the click.
+        assert!(!aims(&w, r, [28.0, 20.0], NORTH));
     }
 
     #[test]
@@ -621,6 +605,60 @@ mod tests {
         .unwrap();
         w.add_buildings(&[building(40, 1, [30.0, 40.0])]);
         (w, r)
+    }
+
+    /// Whether player 1 may aim the organization at `r` to unpack at `at`
+    /// facing `facing`.
+    fn aims(w: &World, r: usize, at: [f32; 2], facing: [f32; 2]) -> bool {
+        let unpacks = w.organizations[r].unpacks.as_ref().unwrap();
+        w.room_to_aim_unpack(1, unpacks, at, facing)
+    }
+
+    /// Has player 2's truck stand at `at`, returning its unit.
+    fn stood_on(w: &mut World, at: [f32; 2]) -> usize {
+        let mut t = truck();
+        t.owner = 2;
+        t.renumber(20);
+        t.place(at, NORTH);
+        let r = w.add_organization(&t);
+        let u = w.organizations[r].units[0];
+        w.units[u].shape = Some(tgdata::Shape::Circle { radius: 1.0 });
+        u
+    }
+
+    #[test]
+    fn only_enemy_units_in_sight_refuse_an_unpacks_aim() {
+        let mut w = headquarters();
+        let r = placed_truck(&mut w, |_| {});
+        let aims = |w: &World, at| aims(w, r, at, NORTH);
+        w.units[0].shape = Some(tgdata::Shape::Circle { radius: 1.0 });
+        // Onto the truck itself.
+        assert!(aims(&w, [30.0, 30.0]));
+        let u = stood_on(&mut w, [30.0, 40.0]);
+        assert_eq!(w.sides.relation(1, 2), crate::Relation::Enemy);
+        assert!(w.sees_units(1)[u]);
+        assert!(!aims(&w, [30.0, 40.0]));
+        // Nor when it's an ally's.
+        w.sides.players[0].relations[1] = crate::Relation::Ally;
+        assert!(aims(&w, [30.0, 40.0]));
+    }
+
+    #[test]
+    fn units_on_the_spot_dont_stop_a_truck_unpacking_there() {
+        let mut w = headquarters();
+        let r = placed_truck(&mut w, |_| {});
+        let unpack = crate::Command::Unpack {
+            organization: r,
+            at: [30.0, 40.0],
+            facing: NORTH,
+        };
+        w.apply(1, unpack).unwrap();
+        // An enemy's, come since the order.
+        stood_on(&mut w, [30.0, 40.0]);
+        run(&mut w, 5.0);
+        assert!(w.destroyed(r));
+        assert_eq!(w.buildings.len(), 2);
+        assert!(!w.notices.contains(&cannot(r)));
     }
 
     #[test]
@@ -766,17 +804,7 @@ mod tests {
         let r = w.add_organization(&t);
         // Long side north to south it would reach the map's edge; east to
         // west it fits.
-        assert_eq!(
-            w.apply(
-                1,
-                crate::Command::Unpack {
-                    organization: r,
-                    at: [30.0, 70.0],
-                    facing: NORTH
-                }
-            ),
-            Err(Refused::NoRoom)
-        );
+        assert!(!aims(&w, r, [30.0, 70.0], NORTH));
         assert_eq!(
             w.apply(
                 1,

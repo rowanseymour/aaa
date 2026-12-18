@@ -67,12 +67,12 @@ text = '''A place is valid by the same tests as Deploy to Location's: every tile
 [[topic.rule]]
 id = "building-padding"
 tags = ["code", "data"]
-text = '''Room to stand is tested with the building's shape padded by `BuildingPaddingMeters` (2) on every side, as for unpacking, and every `blocking` thing in sight counts against it, units included (not only buildings, as when unpacking). So a bunker can't be aimed where it would come within 2 of a soldier, a tank or another building.'''
+text = '''Room to stand is tested with the building's shape padded by `BuildingPaddingMeters` (2) on every side, as for unpacking. Every `blocking` building and other thing that can't move counts against it, but units only when they're enemies: a unit counts only if the player's side stands `ENEMY` to its side ([players](players.toml#how-a-stands-to-b)), or it has no side ([objects](objects.toml#enemy-units-only)). So a bunker can't be aimed where it would come within 2 of another building or of an enemy soldier or tank, while the player's own troops, the builders among them, and allied or neutral ones never stop it.'''
 
 [[topic.rule]]
 id = "placement-click"
 tags = ["code"]
-text = '''An invalid place draws the preview with the invalid-placement effect, and a click there does nothing. A valid click gives the order with the place and facing, and ends aiming. A right click, or choosing another command, ends aiming with nothing ordered.'''
+text = '''An invalid place draws the preview with the invalid-placement effect, and a click there does nothing: no sound plays and no message is posted. A valid click gives the order with the place and facing, and ends aiming. A right click, or choosing another command, ends aiming with nothing ordered.'''
 
 [[topic.rule]]
 id = "queued-build-orders"
@@ -120,7 +120,7 @@ On arrival the first member on the map (in the regiment's member order, whether 
 [[topic.rule]]
 id = "room-retested"
 tags = ["code"]
-text = '''The place is tested for room to stand again as the site appears, padded as when aiming, but now against every `blocking` thing there, seen or not: units (the builders' own regiment included), buildings and other sites. If anything is in the way the site isn't made: "Could not create %s" (`construct_error_creating`, the template's name) is posted the same way, nothing is paid and the order ends. So troops standing on the place when the builders arrive stop it.'''
+text = '''The place is tested for room to stand again as the site appears, padded as when aiming, and with units counted the same way, enemies only, but now against every such thing there, seen or not: buildings, other sites, and enemy units. If anything is in the way the site isn't made: "Could not create %s" (`construct_error_creating`, the template's name) is posted the same way, nothing is paid and the order ends. So enemy troops standing on the place when the builders arrive stop it, while the builders' own regiment and other friendly troops never do.'''
 
 [[topic.rule]]
 id = "enemies-nearby"
