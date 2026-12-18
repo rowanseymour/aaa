@@ -17,7 +17,7 @@ use crate::{confirm, menu};
 use tgsim::Action;
 
 /// Whether the menu is up, and whether the match was already paused
-/// before it went up, as the console can leave it.
+/// before it went up, as the driving port can leave it.
 #[derive(Resource, Default)]
 pub struct PauseMenu {
     open: bool,
@@ -686,7 +686,7 @@ mod tests {
         .insert_resource(crate::confirm::Words::default())
         .add_message::<Intent>()
         .init_resource::<ButtonInput<KeyCode>>()
-        .init_resource::<crate::console::Console>()
+        .init_resource::<crate::drive::Driver>()
         .init_resource::<Page>()
         .init_resource::<crate::special_ops::Armed>()
         .init_resource::<Focus>()

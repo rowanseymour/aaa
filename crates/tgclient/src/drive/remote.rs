@@ -15,7 +15,7 @@ use bevy::prelude::*;
 /// A request from a client and where its reply goes.
 pub type Asked = (String, Sender<String>);
 
-/// The requests clients have sent, waiting for the console, and the
+/// The requests clients have sent, waiting their turn, and the
 /// clients to tell what's heard.
 #[derive(Resource)]
 pub struct Remote {

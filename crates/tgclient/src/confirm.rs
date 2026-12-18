@@ -272,7 +272,7 @@ pub fn ask(commands: &mut Commands, screen: Screen, question: impl Into<String>)
 }
 
 /// Adds an answer saying `words` to a question, called `id` for the
-/// console: giving it runs `then`, and takes the question down.
+/// driving port: giving it runs `then`, and takes the question down.
 pub fn offer<M>(
     commands: &mut Commands,
     asked: Asked,
@@ -470,7 +470,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, ConfirmPlugin))
             .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<crate::console::Console>()
+            .init_resource::<crate::drive::Driver>()
             .init_resource::<Answered>();
         app.update();
         app
