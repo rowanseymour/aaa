@@ -10,7 +10,7 @@ use super::flight::{Aircraft, AircraftMind, Transport};
 use super::mind::Mind;
 use super::organization::{ElementState, Organization};
 use super::players::Ability;
-use crate::{Cursor, Error, Result, Writer};
+use crate::{Cursor, Error, Field, Result, Writer, record};
 
 /// The `actor` of `rmp.ksy`.
 #[derive(Debug, Clone, PartialEq)]
@@ -276,11 +276,13 @@ impl Decode for ElementState {
     }
 }
 
-/// An `updatable` of `rmp.ksy`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Updatable {
-    pub version: u32,
-    pub id: i32,
+record! {
+    /// An `updatable` of `rmp.ksy`.
+    #[derive(Copy, Default)]
+    Updatable(v) {
+        @version("updatable", 0..=1),
+        id: i32,
+    }
 }
 
 /// The Construction component, the `construction` of `rmp.ksy`.
@@ -300,46 +302,50 @@ pub struct Upgrade {
     pub template: String,
 }
 
-/// The Body component, the `body` of `rmp.ksy`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Body {
-    pub version: u32,
-    pub updatable: Option<Updatable>,
-    pub death_time: Option<f32>,
-    pub health: f32,
-    pub sink_time: Option<f32>,
-    pub last_damage_time: Option<f32>,
+record! {
+    /// The Body component, the `body` of `rmp.ksy`.
+    Body(v) {
+        @version("body", 0..=4),
+        updatable: Updatable where v >= 2,
+        death_time: f32 where v >= 1,
+        health: f32,
+        sink_time: f32 where v >= 3,
+        last_damage_time: f32 where v >= 4,
+    }
 }
 
-/// The Mover component, the `mover` of `rmp.ksy`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Mover {
-    pub updatable: Updatable,
-    pub version: u32,
-    pub destination: [f32; 3],
-    pub speed: f32,
-    pub target_speed: f32,
-    pub max_speed: Option<f32>,
-    pub old: Option<[f32; 3]>,
-    pub follow: u32,
-    pub follow_distance: f32,
-    pub old_flag: Option<u8>,
-    pub turn_instantly: Option<u8>,
-    pub target_facing: Option<[f32; 3]>,
-    pub speed_scale: Option<f32>,
-    /// `falling`, then `fall_drag`.
-    pub falling: Option<(u8, f32)>,
-    pub fall: Option<MoverFall>,
+record! {
+    /// The Mover component, the `mover` of `rmp.ksy`.
+    Mover(v) {
+        updatable: Updatable,
+        @version("mover", 0..=8),
+        destination: [f32; 3],
+        speed: f32,
+        target_speed: f32,
+        max_speed: f32 where v >= 8,
+        old: [f32; 3] where v < 4,
+        follow: u32,
+        follow_distance: f32,
+        old_flag: u8 where (1..7).contains(&v),
+        turn_instantly: u8 where v >= 2,
+        target_facing: [f32; 3] where v >= 3,
+        speed_scale: f32 where v >= 3,
+        /// `falling`, then `fall_drag`.
+        falling: (u8, f32) where v >= 5,
+        fall: MoverFall where v >= 6,
+    }
 }
 
-/// A [`Mover`]'s fields from `fall_turns` to `landing_offset`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct MoverFall {
-    pub turns: u8,
-    pub direction: [f32; 3],
-    pub has_landing: u8,
-    pub landing: [f32; 3],
-    pub landing_offset: [f32; 3],
+record! {
+    /// A [`Mover`]'s fields from `fall_turns` to `landing_offset`.
+    #[derive(Default)]
+    MoverFall {
+        turns: u8,
+        direction: [f32; 3],
+        has_landing: u8,
+        landing: [f32; 3],
+        landing_offset: [f32; 3],
+    }
 }
 
 /// The City component, the `city` of `rmp.ksy`.
@@ -350,107 +356,43 @@ pub struct City {
     pub buildings: Option<Vec<u32>>,
 }
 
-/// The Supply component, the `supply` of `rmp.ksy`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Supply {
-    pub version: u32,
-    pub updatable: Option<Updatable>,
-    pub stockpile: Option<f32>,
-    pub organization: Option<u32>,
-}
-
-/// The Denizen component, the `denizen` of `rmp.ksy`: what a building or
-/// carrier keeps for the things it houses, such as its planes.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Denizen {
-    pub updatable: Updatable,
-    pub version: u32,
-    pub sallied: Option<bool>,
-    pub escort: Option<bool>,
-    /// From version 3, a place for each thing it houses.
-    pub inventory: Option<Vec<DenizenItem>>,
-    /// The game time its runway last launched a plane.
-    pub last_takeoff: Option<f32>,
-    /// From version 3, the thing ids of the planes waiting for its runway,
-    /// in turn, and the ids of its sorties under way.
-    pub waiting: Option<Vec<u32>>,
-    pub sorties: Option<Vec<u32>>,
-}
-
-/// A place in a [`Denizen`]'s inventory.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct DenizenItem {
-    /// Its thing's id while it's out; 0 while it's in.
-    pub outside: u32,
-    /// Its health as a share of its most.
-    pub health: f32,
-}
-
-impl Denizen {
-    fn parse(cur: &mut Cursor) -> Result<Self> {
-        let updatable = Updatable::parse(cur)?;
-        let version = cur.version("denizen", 0..=4)?;
-        let sallied = cur.optional(version >= 1, |c| c.bool("denizen's sallied"))?;
-        let escort = cur.optional(version >= 2, |c| c.bool("denizen's escort"))?;
-        let inventory = cur.optional(version >= 3, |c| {
-            c.list(|c| {
-                Ok(DenizenItem {
-                    outside: c.u32()?,
-                    health: c.f32()?,
-                })
-            })
-        })?;
-        let last_takeoff = cur.optional(version >= 4, Cursor::f32)?;
-        let waiting = cur.optional(version >= 3, Cursor::u32s)?;
-        let sorties = cur.optional(version >= 3, Cursor::u32s)?;
-        Ok(Denizen {
-            updatable,
-            version,
-            sallied,
-            escort,
-            inventory,
-            last_takeoff,
-            waiting,
-            sorties,
-        })
+record! {
+    /// The Supply component, the `supply` of `rmp.ksy`.
+    Supply(v) {
+        @version("supply", 0..=2),
+        updatable: Updatable where v >= 1,
+        stockpile: f32 where v >= 2,
+        organization: u32 where v >= 2,
     }
+}
 
-    fn write(&self, w: &mut Writer) -> Result<()> {
-        let v = self.version;
-        self.updatable.write(w);
-        w.u32(v);
-        w.optional(v >= 1, "denizen's sallied", self.sallied, Writer::bool)?;
-        w.optional(v >= 2, "denizen's escort", self.escort, Writer::bool)?;
-        w.optional(
-            v >= 3,
-            "denizen's inventory",
-            self.inventory.as_deref(),
-            |w, items| {
-                w.list("denizen items", items, |w, item| {
-                    w.u32(item.outside);
-                    w.f32(item.health);
-                    Ok(())
-                })
-            },
-        )?;
-        w.optional(
-            v >= 4,
-            "denizen's last take-off",
-            self.last_takeoff,
-            Writer::f32,
-        )?;
-        w.optional(
-            v >= 3,
-            "denizen's waiting",
-            self.waiting.as_deref(),
-            |w, ids| w.u32s("waiting planes", ids),
-        )?;
-        w.optional(
-            v >= 3,
-            "denizen's sorties",
-            self.sorties.as_deref(),
-            |w, ids| w.u32s("sorties", ids),
-        )
+record! {
+    /// The Denizen component, the `denizen` of `rmp.ksy`: what a building or
+    /// carrier keeps for the things it houses, such as its planes.
+    Denizen(v) {
+        updatable: Updatable,
+        @version("denizen", 0..=4),
+        sallied: bool where v >= 1,
+        escort: bool where v >= 2,
+        /// From version 3, a place for each thing it houses.
+        inventory: Vec<DenizenItem> where v >= 3,
+        /// The game time its runway last launched a plane.
+        last_takeoff: f32 where v >= 4,
+        /// From version 3, the thing ids of the planes waiting for its runway,
+        /// in turn, and the ids of its sorties under way.
+        waiting: Vec<u32> where v >= 3,
+        sorties: Vec<u32> where v >= 3,
+    }
+}
+
+record! {
+    /// A place in a [`Denizen`]'s inventory.
+    #[derive(Copy, Default)]
+    DenizenItem {
+        /// Its thing's id while it's out; 0 while it's in.
+        outside: u32,
+        /// Its health as a share of its most.
+        health: f32,
     }
 }
 
@@ -460,67 +402,29 @@ pub struct Experience {
     pub experience: f32,
 }
 
-/// The Projectile component, the `projectile` of `rmp.ksy`: a shell, bomb
-/// or grenade in flight.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Projectile {
-    pub updatable: Updatable,
-    pub version: u32,
-    /// The thing ids of what fired it and what it's aimed at, 0 for a
-    /// spot on the ground.
-    pub shooter: u32,
-    pub target: u32,
-    /// Where it left the weapon and where it will come down.
-    pub start: [f32; 3],
-    pub end: [f32; 3],
-    /// The id of the ability that fired it.
-    pub ability: String,
-    pub damage: Option<f32>,
-    /// Seconds of its flight left, and its whole flight's.
-    pub time_left: f32,
-    pub flight_time: f32,
-    /// The game time it was fired.
-    pub fired_at: f32,
-    pub old: Option<u8>,
-    pub reason: Option<u32>,
-}
-
-impl Projectile {
-    fn parse(cur: &mut Cursor) -> Result<Self> {
-        let updatable = Updatable::parse(cur)?;
-        let version = cur.version("projectile", 1..=4)?;
-        Ok(Projectile {
-            updatable,
-            version,
-            shooter: cur.u32()?,
-            target: cur.u32()?,
-            start: cur.f32s()?,
-            end: cur.f32s()?,
-            ability: cur.string()?,
-            damage: cur.optional(version >= 2, Cursor::f32)?,
-            time_left: cur.f32()?,
-            flight_time: cur.f32()?,
-            fired_at: cur.f32()?,
-            old: cur.optional(version == 3, Cursor::u8)?,
-            reason: cur.optional(version >= 4, Cursor::u32)?,
-        })
-    }
-
-    fn write(&self, w: &mut Writer) -> Result<()> {
-        let v = self.version;
-        self.updatable.write(w);
-        w.u32(v);
-        w.u32(self.shooter);
-        w.u32(self.target);
-        w.f32s(&self.start);
-        w.f32s(&self.end);
-        w.string(&self.ability)?;
-        w.optional(v >= 2, "projectile's damage", self.damage, Writer::f32)?;
-        w.f32(self.time_left);
-        w.f32(self.flight_time);
-        w.f32(self.fired_at);
-        w.optional(v == 3, "projectile's old byte", self.old, Writer::u8)?;
-        w.optional(v >= 4, "projectile's reason", self.reason, Writer::u32)
+record! {
+    /// The Projectile component, the `projectile` of `rmp.ksy`: a shell, bomb
+    /// or grenade in flight.
+    Projectile(v) {
+        updatable: Updatable,
+        @version("projectile", 1..=4),
+        /// The thing ids of what fired it and what it's aimed at, 0 for a
+        /// spot on the ground.
+        shooter: u32,
+        target: u32,
+        /// Where it left the weapon and where it will come down.
+        start: [f32; 3],
+        end: [f32; 3],
+        /// The id of the ability that fired it.
+        ability: String,
+        damage: f32 where v >= 2,
+        /// Seconds of its flight left, and its whole flight's.
+        time_left: f32,
+        flight_time: f32,
+        /// The game time it was fired.
+        fired_at: f32,
+        old: u8 where v == 3,
+        reason: u32 where v >= 4,
     }
 }
 
@@ -569,32 +473,38 @@ pub struct Property {
     pub extra: Option<u32>,
 }
 
-/// An `actor_trailer` of `rmp.ksy`. `saved_group` and `group` are
-/// `Some(None)` where the version has them but their flag is clear.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Trailer {
-    pub main_component: i32,
-    pub required_object: Option<u32>,
-    pub old_stance: Option<u32>,
-    pub saved_group: Option<Option<String>>,
-    pub group: Option<Option<u32>>,
-    pub map_string: Option<String>,
-    /// In a saved game, the text `map_string` stood for.
-    pub map_text: Option<String>,
-    /// `towing`, then `towed_by`.
-    pub towing: Option<[u32; 2]>,
-    pub number: Option<u32>,
-    pub lists: Option<TrailerLists>,
-    pub num_deploying: Option<u32>,
+record! {
+    /// An `actor_trailer` of `rmp.ksy`. `saved_group` and `group` are
+    /// `Some(None)` where the version has them but their flag is clear.
+    Trailer(v) {
+        main_component: i32,
+        required_object: u32 where v >= 2,
+        old_stance: u32 where (3..12).contains(&v),
+        saved_group: Option<String> where v >= 4,
+        group: Option<u32> where v >= 5,
+        map_string: String where v >= 6,
+        /// In a saved game, the text `map_string` stood for.
+        map_text: Option<String> = (
+            |cur| cur.shown(map_string.as_deref().unwrap_or_default()),
+            |w, text| w.shown(map_string.as_deref().unwrap_or_default(), text.as_deref()),
+        ),
+        /// `towing`, then `towed_by`.
+        towing: [u32; 2] where v >= 8,
+        number: u32 where v >= 10,
+        lists: TrailerLists where v >= 11,
+        num_deploying: u32 where v >= 13,
+    }
 }
 
-/// A [`Trailer`]'s fields from `engaged_by` to `recent_attacks`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct TrailerLists {
-    /// `engaged_by`, `approached_by` and `attacked_by`.
-    pub lists: [Vec<u32>; 3],
-    /// Each `recent_attack`, its times as `f32` bits.
-    pub recent_attacks: Vec<[u32; 3]>,
+record! {
+    /// A [`Trailer`]'s fields from `engaged_by` to `recent_attacks`.
+    #[derive(Default)]
+    TrailerLists {
+        /// `engaged_by`, `approached_by` and `attacked_by`.
+        lists: [Vec<u32>; 3],
+        /// Each `recent_attack`, its times as `f32` bits.
+        recent_attacks: Vec<[u32; 3]>,
+    }
 }
 
 impl Actor {
@@ -771,33 +681,6 @@ fn skip_items(cur: &mut Cursor, size: usize) -> Result<()> {
     cur.bytes(len).map(drop)
 }
 
-impl Supply {
-    fn parse(cur: &mut Cursor) -> Result<Self> {
-        let version = cur.version("supply", 0..=2)?;
-        Ok(Supply {
-            version,
-            updatable: cur.optional(version >= 1, Updatable::parse)?,
-            stockpile: cur.optional(version >= 2, Cursor::f32)?,
-            organization: cur.optional(version >= 2, Cursor::u32)?,
-        })
-    }
-
-    fn write(&self, w: &mut Writer) -> Result<()> {
-        let v = self.version;
-        w.u32(v);
-        w.optional(v >= 1, "supply's updatable", self.updatable, |w, u| {
-            u.write(w)
-        })?;
-        w.optional(v >= 2, "supply's stockpile", self.stockpile, Writer::f32)?;
-        w.optional(
-            v >= 2,
-            "supply's organization",
-            self.organization,
-            Writer::u32,
-        )
-    }
-}
-
 impl Experience {
     fn parse(cur: &mut Cursor) -> Result<Self> {
         cur.expect("experience version", 0)?;
@@ -832,7 +715,7 @@ impl Hq {
 
     fn write(&self, w: &mut Writer) -> Result<()> {
         let v = self.version;
-        self.updatable.write(w);
+        self.updatable.write(w)?;
         w.u32(v);
         w.i32(self.badge);
         w.optional(v == 1, "hq's old list", self.old.as_deref(), |w, old| {
@@ -883,20 +766,6 @@ impl HqAttachment {
     }
 }
 
-impl Updatable {
-    pub(super) fn parse(cur: &mut Cursor) -> Result<Self> {
-        Ok(Updatable {
-            version: cur.version("updatable", 0..=1)?,
-            id: cur.i32()?,
-        })
-    }
-
-    pub(super) fn write(&self, w: &mut Writer) {
-        w.u32(self.version);
-        w.i32(self.id);
-    }
-}
-
 impl Construction {
     fn parse(cur: &mut Cursor) -> Result<Self> {
         let updatable = Updatable::parse(cur)?;
@@ -919,7 +788,7 @@ impl Construction {
     }
 
     fn write(&self, w: &mut Writer) -> Result<()> {
-        self.updatable.write(w);
+        self.updatable.write(w)?;
         w.u32(self.version);
         w.f32_list("construction progress", &self.progress)?;
         let new = self.version >= 1;
@@ -953,118 +822,11 @@ impl City {
     }
 
     fn write(&self, w: &mut Writer) -> Result<()> {
-        self.updatable.write(w);
+        self.updatable.write(w)?;
         w.u32(self.version);
         let buildings = self.buildings.as_deref();
         w.optional(self.version >= 1, "city's buildings", buildings, |w, v| {
             w.u32s("buildings", v)
-        })
-    }
-}
-
-impl Body {
-    fn parse(cur: &mut Cursor) -> Result<Self> {
-        let version = cur.version("body", 0..=4)?;
-        Ok(Body {
-            version,
-            updatable: cur.optional(version >= 2, Updatable::parse)?,
-            death_time: cur.optional(version >= 1, Cursor::f32)?,
-            health: cur.f32()?,
-            sink_time: cur.optional(version >= 3, Cursor::f32)?,
-            last_damage_time: cur.optional(version >= 4, Cursor::f32)?,
-        })
-    }
-
-    fn write(&self, w: &mut Writer) -> Result<()> {
-        let v = self.version;
-        w.u32(v);
-        w.optional(v >= 2, "body's updatable", self.updatable, |w, u| {
-            u.write(w)
-        })?;
-        w.optional(v >= 1, "body's death time", self.death_time, Writer::f32)?;
-        w.f32(self.health);
-        w.optional(v >= 3, "body's sink time", self.sink_time, Writer::f32)?;
-        w.optional(
-            v >= 4,
-            "body's last damage time",
-            self.last_damage_time,
-            Writer::f32,
-        )
-    }
-}
-
-impl Mover {
-    fn parse(cur: &mut Cursor) -> Result<Self> {
-        let updatable = Updatable::parse(cur)?;
-        let v = cur.version("mover", 0..=8)?;
-        Ok(Mover {
-            updatable,
-            version: v,
-            destination: cur.f32s()?,
-            speed: cur.f32()?,
-            target_speed: cur.f32()?,
-            max_speed: cur.optional(v >= 8, Cursor::f32)?,
-            old: cur.optional(v < 4, Cursor::f32s)?,
-            follow: cur.u32()?,
-            follow_distance: cur.f32()?,
-            old_flag: cur.optional((1..7).contains(&v), Cursor::u8)?,
-            turn_instantly: cur.optional(v >= 2, Cursor::u8)?,
-            target_facing: cur.optional(v >= 3, Cursor::f32s)?,
-            speed_scale: cur.optional(v >= 3, Cursor::f32)?,
-            falling: cur.optional(v >= 5, |cur| Ok((cur.u8()?, cur.f32()?)))?,
-            fall: cur.optional(v >= 6, |cur| {
-                Ok(MoverFall {
-                    turns: cur.u8()?,
-                    direction: cur.f32s()?,
-                    has_landing: cur.u8()?,
-                    landing: cur.f32s()?,
-                    landing_offset: cur.f32s()?,
-                })
-            })?,
-        })
-    }
-
-    fn write(&self, w: &mut Writer) -> Result<()> {
-        let v = self.version;
-        self.updatable.write(w);
-        w.u32(v);
-        w.f32s(&self.destination);
-        w.f32(self.speed);
-        w.f32(self.target_speed);
-        w.optional(v >= 8, "mover's top speed", self.max_speed, Writer::f32)?;
-        w.optional(v < 4, "mover's old value", self.old, |w, o| w.f32s(&o))?;
-        w.u32(self.follow);
-        w.f32(self.follow_distance);
-        let old_flag = (1..7).contains(&v);
-        w.optional(old_flag, "mover's old flag", self.old_flag, Writer::u8)?;
-        w.optional(
-            v >= 2,
-            "mover's instant turn",
-            self.turn_instantly,
-            Writer::u8,
-        )?;
-        w.optional(
-            v >= 3,
-            "mover's target facing",
-            self.target_facing,
-            |w, f| w.f32s(&f),
-        )?;
-        w.optional(v >= 3, "mover's speed scale", self.speed_scale, Writer::f32)?;
-        w.optional(
-            v >= 5,
-            "mover's falling",
-            self.falling,
-            |w, (flag, drag)| {
-                w.u8(flag);
-                w.f32(drag);
-            },
-        )?;
-        w.optional(v >= 6, "mover's fall", self.fall.as_ref(), |w, fall| {
-            w.u8(fall.turns);
-            w.f32s(&fall.direction);
-            w.u8(fall.has_landing);
-            w.f32s(&fall.landing);
-            w.f32s(&fall.landing_offset);
         })
     }
 }
@@ -1085,7 +847,7 @@ impl Properties {
     }
 
     fn write(&self, w: &mut Writer) -> Result<()> {
-        self.updatable.write(w);
+        self.updatable.write(w)?;
         w.u32(self.version);
         w.list("properties", &self.properties, |w, property| {
             match property {
@@ -1148,78 +910,6 @@ impl Property {
             w.u32(0);
             w.u32(e);
         })
-    }
-}
-
-impl Trailer {
-    fn parse(cur: &mut Cursor, v: u32) -> Result<Self> {
-        let mut trailer = Trailer {
-            main_component: cur.i32()?,
-            required_object: cur.optional(v >= 2, Cursor::u32)?,
-            old_stance: cur.optional((3..12).contains(&v), Cursor::u32)?,
-            saved_group: cur.optional(v >= 4, |cur| {
-                cur.flagged("saved group flag", Cursor::string)
-            })?,
-            group: cur.optional(v >= 5, |cur| cur.flagged("group flag", Cursor::u32))?,
-            map_string: cur.optional(v >= 6, Cursor::string)?,
-            map_text: None,
-            towing: None,
-            number: None,
-            lists: None,
-            num_deploying: None,
-        };
-        trailer.map_text = match &trailer.map_string {
-            Some(id) => cur.shown(id)?,
-            None => None,
-        };
-        trailer.towing = cur.optional(v >= 8, |cur| Ok([cur.u32()?, cur.u32()?]))?;
-        trailer.number = cur.optional(v >= 10, Cursor::u32)?;
-        trailer.lists = cur.optional(v >= 11, |cur| {
-            Ok(TrailerLists {
-                lists: [cur.u32s()?, cur.u32s()?, cur.u32s()?],
-                recent_attacks: cur.list(|c| Ok([c.u32()?, c.u32()?, c.u32()?]))?,
-            })
-        })?;
-        trailer.num_deploying = cur.optional(v >= 13, Cursor::u32)?;
-        Ok(trailer)
-    }
-
-    fn write(&self, w: &mut Writer, v: u32) -> Result<()> {
-        w.i32(self.main_component);
-        w.optional(v >= 2, "required object", self.required_object, Writer::u32)?;
-        let old = (3..12).contains(&v);
-        w.optional(old, "old stance", self.old_stance, Writer::u32)?;
-        let saved_group = self.saved_group.as_ref().map(Option::as_deref);
-        w.optional(v >= 4, "saved group", saved_group, |w, s| {
-            w.flagged(s, Writer::string)
-        })?;
-        w.optional(v >= 5, "group", self.group, |w, g| {
-            w.flagged(g, Writer::u32)
-        })?;
-        w.optional(
-            v >= 6,
-            "map string",
-            self.map_string.as_deref(),
-            Writer::string,
-        )?;
-        w.shown(
-            self.map_string.as_deref().unwrap_or_default(),
-            self.map_text.as_deref(),
-        )?;
-        w.optional(v >= 8, "towing", self.towing, |w, t| {
-            t.iter().for_each(|&id| w.u32(id));
-        })?;
-        w.optional(v >= 10, "number", self.number, Writer::u32)?;
-        w.optional(v >= 11, "trailer lists", self.lists.as_ref(), |w, lists| {
-            for l in &lists.lists {
-                w.u32s("trailer list", l)?;
-            }
-            w.list("recent attacks", &lists.recent_attacks, |w, attack| {
-                attack.iter().for_each(|&v| w.u32(v));
-                Ok(())
-            })
-        })?;
-        w.optional(v >= 13, "num deploying", self.num_deploying, Writer::u32)
     }
 }
 
@@ -2094,18 +1784,15 @@ mod tests {
         for v in 1..=4 {
             let p = Projectile {
                 updatable: Updatable { version: 1, id: 7 },
-                version: v,
                 shooter: 10886,
                 target: 10925,
                 start: [297.7, 315.9, 4.5],
                 end: [290.1, 320.2, 4.0],
                 ability: "gbr_paratrooper_co_ranged".into(),
-                damage: (v >= 2).then_some(25.0),
                 time_left: 0.44,
                 flight_time: 0.88,
                 fired_at: 139.6,
-                old: (v == 3).then_some(0),
-                reason: (v >= 4).then_some(1),
+                ..Projectile::empty(v)
             };
             let mut w = Writer::default();
             p.write(&mut w).unwrap();
@@ -2195,7 +1882,7 @@ mod tests {
     #[test]
     fn reads_an_hq_badge() {
         let mut hq = Writer::default();
-        Updatable { version: 1, id: 20 }.write(&mut hq);
+        Updatable { version: 1, id: 20 }.write(&mut hq).unwrap();
         hq.u32(3);
         hq.i32(7);
         // No attachments.
@@ -2212,7 +1899,7 @@ mod tests {
     fn reads_a_relays_stockpile() {
         let mut supply = Writer::default();
         supply.u32(2);
-        Updatable { version: 1, id: 20 }.write(&mut supply);
+        Updatable { version: 1, id: 20 }.write(&mut supply).unwrap();
         supply.f32(0.5);
         supply.u32(0);
         let w = hollow(1 << SUPPLY);
@@ -2225,7 +1912,7 @@ mod tests {
     #[test]
     fn reads_the_organizations_in_an_hqs_places() {
         let mut hq = Writer::default();
-        Updatable { version: 1, id: 20 }.write(&mut hq);
+        Updatable { version: 1, id: 20 }.write(&mut hq).unwrap();
         hq.u32(3);
         hq.i32(-1);
         // An organization, an empty place, a transport and another.
@@ -2246,7 +1933,9 @@ mod tests {
     #[test]
     fn reads_a_defender() {
         let mut defender = Writer::default();
-        Updatable { version: 1, id: 20 }.write(&mut defender);
+        Updatable { version: 1, id: 20 }
+            .write(&mut defender)
+            .unwrap();
         defender.u32(0);
         let w = hollow(1 << DEFENDER);
         let trailer_at = 24;
@@ -2259,7 +1948,7 @@ mod tests {
     #[test]
     fn reads_organization_members() {
         let mut org = Writer::default();
-        Updatable { version: 1, id: 20 }.write(&mut org);
+        Updatable { version: 1, id: 20 }.write(&mut org).unwrap();
         org.u32(10);
         org.u32(0);
         org.string("herd_ambient_large").unwrap();

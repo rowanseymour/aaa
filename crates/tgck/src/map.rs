@@ -59,7 +59,7 @@ pub use scenery::{ReactiveScenery, Topple, ToppleState};
 pub use triggers::{Element, LOCALIZED_STRING, Parameter, Trigger, Triggers, Value};
 
 use crate::container::{Container, Section};
-use crate::{Context, Cursor, Error, Result, Writer};
+use crate::{Context, Cursor, Error, Field, Result, Writer};
 
 /// World units between adjacent height-map vertices.
 pub const CELL_SIZE: f32 = (1 << RESOLUTION_BITS) as f32;
@@ -290,7 +290,7 @@ impl<R: Read + Seek> Map<R> {
     fn read_strings(&mut self) -> Result<&str> {
         if self.strings.is_none() {
             let bytes = self.string_table()?;
-            self.strings = Some(String::parse(&bytes, Context::default())?);
+            self.strings = Some(<String as SectionCodec>::parse(&bytes, Context::default())?);
         }
         Ok(self.strings.as_deref().unwrap_or_default())
     }
@@ -675,7 +675,7 @@ impl SectionCodec for Sun {
     fn to_bytes(&self, ctx: Context) -> Result<Vec<u8>> {
         let mut w = Writer::new_in(ctx);
         w.u32(self.version);
-        self.updatable.write(&mut w);
+        self.updatable.write(&mut w)?;
         for v in [
             self.direction,
             self.diffuse,
