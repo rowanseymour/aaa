@@ -680,6 +680,7 @@ pub fn run(program: Program) -> ExitCode {
         .insert_resource(lobby::Leaving::of(&strings))
         .insert_resource(lobby::TeamLabels::of(&strings))
         .insert_resource(confirm::Words::of(&strings))
+        .insert_resource(confirm::Keys::of(&game.hotkeys(None)))
         .insert_resource(outcome::Words::of(&strings))
         .insert_resource(connection::Words::of(&strings))
         .insert_resource(pause::Words::of(&strings))

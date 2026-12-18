@@ -133,7 +133,8 @@ fn tell_host_gone(
     let ok = confirm.ok.clone();
     if orders.kicked() {
         let asked = ask(&mut commands, Screen::Match, words.kicked.clone());
-        offer(&mut commands, asked, ok, "outcome.ok", menu::quit);
+        let ok = offer(&mut commands, asked, ok, "outcome.ok", menu::quit);
+        confirm::accepts(&mut commands, ok);
         return;
     }
     let asked = ask(&mut commands, Screen::Match, words.host_gone.clone());
