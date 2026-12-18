@@ -558,7 +558,10 @@ pub(crate) struct Raised {
 impl Raised {
     fn text(&self) -> String {
         let [x, y] = self.at;
-        format!("{} {} of {} units at {x:.1} {y:.1}", self.template, self.id, self.units)
+        format!(
+            "{} {} of {} units at {x:.1} {y:.1}",
+            self.template, self.id, self.units
+        )
     }
 }
 
@@ -644,9 +647,6 @@ pub(super) fn scripting(world: &World) -> Result<(), String> {
     Ok(())
 }
 
-
-
-
 /// The side the console plays.
 fn playing(world: &World) -> Result<u32, String> {
     (world.resource::<Local>().0).ok_or_else(|| "nobody to play".into())
@@ -656,8 +656,6 @@ fn playing(world: &World) -> Result<u32, String> {
 fn map_place(world: &World, x: &str, y: &str) -> Result<[f32; 2], String> {
     place(&world.resource::<Loaded>().map.ground, x, y)
 }
-
-
 
 /// What's said of a cheat tried in a match hosted elsewhere.
 const HOSTED_HERE: &str = "only in a match hosted here";
@@ -811,7 +809,10 @@ mod tests {
             .collect();
         assert_eq!(
             said,
-            [(7, "Start", false, 1, Some(0.0625)), (8, "Later", true, 0, None)]
+            [
+                (7, "Start", false, 1, Some(0.0625)),
+                (8, "Later", true, 0, None)
+            ]
         );
         assert!(listed.iter().all(|t| t.lines.is_none()));
         let start = triggers(&sim, Some(7)).unwrap();

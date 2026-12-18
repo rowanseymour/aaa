@@ -282,7 +282,10 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
         }
         Request::Objects {} => return Ok(data(&play::objects(&world.resource::<crate::Sim>().0))),
         Request::Triggers { id } => {
-            return Ok(data(&play::triggers(&world.resource::<crate::Sim>().0, id)?));
+            return Ok(data(&play::triggers(
+                &world.resource::<crate::Sim>().0,
+                id,
+            )?));
         }
         Request::PlayAs { kingdom } => {
             let id = kingdom.id(world)?;
