@@ -9,7 +9,7 @@ it as a player would, then quits and says how it ended.
 Requests come on stdin, a JSON object a line, naming one of Match's
 requests and its arguments by name:
 
-    {"request": "move", "things": ["@4097"], "to": [140, 96]}
+    {"request": "move", "things": [4097], "to": [140, 96]}
 
 Each is answered on stdout by a line of {"answer": ...}, or {"error": ...}
 if it couldn't be done. Once the mission ends, a last line of
@@ -19,7 +19,7 @@ if it couldn't be done. Once the mission ends, a last line of
 As a module, Match is the same requests as methods:
 
     with Match("tutorial01") as match:
-        match.move(["@4097"], [140, 96])
+        match.move([4097], [140, 96])
 
 The game folder comes from --data, else AA_INSTALL (or K2_INSTALL for K2).
 The match stays paused between requests, and plays on only while a request
@@ -30,6 +30,7 @@ and the game's log, which stderr names.
 
 import argparse
 import json
+import math
 import os
 import re
 import shutil
@@ -54,6 +55,10 @@ SHOWN_WITHIN = 5
 WAIT_LIMIT = 60
 # Game seconds a recruit or build is given to come out or be laid.
 MADE_WITHIN = 600
+# Where beside a place to click, in metres, when something stands on it:
+# the place itself, then a ring around it, then a wider one.
+BESIDE = [(0, 0)] + [(round(r * math.cos(a * math.pi / 4), 1), round(r * math.sin(a * math.pi / 4), 1))
+                     for r in (3, 6) for a in range(8)]
 # How many lines of the game's log are shown when it ends unasked.
 LOG_SHOWN = 20
 
@@ -110,7 +115,7 @@ class Console:
 
 class Match:
     """A map being played, and the requests a player can make of it. A thing
-    is named by id, such as "@4097", or by template, for the player's first
+    is named by id, such as 4097, or by template, for the player's first
     of it; a place is [x, y] in metres."""
 
     def __init__(self, map=None, game="aa", data=None, seed=1, load=None,
@@ -140,7 +145,7 @@ class Match:
             self.console = connect(port, self.game)
             if not realtime:
                 self.console.say("gamepause 1")
-            played = re.search(r'\*"[^"]*" \((@\d+)\)', self.console.say("playerkingdom"))
+            played = re.search(r'\*"[^"]*" \((\d+)\)', self.console.say("playerkingdom"))
             self.kingdom = played.group(1) if played else None
         except BaseException:
             self.close()
@@ -191,6 +196,7 @@ class Match:
         Answers with the ids selected."""
         if not things:
             raise Failed("select what?")
+        things = [str(t) for t in things]
         self._click_on("left", things[0])
         for other in things[1:]:
             self._click_on("shift-left", other)
@@ -198,7 +204,7 @@ class Match:
         if said == "nothing selected":
             raise Failed(f"clicking {' '.join(things)} selected nothing")
         selected = said.split()
-        missed = [t for t in things if t.startswith("@") and t not in selected]
+        missed = [t for t in things if t.isdigit() and t not in selected]
         if missed:
             raise Failed(f"{' '.join(missed)} not selected; selected {said}")
         return selected
@@ -207,7 +213,7 @@ class Match:
         """Selects things and right-clicks a place or thing. Answers once
         they're moving."""
         selected = self.select(things)
-        self.console.say(f"mouse right {thing(to)}")
+        self._click_on("right", to)
         self._play_on(SHOWN_WITHIN, lambda: self._moving(selected),
                       f"{' '.join(selected)} didn't move")
         return selected
@@ -228,7 +234,7 @@ class Match:
         self._back_out(f"action.{slug(action)}")
         self._press(f"action.{slug(action)}")
         if target is not None:
-            self.console.say(f"mouse left {thing(target)}")
+            self._click_on("left", target)
         return selected
 
     def recruit(self, template, building, at=None):
@@ -240,7 +246,7 @@ class Match:
         before = self._mine(template)
         self._choose(f"action.{menu}", slug(template))
         if at is not None:
-            self.console.say(f"mouse left {thing(at)}")
+            self._click_on("left", at)
         return self._made(template, before)
 
     def build(self, template, builder, at):
@@ -249,7 +255,7 @@ class Match:
         self.select([builder])
         before = self._mine(template)
         self._choose("action.construct", slug(template))
-        self.console.say(f"mouse left {thing(at)}")
+        self._click_on("left", at)
         return self._made(template, before)
 
     def research(self, technology, building):
@@ -261,11 +267,11 @@ class Match:
         """Clicks the map at a place or thing with a mouse button, "left" or
         "right", with keys held, such as "shift" or "ctrl"."""
         chord = f"{held}-{button}" if held else button
-        self.console.say(f"mouse {chord} {thing(at)}")
+        self._click_on(chord, at)
 
     def press(self, button, mouse="left"):
         """Presses a button on screen, by the id look lists it by."""
-        self.console.say(f"click {button} {mouse}")
+        self.console.say(f"mouse {mouse} ui {button}")
 
     def key(self, chord):
         """Presses a key as a hotkey file writes it, such as "esc" or "ctrl-s"."""
@@ -369,8 +375,19 @@ class Match:
                 raise Failed("stuck:\n" + stuck)
 
     def _click_on(self, chord, at):
-        """Clicks a thing, waiting a little, as a person would, for
-        whatever's in the way to move off it."""
+        """Clicks a thing or place on the map, as a person would: a place
+        where nothing stands, beside it if something does; a thing once
+        whatever's in the way has moved off it, waiting a little."""
+        if isinstance(at, (list, tuple)):
+            x, y = at
+            for dx, dy in BESIDE:
+                try:
+                    return self.console.say(f"mouse {chord} {thing([x + dx, y + dy])}")
+                except Failed as e:
+                    if "isn't clear" not in str(e):
+                        raise
+                    blocked = e
+            raise blocked
         blocked = []
 
         def clicked():
@@ -410,7 +427,7 @@ class Match:
         why = self._buttons().get(button)
         if why:
             raise Failed(f"{button} is dimmed: {why}")
-        self.console.say(f"click {button}")
+        self.console.say(f"mouse left ui {button}")
 
     def _choose(self, menu, entry):
         """Presses an entry of a menu, opening the menu first unless it's
@@ -429,7 +446,7 @@ class Match:
         wanted isn't on the page shown."""
         buttons = self._buttons()
         if button not in buttons and "action.cancel" in buttons:
-            self.console.say("click action.cancel")
+            self.console.say("mouse left ui action.cancel")
 
     def _short(self):
         """Whether what the hovered button buys would leave money short."""
@@ -449,7 +466,7 @@ class Match:
         new = lambda: self._mine(template) - before
         self._play_on(MADE_WITHIN, lambda: bool(new()),
                       f"no {template} within {MADE_WITHIN} game seconds")
-        return min(new(), key=lambda id: int(id[1:]))
+        return min(new(), key=int)
 
     def _moving(self, ids):
         lines = self.console.say("objects").splitlines()
@@ -470,7 +487,7 @@ class Match:
             def found():
                 # An id names one thing; a template, the player's.
                 lines = say("objects").splitlines()
-                if what[0].startswith("@"):
+                if what[0].isdigit():
                     return [l for l in lines if l.split()[2:3] == what]
                 return [l for l in lines if l.split()[1:2] == what
                         and f" of kingdom {self.kingdom} " in l]
@@ -485,13 +502,13 @@ class Match:
 def thing(at):
     """A thing or place as the console takes it."""
     if isinstance(at, (list, tuple)) and len(at) == 2:
-        return f"{at[0]} {at[1]}"
-    if isinstance(at, str) and at and " " not in at:
-        return at
+        return f"map {at[0]} {at[1]}"
+    if isinstance(at, int) or (isinstance(at, str) and at and " " not in at):
+        return f"object {at}"
     raise Failed(f"not a thing or place: {at!r}")
 
 
-THING = re.compile(r"(\w+) (\S+) (@\d+) of kingdom (@\d+) at (\S+) (\S+)(?:, (.*))?")
+THING = re.compile(r"(\w+) (\S+) (\d+) of kingdom (\d+) at (\S+) (\S+)(?:, (.*))?")
 
 
 def described(section, said):
