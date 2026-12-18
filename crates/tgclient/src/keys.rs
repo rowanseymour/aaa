@@ -52,29 +52,6 @@ impl Chord {
         Some(out)
     }
 
-    /// As a hotkey file writes it, as [`Chord::parse`] reads it; `None`
-    /// for a key it has no name for.
-    pub fn written(&self) -> Option<String> {
-        let held = [
-            (self.ctrl, "ctrl-"),
-            (self.alt, "alt-"),
-            (self.shift, "shift-"),
-        ];
-        let held: String = held.iter().filter(|(on, _)| *on).map(|(_, w)| *w).collect();
-        Some(held + &name(self.key)?)
-    }
-
-    /// The chord of `key` just pressed, with the keys held with it.
-    pub fn held_with(key: KeyCode, keys: &ButtonInput<KeyCode>) -> Chord {
-        let held = |codes: [KeyCode; 2]| keys.any_pressed(codes);
-        Chord {
-            ctrl: held([KeyCode::ControlLeft, KeyCode::ControlRight]),
-            alt: held([KeyCode::AltLeft, KeyCode::AltRight]),
-            shift: held([KeyCode::ShiftLeft, KeyCode::ShiftRight]),
-            key,
-        }
-    }
-
     /// Whether it's just been pressed, with exactly the keys it's held
     /// with down: not with the system's own key, whose shortcuts aren't
     /// the game's.
@@ -248,24 +225,6 @@ fn key(name: &str) -> Option<KeyCode> {
     NAMED.iter().find(|(n, _)| *n == name).map(|&(_, k)| k)
 }
 
-/// The name a hotkey file gives `key`, as [`key`] reads it.
-fn name(key: KeyCode) -> Option<String> {
-    let place = |keys: &[KeyCode]| keys.iter().position(|&k| k == key);
-    if let Some(at) = place(&LETTERS) {
-        return Some(((b'a' + at as u8) as char).to_string());
-    }
-    if let Some(at) = place(&DIGITS) {
-        return Some(((b'0' + at as u8) as char).to_string());
-    }
-    if let Some(at) = place(&FUNCTIONS) {
-        return Some(format!("f{}", at + 1));
-    }
-    NAMED
-        .iter()
-        .find(|&&(_, k)| k == key)
-        .map(|(n, _)| n.to_string())
-}
-
 /// Where a binding applies, as its hotkey's target says.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Scope {
@@ -390,11 +349,6 @@ impl Bindings {
             .map(|(_, action, _, scope)| (action.as_str(), scope))
     }
 
-    /// Whether `chord` gives anything, anywhere.
-    pub fn binds(&self, chord: &Chord) -> bool {
-        self.0.iter().any(|(c, ..)| c == chord)
-    }
-
     /// How the key that gives `action` shows, if one does.
     pub fn key(&self, action: &str) -> Option<&KeyName> {
         let bound = self.0.iter().find(|(_, a, ..)| a == action);
@@ -500,26 +454,6 @@ pub fn load(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_chord_is_written_as_it_reads() {
-        for written in [
-            "a",
-            "ctrl-1",
-            "shift-f10",
-            "alt-esc",
-            "ctrl-alt-shift-pagedown",
-            "]",
-        ] {
-            let chord = Chord::parse(written).unwrap();
-            assert_eq!(chord.written().as_deref(), Some(written));
-        }
-        let unnamed = Chord {
-            key: KeyCode::NumpadAdd,
-            ..Chord::parse("a").unwrap()
-        };
-        assert_eq!(unnamed.written(), None);
-    }
 
     fn hotkey(chord: &str, command: &str) -> Hotkey {
         Hotkey {

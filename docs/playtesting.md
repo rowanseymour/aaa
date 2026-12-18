@@ -1,0 +1,194 @@
+# Playtesting with a model
+
+A plan for a model to playtest a map as a person would: reading what the screen tells them,
+deciding, and pressing buttons and clicking the map, with nothing done through verbs a player
+doesn't have. The point is to test the game, not the model, so the model is told whatever helps
+it play. It's for both games, on any map, under either interface, and builds on
+[driving the game](driving.md).
+
+## Why not playthrough files
+
+Playthrough files and the `--record` recorder press what was pressed, where it was. They get
+through the tutorials, and break within minutes of a battle:
+
+- `action.N` is a slot, and what's in a slot depends on what's selected.
+- Things made in play take ids from one count shared by everything the map makes, so another run
+  gives them other ids.
+- A click on the ground is only right while the battle stands as it did.
+
+So they go. Instead, something decides each step from how the match stands: a model, or a
+script that looks before it acts. Both work through `tools/play.py`, which plays a map and does
+what's asked of it, the way a person would.
+
+## 1. `tools/play.py`
+
+`tools/play.py` starts a map with no window, plays it until the mission ends, then quits and
+says how it ended. In between, it takes requests: an API of what a player does, such as
+`recruit` or `move`, and of what a player can see.
+
+Each request is synchronous. It answers once it's done, with what came of it or an error. It
+makes the presses a person would make, each through the console as `click`, `mouse` or `press`,
+and waits on the match where the request needs it. Buying, for example, is one request that
+gives back the id of what was bought. The waiting it takes (for the money, for the building to
+make it, for it to come out) is `tools/play.py`'s, not the caller's.
+
+| Request | Presses | Answers once |
+|---|---|---|
+| `select <thing>...` | `mouse left` on the first, `mouse shift-left` on the rest | it's selected |
+| `move <thing>... <thing\|x y>` | select them, `mouse right` on the target | the order shows on them |
+| `attack <thing>... <thing\|x y>` | select them, `click action.attack`, `mouse left` on the target | the order shows on them |
+| `order <action> <thing>... <thing\|x y>` | select them, `click action.<action>`, `mouse left` on the target | the order shows on them |
+| `recruit <template> <building> [<thing\|x y>]` | select the building, `click action.deploy`, `click action.recruit.<template>`, a place if it's delivered | the new organization is on the map, with its id |
+| `build <template> <builder> <x y>` | select the builder, `click action.build`, `click action.build.<template>`, `mouse left` | the site is laid, with its id |
+| `research <technology> <building>` | select the building, `click action.research`, `click action.research.<technology>` | it's begun |
+| `press <button>`, `click <thing\|x y>` | the one press, for what nothing above covers | it's made |
+| `wait <seconds\|what>` | none | the time's gone, or what's named has come about |
+| `look` | none | with what the player can see, in section 2 |
+
+A request fails, with the reason, at the first press that can't be made, such as a button that
+isn't there or is dimmed, saying why. That press is part of the test, so a request never falls
+back to a verb that skips the interface. A wait has a limit in game time, and running out of it
+is an error too.
+
+What the map places has the same `@id` in every run, and what's made in play is known by the id
+its request answered with. The caller keeps those, as a player knows their own regiments.
+
+The API is a Python module, so a script can play a map, and it's served over stdin and stdout as
+lines of JSON, so anything else can, the model's loop included. It's Python because:
+
+- What it has to know of the game is the button names below, which the game gives it.
+- The Python SDK has a tool runner, and Rust's doesn't.
+- It changes without rebuilding the game.
+
+The match ends, and `tools/play.py` with it, when `outcome` says it's over, when the game time
+set for the map runs out, on a crash, or once a unit is stuck. A run that doesn't end with the
+player winning leaves a screenshot, a save and the game's log.
+
+## 2. What the game gives it
+
+### Button names
+
+`ButtonId`s are names already: most menus and panels have ids named for what they do, such as
+`lobby.ready` or `worldwar.buy.<kind>`. The exceptions are numbered by place:
+
+| Id | Where it's made | Named instead by |
+|---|---|---|
+| `action.N` | [`actions`](../crates/tgclient/src/actions/mod.rs), drawn by both HUDs | what fills the slot, below |
+| `object.slot.N`, `object.unit.N`, `object.queued.N` | each HUD's object display | the template in it, with `:n` for the nth of several |
+| `special_op.N` | each HUD's special operations | the operation's id in the data |
+| `mission.N` | the campaign screen | the map's name |
+
+The action grid needs the most work, and it's in one place. `fill_slots` already knows what each
+slot holds, as an `Entry`: an order by its command id, a menu, a template to recruit or build, or
+a technology. So the slot's id can come from that, and both HUDs take it from there.
+
+- An order or a menu takes the data's command name: `action.move`, `action.deploy`,
+  `action.research`.
+- An entry on a menu takes the template or technology id: `action.recruit.usa_truck_supply`,
+  `action.build.<template>`.
+- Cancel, rally and the team commands take fixed names.
+
+`ui` lists the names, with why each dimmed one is dimmed, which is what a playtester most wants
+to know.
+
+A button that does the same thing has the same name under our interface and the original, so
+`tools/play.py` works the same under either. Where one HUD has a button the other doesn't, the
+name is still the one the other would give it. A test opens each screen under both interfaces
+and checks `ui` lists the same names, apart from a short list of buttons only one HUD has, each
+with why.
+
+### `look`
+
+`objects` lists everything on the map, fog or not, and it's a developing verb. A playtester
+should know only what a player would. A new verb, `look`, says it in one reply, in sections that
+are always in the same order, one line per thing, so that two looks diff line by line. For
+example, with made-up things:
+
+```
+time 212.5 paused
+camera 140 96 zoom 0.4 sees 96..184 60..132
+money 1240 oil +60/min ammo +45/min
+objective take-city active: Take the city of Tobruk
+objective hold-ridge completed: Hold the ridge
+said 205.0 narrator: Use the engineers to build a bunker.
+selected @4097 usa_hq_corps
+buttons action.move action.deploy action.pack(dimmed: can't while under fire)
+mine @4097 usa_hq_corps 132 88 health 100
+mine @9120 usa_truck_supply 150 70 health 80 moving
+seen @8140 ger_bunker_coastal 77 138 health 40 enemy
+known @4349 ger_bunker_mg 120 126 last seen 180.0
+```
+
+- **mine**: what the player has, as the object display tells them: health, moving or not, and
+  what it's doing.
+- **seen**: what's in sight now, the same as `select` decides what can be selected.
+- **known**: what the fog shows was there, with when.
+- **said**: what the screen has said since the last look, such as subtitles, messages and
+  objective changes.
+- **buttons**: `ui` for the screen as it stands, with why each dimmed one is dimmed.
+
+`look` isn't a developing verb, since it only says what the screen already shows. A
+`look --dev` adds what the fog hides, so a run's log can show what the model didn't know.
+Until `look` exists, `tools/play.py`'s `look` puts together `objectives`, `resources`,
+`select`, `ui` and `objects`.
+
+## 3. The model
+
+```
+look → model → requests → look → …
+```
+
+- **Tools**: the requests in section 1, plus `report` for findings.
+- **Notes**: besides the briefing and the screen, the model is given notes, so it plays well
+  enough to reach the parts of a map worth testing. Some come from the data, for the templates
+  on the map: their names, what they cost, what they're for and what they can do. The rest are
+  written by hand, a file per game in `tools/playtest/notes/`: how the game is played, such as
+  supply, what HQs do and how to take a city.
+- **Time**: to start with, the match is paused (`gamepause 1`) while the model thinks, and its
+  `wait` requests play it on with `advance`, a developing verb. Pausing is a crutch, and the aim
+  is to drop it and play in real time, as a person does (a later step).
+- **Context**: the system prompt, notes and tools come first, so they're cached. Each turn adds
+  a `look` and its requests' answers. Old looks are cleared as new ones come, keeping the
+  model's own notes, and a long mission is compacted.
+- **Interface**: a run plays under ours or the original, and a map is played under both.
+- **Where it runs**: from the command line, for runs with no one watching. The same tools as an
+  MCP server would let a Claude Code session playtest while someone watches.
+
+A run *passes* if the match ends with the player winning. Either way, it reports *findings*:
+what a playtester would tell you, such as a press refused for no reason it could see, an order
+not followed, or a mission waiting on something it never said. The model writes these down
+with `report`, each with the `look` and requests from its moment. They go into the run's report
+for a person to sort, and don't fail the run.
+
+A run writes a log of JSON lines: each turn's look, what the model said it would do, the
+requests, the console lines they became and what they answered, and the match's `record` hash.
+`record <file>` also keeps the run as a film that `tgserver` can show.
+
+## Steps
+
+Each step is one pull request, in this order. The first four are useful without a model.
+
+1. **Replace `tools/play.py`**: it plays a map until the mission ends and takes requests, as a
+   Python module and as JSON lines. It starts with what needs no new names: `select`, `move`
+   (by right click), `click`, `press`, `wait` and `look` from the verbs there are. Playthrough
+   files, `tools/playthroughs/` and the recorder go, with what `docs/driving.md` and the README
+   say of them.
+2. **Name the action grid's buttons** by what fills them, in `actions`, for both HUDs, with
+   why each dimmed one is dimmed. Then `recruit`, `build`, `research`, `attack` and `order`.
+3. **Name the other numbered buttons**: the object display's slots and queue, special
+   operations and missions. Then the test that both HUDs list the same names.
+4. **Add the `look` verb**, with *said* (subtitles, messages and objective changes).
+5. **Add the model**: its loop, tools, notes from the data, `report`, the run's report and its
+   log. The first targets are AA's tutorials.
+6. **Play AA's campaign missions** one by one, from `allies01_el_alamein`, under both
+   interfaces.
+7. **Play in real time**, without pausing: the model leaves orders running and waits it can
+   come back to, and takes the turns that can't wait quickly.
+8. **Serve the tools over MCP**, for playtesting from a Claude Code session.
+9. **K2**, once its own screens (designing companies, building) have names. Most of this comes
+   for free, since names come from the data.
+
+Once a model can play a map through, the same runs can do more, such as watching how fast the
+game runs with `perf`, or playing a run's requests again to see whether a change alters how it
+goes. Checking how the original interface looks against the original's screenshots is a job of
+its own.

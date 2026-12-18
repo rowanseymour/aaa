@@ -21,7 +21,6 @@ mod world_war;
 
 pub(crate) use interface::shot_taken;
 pub(crate) use parse::{commands, complete};
-pub(crate) use play::first_named;
 pub(crate) use verbs::run_command;
 
 use std::collections::VecDeque;

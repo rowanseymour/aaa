@@ -68,37 +68,10 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
   done on the way there. Use them to test a game rule, not a mission's flow.
 - **Seeing it**: `screenshot` saves what the window would show, even with no window open.
 
-## Playthroughs
+## Playing a map from a script
 
-[`tools/play.py`](../tools/play.py) plays a map from start to finish from a file of console lines
-and waits, with no one watching, and fails at the first step that doesn't come out as the file
-expects. It's for checking a map can still be played through, and how long that takes. The
-files are in [`tools/playthroughs`](../tools/playthroughs), one folder per game; the script's
-own help says how they're written.
-
-### Recording one
-
-A file can start from a match played by hand: the game's `--record` option writes what's pressed
-as the lines that press it again, each button by its id and each click on the map by what it was
-on. Before each press it waits on what came about since the one before, as far as it saw:
-the last trigger to run, what the player came to have, the map's script letting go of the
-view; then a plain wait for the rest of the time. A box dragged to select comes back as a click
-where it began. Runs differ, so a recording plays back as it was only so far; going over it
-makes it play surely. A plain wait that stood for something the recorder doesn't see, such as a
-fight ending, wants to wait on that instead (money needn't, as a click that buys waits for it),
-and a thing made in play is named by id only when nothing else finds it, which another run
-gives another id.
-
-### When one fails
-
-A failed run lists what it left to look into it with: a screenshot and a save of the moment,
-saves from a little earlier in the run, and the game's log, or how the game ended if it did. It
-gives the command that carries on from each save, to play the failed step again without the
-match before it. A save keeps the match and not the screen, so a line that leans on what was
-selected or open before it needs the lines that did that played again by hand.
-
-A run also fails as soon as a unit is stuck, having a route and not leaving where it stands,
-rather than when the step waiting on it runs out of time. `stuck` lists those units and says how
-a unit's move stands, and `trace` logs that every tick: a `trace` line in the file ahead of the
-failing step puts the lead-up in the log. For a failure that only shows on some runs, the script
-can play a file over until one fails.
+[`tools/play.py`](../tools/play.py) plays a map until its mission ends, taking requests of what a
+player does, such as selecting and moving, and of what they can see. Each request makes the
+presses a player would, and answers once it's done. A script can use it as a Python module, or
+anything can over stdin and stdout; its own help says how. It's how a model
+[playtests a map](playtesting.md).
