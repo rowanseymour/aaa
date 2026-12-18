@@ -136,6 +136,8 @@ impl World {
     pub(crate) fn may_queue(&self, player: u32, command: &Command) -> Result<(), Refused> {
         match command {
             Command::Queued { .. } => Err(Refused::Unable),
+            // A boat on its trip takes its orders at once, never queued.
+            _ if command.organization().is_some_and(|r| self.ferrying(r)) => Err(Refused::Unable),
             _ => self.check(player, command),
         }
     }

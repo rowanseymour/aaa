@@ -38,6 +38,9 @@ impl World {
         self.playable(player)?;
         self.heeded(command)?;
         self.aimed_on_map(command)?;
+        if let Some(r) = command.organization().filter(|&r| self.ferrying(r)) {
+            return self.may_order_boat(player, r, command);
+        }
         match *command {
             // Taken if any of them is.
             Command::Group { ref orders, .. } => {
@@ -218,6 +221,10 @@ impl World {
     ) -> Result<(), Refused> {
         if self.named_gone(&command) {
             return Err(Refused::Unable);
+        }
+        if let Some(r) = command.organization().filter(|&r| self.ferrying(r)) {
+            self.order_boat(r, &command);
+            return Ok(());
         }
         let steering = steered(&command);
         let ordering = ordered(&command);
@@ -602,6 +609,16 @@ impl World {
             && !self.unpacking(r)
             && self.organizations[r].unpacked_into.is_none()
             && self.survivors(r).any(|u| self.units[u].speed_max > 0.0)
+    }
+
+    /// Whether the organization at `r` has Attack: a regiment always, and
+    /// a lone unit that moves and has a weapon of its own, not only
+    /// bombarding ones ([commands#lone-unit-commands]).
+    ///
+    /// [commands#lone-unit-commands]: ../../../docs/spec/commands.toml
+    pub fn offers_attack(&self, r: usize) -> bool {
+        let armed = self.survivors(r).any(|u| self.wielded(u).next().is_some());
+        !self.lone(r) || (self.moves(r) && armed && !self.only_bombards(r))
     }
 
     /// Whether the organization at `r` has Guard: a regiment that moves.
