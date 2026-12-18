@@ -2,7 +2,9 @@
 //! the game's own style, which `--exec` also reads from files. A line holds
 //! commands split by `;`, each a case-insensitive verb and its words, with
 //! "quotes" around a word that has spaces; `#` or `//` makes the rest of a
-//! line a comment. `help` lists the verbs. [`crate::remote`] takes lines
+//! line a comment. An id, of a thing on the map, a kingdom or a trigger, is
+//! `@` and its number, as the console writes it, and never a bare number,
+//! which is an amount or a place. `help` lists the verbs. [`crate::remote`] takes lines
 //! from a socket too.
 //!
 //! Commands run in turn, each once the one before has finished: a
@@ -121,6 +123,8 @@ pub struct Console {
     held: Vec<KeyCode>,
     /// The mouse button `mouse` holds down, to let go of.
     held_mouse: Option<MouseButton>,
+    /// A click `mouse` gives once the screen has settled.
+    click: Option<interface::Click>,
     /// When, on the clock that never pauses, `wait` is over.
     until: Option<f64>,
     /// When, on the clock that never pauses, `skipcutscene` began waiting
@@ -164,12 +168,16 @@ impl Console {
     /// time.
     pub(crate) fn busy(&self) -> bool {
         let clocked = self.until.is_some() || self.scene_since.is_some();
-        !clocked && (self.settling > 0 || !self.queued.is_empty())
+        !clocked && (self.settling > 0 || self.click.is_some() || !self.queued.is_empty())
     }
 
     /// Whether the command that last ran is still at work.
     fn waiting(&self) -> bool {
-        self.shots > 0 || self.settling > 0 || self.until.is_some() || self.scene_since.is_some()
+        self.shots > 0
+            || self.settling > 0
+            || self.click.is_some()
+            || self.until.is_some()
+            || self.scene_since.is_some()
     }
 }
 
@@ -318,6 +326,12 @@ pub(crate) fn run(world: &mut World) {
     }
     if console.settling > 0 {
         console.settling -= 1;
+        return;
+    }
+    if let Some(click) = console.click.take() {
+        if let Err(e) = click.press(world) {
+            fail(world, &format!("mouse: {e}"));
+        }
         return;
     }
     run_queued(world, false);
@@ -531,7 +545,7 @@ mod tests {
         world.init_resource::<crate::Selection>();
         world.insert_resource(crate::Local(Some(1)));
         world.init_resource::<crate::banners::Scenery>();
-        enter(&mut world, "select 1; echo after");
+        enter(&mut world, "select @1; echo after");
         run(&mut world);
         assert!(said(&world).is_empty());
         for _ in 0..SETTLE_FRAMES {

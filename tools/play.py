@@ -20,22 +20,23 @@ A playthrough file is lines of these, with # starting a comment:
                                   (default 1)
     <console line>                an action, sent to the console as is
     wait <s>                      waits until s more game seconds have gone
-    until <s> trigger <id> [n]    waits until the trigger has run, or run n
-                                  times, for at most s game seconds
-    until <s> objective <name> active|completed|failed
-                                  ... until the played kingdom's objective
-                                  stands so
-    until <s> exists <what>...    ... until `objects <what>...` lists
-                                  something, e.g. a template and a kingdom
-    until <s> gone <what>...      ... until it lists nothing
-    until <s> still <what>...     ... until it lists something, none of it
-                                  moving
-    until <s> still camera        ... until the map's script isn't moving
-                                  the view
-    until <s> money <n>           ... until the played kingdom has n money
-    until <s> experience <n>      ... or n experience, for special operations
-    until <s> over                ... until the match is over
-    expect <kingdom> won|lost     fails unless the kingdom, by name, has
+    wait <what> [within <s>]      waits until what's named comes about, and
+                                  fails if it hasn't within s game seconds
+                                  (default 30), what being one of:
+      trigger @<id> [times <n>]   the trigger has run, or run n times
+      objective <name> active|completed|failed
+                                  the played kingdom's objective stands so
+      exists <what>...            `objects <what>...` lists something, e.g.
+                                  a template and a kingdom
+      gone <what>...              it lists nothing
+      still <what>...             it lists something, none of it moving
+      still camera                the map's script isn't moving the view
+      money <n>                   the played kingdom has n money
+      experience <n>              ... or n experience, for special operations
+      end                         the match is over
+      end winner|loser <kingdom>  ... and the kingdom, by name, won or lost,
+                                  failing at once if it's come out the
+                                  other way
 
 Actions are limited to what a player could do and to reading the match:
 verbs that change the match outright, give orders without the press a
@@ -43,7 +44,7 @@ player makes, or change how time passes are refused, since the file
 couldn't then show the map can be played. A click on a button that buys
 something waits first, as a player hovering it would, until the money's
 there. Point at things by id or template where they move or appear in
-play (`lookat` and `pointer` take either), rather than at places. Waits
+play (`mouse`, `lookat` and `pointer` take either), rather than at places. Waits
 look again every --poll real seconds, so a run takes as long as the match
 does.
 """
@@ -85,6 +86,8 @@ ANSWER_WAIT = 180
 # How long a click on a button that buys something waits for the money,
 # in game seconds.
 BUY_WAIT = 600
+# Game seconds a wait on something allows unless it says `within`.
+DEFAULT_LIMIT = 30
 
 
 class Failed(Exception):
@@ -179,8 +182,18 @@ def resource(console, name):
     return 0.0
 
 
-def over(console):
-    return console.say("outcome").startswith("match over")
+def ended(console, side=None, kingdom=None):
+    """Whether the match is over, with the kingdom, by name, its winner
+    or loser as `side` says; failing once it's come out the other way."""
+    outcome = console.say("outcome")
+    if side:
+        wanted = {"winner": "won", "loser": "lost"}[side]
+        found = re.search(rf'"{re.escape(kingdom)}" \(@\d+\) (\w+)', outcome)
+        if not found:
+            raise Failed(f"no kingdom {kingdom!r}: {outcome}")
+        if found.group(1) not in ("playing", wanted):
+            raise Failed(outcome)
+    return outcome.startswith("match over")
 
 
 class Run:
@@ -212,23 +225,13 @@ class Run:
     def check(self, number, words):
         verb = words[0].lower()
         if verb == "until":
-            shapes = {
-                "trigger": lambda w: len(w) in (4, 5) and all(x.isdigit() for x in w[3:]),
-                "objective": lambda w: len(w) == 5
-                and w[4] in ("active", "completed", "failed"),
-                "exists": lambda w: len(w) > 3,
-                "gone": lambda w: len(w) > 3,
-                "still": lambda w: len(w) > 3,
-                "money": lambda w: len(w) == 4 and is_number(w[3]),
-                "experience": lambda w: len(w) == 4 and is_number(w[3]),
-                "over": lambda w: len(w) == 3,
-            }
-            ok = (len(words) >= 3 and is_number(words[1])
-                  and words[2] in shapes and shapes[words[2]](words))
-        elif verb == "wait":
-            ok = len(words) == 2 and is_number(words[1])
+            raise SystemExit(f"{self.path}:{number}: `until <s> <what>` is now"
+                             " `wait <what> within <s>`")
+        if verb == "wait":
+            ok = len(words) == 2 and is_number(words[1]) or awaited(words) is not None
         elif verb == "expect":
-            ok = len(words) == 3 and words[2] in ("won", "lost")
+            raise SystemExit(f"{self.path}:{number}: `expect <kingdom> won|lost` is now"
+                             " `wait end winner|loser <kingdom>`")
         elif verb == "select":
             ok = len(words) == 1  # saying what's selected, not selecting
         else:
@@ -267,12 +270,10 @@ class Run:
                 started, real = self.now, time.monotonic()
                 try:
                     self.keep_earlier(console)
-                    if words[0] == "until":
-                        self.until(console, words)
-                    elif words[0] == "expect":
-                        self.expect(console, words)
-                    elif words[0] == "wait":
+                    if words[0] == "wait" and is_number(words[1]):
                         self.wait(console, float(words[1]))
+                    elif words[0] == "wait":
+                        self.until(console, *awaited(words))
                     elif words[0] == "click" and len(words) == 2:
                         buys = self.afford(console, words[1])
                         before = resource(console, "money")
@@ -281,7 +282,7 @@ class Run:
                         # Spent at the next step, so the next buy doesn't
                         # count this one's money.
                         if buys:
-                            self.until(console, [None, "5", None], quiet=True,
+                            self.until(console, None, [], 5, quiet=True,
                                        met=lambda: resource(console, "money") < before)
                     else:
                         answer = console.say(line)
@@ -293,7 +294,7 @@ class Run:
                         f"  at {self.now:.1f} game seconds\n"
                         + self.left(console, game, log)
                     ) from None
-                if words[0] == "until":
+                if words[0] == "wait" and not is_number(words[1]):
                     print(f"  {line}: after {self.now - started:.1f}s"
                           f" ({time.monotonic() - real:.1f}s real)")
             self.clock(console)
@@ -366,29 +367,28 @@ class Run:
 
     def wait(self, console, seconds):
         """Waits for the match to play `seconds` on."""
-        self.until(console, [None, str(seconds), None], lambda: False, quiet=True)
+        self.until(console, None, [], seconds, lambda: False, quiet=True)
 
-    def until(self, console, words, met=None, quiet=False):
-        limit = float(words[1])
-        kind = words[2]
+    def until(self, console, kind, what, limit, met=None, quiet=False):
+        """Waits until what `awaited` read comes about."""
         if met:
             pass
         elif kind == "trigger":
-            trigger, times = words[3], int(words[4]) if len(words) > 4 else 1
+            trigger, times = what
             met = lambda: runs(console, trigger) >= times
         elif kind == "objective":
-            name, state = words[3], words[4]
+            name, state = what
             met = lambda: objective(console, name) == state
         elif kind in ("money", "experience"):
-            met = lambda: resource(console, kind) >= float(words[3])
+            met = lambda: resource(console, kind) >= float(what[0])
         elif kind == "exists":
-            met = lambda: listed(console, words[3:])
+            met = lambda: listed(console, what)
         elif kind == "gone":
-            met = lambda: not listed(console, words[3:])
+            met = lambda: not listed(console, what)
         elif kind == "still":
-            met = lambda: still(console, words[3:])
+            met = lambda: still(console, what)
         else:
-            met = lambda: over(console)
+            met = lambda: ended(console, *what)
         until = self.clock(console) + limit
         moved = time.monotonic()
         while not met():
@@ -413,14 +413,39 @@ class Run:
         isn't short. Says whether it buys anything."""
         if console.ask(f"hover {button}").startswith("hover: "):
             return False
-        self.until(console, [None, str(BUY_WAIT), None], met=lambda: affordable(console) is not False)
+        self.until(console, None, [], BUY_WAIT, met=lambda: affordable(console) is not False)
         return affordable(console) is not None
 
-    def expect(self, console, words):
-        kingdom, wanted = words[1], words[2]
-        outcome = console.say("outcome")
-        if not re.search(rf'"{re.escape(kingdom)}" \(\d+\) {wanted}\b', outcome):
-            raise Failed(outcome)
+
+def awaited(words):
+    """What a `wait` line waits on, as (kind, what, limit), or None if it
+    isn't one that waits on something."""
+    words = list(words[1:])
+    limit = DEFAULT_LIMIT
+    if len(words) > 2 and words[-2] == "within" and is_number(words[-1]):
+        limit = float(words[-1])
+        del words[-2:]
+    if not words:
+        return None
+    kind, what = words[0], words[1:]
+    if kind == "trigger":
+        times = 1
+        if len(what) == 3 and what[1] == "times" and what[2].isdigit():
+            times = int(what[2])
+            del what[1:]
+        ok = len(what) == 1 and re.fullmatch(r"@\d+", what[0]) is not None
+        what = [what[0] if what else "", times]
+    elif kind == "objective":
+        ok = len(what) == 2 and what[1] in ("active", "completed", "failed")
+    elif kind in ("exists", "gone", "still"):
+        ok = bool(what) and "within" not in what
+    elif kind in ("money", "experience"):
+        ok = len(what) == 1 and is_number(what[0])
+    elif kind == "end":
+        ok = not what or len(what) == 2 and what[0] in ("winner", "loser")
+    else:
+        ok = False
+    return (kind, what, limit) if ok else None
 
 
 def is_number(word):

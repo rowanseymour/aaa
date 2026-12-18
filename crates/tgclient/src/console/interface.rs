@@ -11,7 +11,7 @@ use crate::{Orders, Screen};
 use tgsim::Action;
 
 use super::play::barred;
-use super::verbs::{Reply, number, usage};
+use super::verbs::{Ref, Reply, number, usage};
 use super::{Console, SETTLE_FRAMES};
 
 pub(crate) fn screenshot(world: &mut World, args: &[&str]) -> Reply {
@@ -128,7 +128,7 @@ pub(crate) fn pointer(world: &mut World, args: &[&str]) -> Reply {
 }
 
 pub(crate) fn mouse(world: &mut World, args: &[&str]) -> Reply {
-    let [chord] = args else {
+    let Some((chord, at)) = args.split_first() else {
         return Err(usage("mouse"));
     };
     let (held, button) = chord.rsplit_once('-').unwrap_or(("", chord));
@@ -146,16 +146,77 @@ pub(crate) fn mouse(world: &mut World, args: &[&str]) -> Reply {
             _ => return Err(usage("mouse")),
         });
     }
-    if crate::pointing::placed_out_of_view(world) {
-        return Err("the cursor is out of view; lookat it first".into());
+    let on = match at {
+        [] => None,
+        [word] => Some(word.to_string()),
+        [_, _] => None,
+        _ => return Err(usage("mouse")),
+    };
+    let click = Click { button, keys, on };
+    if at.is_empty() {
+        return click.press(world);
     }
-    crate::drive::hold(world, &keys);
-    crate::drive::mouse(world, button, bevy::input::ButtonState::Pressed);
+    pointer(world, at)?;
+    if crate::pointing::placed_out_of_view(world) {
+        super::camera::look_at(world, at)?;
+    }
+    // Pressed once what's under the cursor has caught up with it.
     let mut console = world.resource_mut::<Console>();
-    console.held.extend(keys);
-    console.held_mouse = Some(button);
+    console.click = Some(click);
     console.settling = SETTLE_FRAMES;
     Ok(String::new())
+}
+
+/// A click `mouse` gives, and what it's to land on, if a thing.
+pub(super) struct Click {
+    button: MouseButton,
+    keys: Vec<KeyCode>,
+    on: Option<String>,
+}
+
+impl Click {
+    /// Presses it where the cursor is, unless what it's to land on isn't
+    /// what's under it there.
+    pub(super) fn press(self, world: &mut World) -> Reply {
+        if crate::pointing::placed_out_of_view(world) {
+            return Err("the cursor is out of view; lookat it first".into());
+        }
+        if let Some(word) = &self.on {
+            let under = *world.resource::<crate::Focus>();
+            let sim = &world.resource::<crate::Sim>().0;
+            let player = world.get_resource::<crate::Local>().and_then(|l| l.0);
+            let wanted = super::play::first_named(sim, player, word);
+            if wanted.is_none() || under.piece() != wanted {
+                return Err(format!(
+                    "{word} isn't under the cursor: {}",
+                    described(sim, under)
+                ));
+            }
+        }
+        crate::drive::hold(world, &self.keys);
+        crate::drive::mouse(world, self.button, bevy::input::ButtonState::Pressed);
+        let mut console = world.resource_mut::<Console>();
+        console.held.extend(self.keys);
+        console.held_mouse = Some(self.button);
+        console.settling = SETTLE_FRAMES;
+        Ok(String::new())
+    }
+}
+
+/// What the cursor's over, as a refused click says it.
+fn described(sim: &tgsim::World, under: crate::Focus) -> String {
+    match under {
+        crate::Focus::Nothing => "nothing is".into(),
+        crate::Focus::Flare(id) => format!("flare {} is", Ref(id)),
+        crate::Focus::Organization(r) => {
+            let o = &sim.organizations[r];
+            format!("organization {} {} is", o.template, Ref(o.id))
+        }
+        crate::Focus::Building(b) => {
+            let b = &sim.buildings[b];
+            format!("building {} {} is", b.template, Ref(b.id))
+        }
+    }
 }
 
 pub(crate) fn press(world: &mut World, args: &[&str]) -> Reply {
@@ -352,4 +413,36 @@ pub(super) fn game_pause(world: &mut World, args: &[&str]) -> Reply {
         display.keep_paused();
     }
     Ok(String::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_click_on_a_thing_is_refused_where_something_else_is_under_the_cursor() {
+        let mut world = World::new();
+        world.insert_resource(crate::Sim(crate::orders::testing::fresh()));
+        world.insert_resource(crate::Local(Some(1)));
+        world.insert_resource(crate::Focus::Organization(1));
+        world.init_resource::<Console>();
+        let click = |on: &str| Click {
+            button: MouseButton::Left,
+            keys: Vec::new(),
+            on: Some(on.into()),
+        };
+        assert_eq!(
+            click("@1").press(&mut world),
+            Err("@1 isn't under the cursor: organization squad @3 is".into())
+        );
+        *world.resource_mut::<crate::Focus>() = crate::Focus::Nothing;
+        assert_eq!(
+            click("squad").press(&mut world),
+            Err("squad isn't under the cursor: nothing is".into())
+        );
+        assert_eq!(
+            click("tank").press(&mut world),
+            Err("tank isn't under the cursor: nothing is".into())
+        );
+    }
 }

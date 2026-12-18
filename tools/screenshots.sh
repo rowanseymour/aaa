@@ -118,7 +118,7 @@ created() {
     } >"$work/$1.create.txt"
     "$prog" "$dir" "$2" --headless --dev --exec "$work/$1.create.txt" \
         --options "$(options modern)" 2>&1 |
-        sed -n 's/.*console: [^ ]* \([0-9][0-9]*\) of [0-9]* units at .*/\1/p' | tr '\n' ' '
+        sed -n 's/.*console: [^ ]* \(@[0-9][0-9]*\) of [0-9]* units at .*/\1/p' | tr '\n' ' '
 }
 
 # game <name> <map> [seconds [hud]], with the script on stdin, in which $1 is
@@ -177,10 +177,10 @@ scenes() {
 
     game stalingrad allies03_stalingrad <<'EOF'
 skipcutscene
-select 2551
+select @2551
 destroyselected
 advance 1
-select 2762
+select @2762
 commission regiment_rus_tank_light
 advance 4
 lookat 30 423
@@ -218,7 +218,7 @@ click lobby.side1.nation; click lobby.side1.nation.nation-jpn
 click lobby.side1.general; click lobby.side1.general.yamamoto
 click lobby.launch
 click loading.continue
-select 13392
+select @13392
 commission regiment_jpn_hq_infantry
 advance 34
 lookat 56 377

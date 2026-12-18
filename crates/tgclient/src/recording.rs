@@ -101,7 +101,7 @@ impl Since {
 }
 
 /// Of the triggers that have run since each had run `before` times, the
-/// one that ran last, as an `until` waits on it.
+/// one that ran last, as a `wait` names it.
 fn latest_trigger(
     before: &[u32],
     triggers: impl Iterator<Item = (u32, (u32, Option<f32>))>,
@@ -113,8 +113,8 @@ fn latest_trigger(
         })
         .max_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(at, id, runs)| match runs {
-            1 => (at, format!("trigger {id}")),
-            n => (at, format!("trigger {id} {n}")),
+            1 => (at, format!("trigger @{id}")),
+            n => (at, format!("trigger @{id} times {n}")),
         })
 }
 
@@ -134,16 +134,19 @@ fn kingdom_word(sim: &tgsim::World, kingdom: u32) -> String {
     let players = sim.sides.players.iter();
     match players.into_iter().find(|p| p.id == kingdom) {
         Some(p) if !p.name.contains(char::is_whitespace) => p.name.to_string(),
-        _ => kingdom.to_string(),
+        _ => format!("@{kingdom}"),
     }
 }
 
 /// The lines that wait from `last` to `now`, given what `came` about
-/// between, each with when: an `until` for each, then a `wait` for the
-/// time after the last of them.
+/// between, each with when: a wait on each, then a plain one for the time
+/// after the last of them.
 fn waits(last: f32, now: f32, came: &[(f32, String)]) -> Vec<String> {
     let mut lines: Vec<String> = (came.iter())
-        .map(|(at, what)| format!("until {} {what}", limit(at - last)))
+        .map(|(at, what)| match limit(at - last) {
+            Some(within) => format!("wait {what} within {within}"),
+            None => format!("wait {what}"),
+        })
         .collect();
     let from = came.last().map_or(last, |(at, _)| *at);
     if now - from >= 0.05 {
@@ -152,10 +155,14 @@ fn waits(last: f32, now: f32, came: &[(f32, String)]) -> Vec<String> {
     lines
 }
 
-/// The game seconds an `until` allows for what took `took` this run:
-/// twice that, for a slower run, in tens.
-fn limit(took: f32) -> u32 {
-    ((took * 2.0 / 10.0).ceil() as u32).max(1) * 10
+/// The game seconds a wait on something allows for what took `took` this
+/// run: twice that, for a slower run, in tens; none where `tools/play.py`'s
+/// own limit allows that.
+fn limit(took: f32) -> Option<u32> {
+    // tools/play.py's DEFAULT_LIMIT.
+    const DEFAULT: u32 = 30;
+    let limit = ((took * 2.0 / 10.0).ceil() as u32).max(1) * 10;
+    (limit > DEFAULT).then_some(limit)
 }
 
 impl Recording {
@@ -283,11 +290,7 @@ pub(crate) fn map_clicks(
         _ => String::new(),
     };
     let target = target.word();
-    let lines = [
-        format!("lookat {target}"),
-        format!("pointer {target}{note}"),
-        format!("mouse {chord}{button}"),
-    ];
+    let lines = [format!("mouse {chord}{button} {target}{note}")];
     recording.note(sim, local.0, &lines);
 }
 
@@ -386,14 +389,14 @@ enum Called {
 impl Called {
     fn word(&self) -> String {
         match self {
-            Called::Placed(id) | Called::MadeInPlay(id, _) => id.to_string(),
+            Called::Placed(id) | Called::MadeInPlay(id, _) => format!("@{id}"),
             Called::Template(template) => template.clone(),
             Called::Place(x, y) => format!("{x:.0} {y:.0}"),
         }
     }
 }
 
-/// How to name `piece` so `lookat` and `pointer` find it on another run.
+/// How to name `piece` so `mouse` finds it on another run.
 fn called(
     sim: &tgsim::World,
     player: Option<u32>,
@@ -429,6 +432,7 @@ mod tests {
         let (first, second) = (tgsim::Piece::Organization(0), tgsim::Piece::Organization(1));
         let placed = HashSet::from([1, 3]);
         assert_eq!(called(&sim, Some(1), &placed, second), Called::Placed(3));
+        assert_eq!(Called::Placed(3).word(), "@3");
         let none = HashSet::new();
         assert_eq!(
             called(&sim, Some(1), &none, first),
@@ -446,18 +450,19 @@ mod tests {
 
     #[test]
     fn a_press_waits_on_what_came_about_then_the_rest_of_the_time() {
-        let came = [(12.0, "trigger 32".into()), (14.0, "still camera".into())];
+        let came = [(12.0, "trigger 32".into()), (40.0, "still camera".into())];
         assert_eq!(
-            waits(10.0, 17.5, &came),
-            ["until 10 trigger 32", "until 10 still camera", "wait 3.5"]
+            waits(10.0, 43.5, &came),
+            ["wait trigger 32", "wait still camera within 60", "wait 3.5"]
         );
         assert_eq!(
-            waits(10.0, 14.02, &came),
-            ["until 10 trigger 32", "until 10 still camera"]
+            waits(10.0, 40.02, &came),
+            ["wait trigger 32", "wait still camera within 60"]
         );
         assert_eq!(waits(10.0, 12.5, &[]), ["wait 2.5"]);
-        assert_eq!(limit(0.0), 10);
-        assert_eq!(limit(26.0), 60);
+        assert_eq!(limit(0.0), None);
+        assert_eq!(limit(15.0), None);
+        assert_eq!(limit(26.0), Some(60));
     }
 
     #[test]
@@ -469,11 +474,11 @@ mod tests {
         ];
         assert_eq!(
             latest_trigger(&[0, 3, 0], triggers.into_iter()),
-            Some((9.0, "trigger 31 2".into()))
+            Some((9.0, "trigger @31 times 2".into()))
         );
         assert_eq!(
             latest_trigger(&[1, 3, 2], triggers.into_iter()),
-            Some((8.0, "trigger 30 4".into()))
+            Some((8.0, "trigger @30 times 4".into()))
         );
         assert_eq!(latest_trigger(&[1, 4, 2], triggers.into_iter()), None);
     }

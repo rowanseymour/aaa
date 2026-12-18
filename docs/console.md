@@ -22,7 +22,7 @@ How lines are written, and how scripts and a port feed them in, is in [the conso
 | `slide slider share` | moves a slider, by its id, e.g. random.terrain.1 (a random map's first terrain), from 0 at its start to 1 at its end |  |  |
 | `hover [button]` | holds the pointer over a button, or a part that says something when hovered, by its id, as the mouse would be; without one, takes it off |  |  |
 | `pointer [x y \| thing \| off]` | puts the cursor on the map at x y, in metres, or on a thing, by id or template (one of the player's first), in place of the window's; off gives it back; without, says where it is |  | ✓ |
-| `mouse [shift-\|ctrl-\|alt-]left \| right` | clicks a mouse button where the cursor is, with those keys held |  |  |
+| `mouse [shift-\|ctrl-\|alt-]left \| right [x y \| thing]` | clicks a mouse button, with those keys held, where the cursor is or on the map at x y or a thing, by id or template, looking at it if it's out of view; refuses a thing something else is over |  |  |
 | `press key` | presses a key as a hotkey file writes it, e.g. esc, f1 or ctrl-s |  |  |
 | `ask intent` | asks for what a hotkey file names, as its key would, e.g. ActorCommand stop |  |  |
 | `wait seconds` | lets that long go by before the next command | ✓ |  |
@@ -45,12 +45,12 @@ How lines are written, and how scripts and a port feed them in, is in [the conso
 | `resources [kingdom]` | says how much money a kingdom, by name or id, has, and experience for special operations, then each resource's net a minute; without one, the kingdom played, and the same after what the button hovered buys |  | ✓ |
 | `settlements` | lists the settlements, with each one's side and the id of its centre |  | ✓ |
 | `ability thing ability target` | has a building or unit, by its id, or a lone unit's by its organization's, use an ability of its performer, by its definition's id, once on another thing, by its id, as a map's script can; refused silently where it couldn't fire on it now; only with the game's DevMode setting on, and in a multiplayer match only for a player whose name starts with % |  | ✓ |
-| `select [id ...]` | selects organizations, or one building or flare, of any side by their ids; without any, says what's selected |  | ✓ |
+| `select [@id ...]` | selects organizations, or one building or flare, of any side by their ids; without any, says what's selected |  | ✓ |
 | `commission template [x y \| hero]` | asks the selected building to commission a template it lists, or with x y, one that's flown or shipped in, to deliver it there, as the selected units that recruit, such as battleships, do; a settlement's company can be led by a hero from the pool |  | ✓ |
 | `research technology` | asks the selected building to research a technology it lists |  | ✓ |
 | `usefactionability n x y` | uses the nth of the faction's special operations, from 0 as the panel lists them, on the ground at x y | ✓ | ✓ |
 | `pack` | packs up the selected building |  | ✓ |
-| `airattack (x y \| id)` | sends the selected airfield's or carrier's air attack at x y, or on a building or organization by its id |  | ✓ |
+| `airattack (x y \| @id)` | sends the selected airfield's or carrier's air attack at x y, or on a building or organization by its id |  | ✓ |
 | `airrecon x y` | sends the selected airfield's or carrier's air recon to x y |  | ✓ |
 | `escort on \| off` | switches the selected airfield's or carrier's escort for its air attacks on or off |  | ✓ |
 | `sell` | sells the selected building |  | ✓ |
@@ -87,10 +87,10 @@ These run only with --dev, in a match no other machine shares.
 | `missionwon kingdom` | has a kingdom, by name or id, win the match |  | ✓ |
 | `missionlost kingdom` | has a kingdom, by name or id, lose the match |  | ✓ |
 | `objects [kingdom \| template ...]` | lists the buildings, organizations and flares on the map, each with its template, id, kingdom and place, and whether it's moving; given kingdoms, by name or id, or templates, only those, a word that names a kingdom taken as one |  | ✓ |
-| `triggers [id]` | lists the map's triggers, each with its id, its name, whether it's active or repeats and when it last ran; given an id, that one with its events, conditions and effects |  | ✓ |
+| `triggers [@id]` | lists the map's triggers, each with its id, its name, whether it's active or repeats and when it last ran; given an id, that one with its events, conditions and effects |  | ✓ |
 | `stranded` | lists the units standing where they'd have no room if the match were saved and loaded: off the map or on ground they can't cross |  | ✓ |
-| `trace [id \| off]` | logs a line each tick on a unit, by its id, or on each member of an organization, by its id: where it is, whether it's moving or why not, its route and what it's driving through; off stops; without, says what's traced |  | ✓ |
-| `stuck [id]` | lists the units that have had a route for a while without leaving where they stand, each logged as a warning as it's found, with why; given a unit's or an organization's id, says how its move, or each member's, stands |  | ✓ |
+| `trace [@id \| off]` | logs a line each tick on a unit, by its id, or on each member of an organization, by its id: where it is, whether it's moving or why not, its route and what it's driving through; off stops; without, says what's traced |  | ✓ |
+| `stuck [@id]` | lists the units that have had a route for a while without leaving where they stand, each logged as a warning as it's found, with why; given a unit's or an organization's id, says how its move, or each member's, stands |  | ✓ |
 | `destroyselected` | destroys the selected organizations | ✓ | ✓ |
 | `advance seconds` | plays that much of the game at once, paused or not, and says the game time it's reached |  | ✓ |
 | `perf [clear]` | says how long the match's frames have taken and how many ticks each played, then how long ticks have taken and their slowest parts, in the game's copy of the match and any host's here, since the match began; clear starts again |  | ✓ |
