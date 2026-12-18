@@ -1,0 +1,128 @@
+subject = "Script commands"
+summary = '''The text commands the games run: where they come from (the command line, script files, hotkeys, buttons and the chat box), which exist on which screen, the developer commands and the cheats, and what's refused in a multiplayer match.'''
+games = '''traced in AA and run in AA under Wine; Kohan II's commands, checked in its executable, are gated the same way and differ only where a rule says so.'''
+
+[[topic]]
+title = "Where commands come from"
+
+[[topic.rule]]
+id = "sources"
+tags = ["code", "game"]
+text = '''
+The games run script commands: a command name, matched ignoring case, then its arguments. They come from:
+- the command line (`+command args`) and script files run with `exec`, one command per line;
+- hotkeys, whose bindings (`map` lines in `Localization/Hotkeys/*.txt`) run a command;
+- interface buttons, which run the command they carry;
+- in a match, the chat box, which runs cheats only ([below](#chat-runs-cheats)).
+
+Every source goes through the same lookup, made as each command comes to run, so a command is available or refused from every source alike: an `exec`'d file gets nothing a typed or bound line doesn't. A file's lines that come before a match starts are looked up then, so in-match commands in it are unknown unless the match is already up when they run.
+'''
+
+[[topic.rule]]
+id = "no-console"
+tags = ["code", "game", "data"]
+text = '''Neither retail game has a console to type commands into. The key left of 1 is bound to `Console` (`map grave root Console` in `hotkeys_core.txt`), but `Console` is a developer command ([below](#dev-only)), so the key does nothing and the console window (`UI/Shared/console.tgi`) never shows. `console.txt` in the game folder is the developers' notes on their console; much of what it lists, its whole "obsolete list" included, isn't in the shipped game.'''
+
+[[topic.rule]]
+id = "refused-silently"
+tags = ["code", "game"]
+text = '''A name that isn't a command available now does nothing, and nothing shows: the game only writes `Unknown command: <name>` to its log file (`Logs/log-N.log`). A developer command or cheat that's refused is treated just like a name that doesn't exist: the same line, and it's left out of `help`. A command given an argument of the wrong type (a word where it wants a number) doesn't run either, and only logs a line naming the bad parameter.'''
+
+[[topic]]
+title = "Which commands exist"
+
+[[topic.rule]]
+id = "by-screen"
+tags = ["code", "game"]
+text = '''
+Which commands exist depends on what's up:
+- Always: the program's own, such as `help` (and `?`), `echo`, `exec`, `wait`, `quit`, `ReallyQuit`, `log`, `alias`, `set`, `uvar`, `ToggleUVar`, `map`, `ScreenShot`.
+- Wherever a map is shown (a match, the editor): the camera's, such as `camera`, `lookat`, `zoom`, `yaw`, `pitch`, `DefaultAngles`, `MoveCamera`, `ShakeCamera`.
+- In a match: the match's, such as `GameSpeed`, `GamePause`, `UseFactionAbility`, `ToggleShowZoneSupply`, `ActorCommand`, `GameSave`, `DisplayBanner`, and the cheats.
+- In the editor only: the editor's, such as `create`, `PlacementKingdom`, `DestroySelected`; in a match they're unknown.
+- AA's World War II map has its own set, with its own `LookAt` and `GameSpeed`.
+
+`help` lists what's available at that moment.
+'''
+
+[[topic.rule]]
+id = "listed-commands"
+tags = ["code", "game"]
+text = '''
+Of the commands this project has called the original's: `help`, `echo`, `exec`, `quit`, `screenshot`, `wait`, `lookat`, `camera`, `zoom`, `yaw`, `pitch`, `defaultangles`, `usefactionability`, `gamespeed`, `gamepause`, `set`, `toggleuvar` and `toggleshowzonesupply` run in a match.
+- `create`, `placementkingdom` and `destroyselected` are the editor's: unknown in a match.
+- `playerkingdom`, `move`, `attack` and `ability` are developer commands, so they never run in the retail games ([below](#devmode-locked)).
+- `fog` is the developer form of the fog cheat; the retail word is `enigma` in AA, `lasik` in Kohan II ([cheats](#cheat-words)).
+- `bombard`, `guard` and `explore` aren't script commands at all: they're unit commands, given as `ActorCommand bombard` and so on, as the command grid's buttons give them ([commands](commands.toml)).
+'''
+
+[[topic.rule]]
+id = "help-list-aa"
+tags = ["game"]
+text = '''`help` in an AA skirmish lists these, which is every command a single-player match accepts outside the chat box: `?`, `ActorCommand`, `ActorCommandCancel`, `ActorDataSelectCommand`, `ActorDataUpgradeCommand`, `addautorunpath`, `adddepot`, `addinstallerpath`, `addlocaledepot`, `addmod`, `addpatcherpath`, `alias`, `attached_fx`, `BeginCameraRotate`, `BeginScrollDown`, `BeginScrollLeft`, `BeginScrollRight`, `BeginScrollUp`, `BuildStructure`, `CAMERA`, `CameraFollow`, `CameraScrollAcceleration`, `CameraScrollSpeed`, `CameraScrollSpeedMax`, `CancelQueueItem`, `CancelTeamCommands`, `CDKeyClear`, `CenterOnActor`, `ChangeRes`, `ChatActivate`, `ChatSend`, `ChecksumReport`, `CheckTLSCount`, `ClearSelection`, `CloseSideOrDisplayPanel`, `CommandAll`, `CounterHide`, `CounterShow`, `Crash`, `CycleMessageLog`, `CycleSelection`, `DefaultAngles`, `DefaultKeyUpHandler`, `DeltaZoom`, `detached_fx`, `DisplayBanner`, `DisplayObjectSelect`, `DisplayOrganizationSelect`, `Echo`, `EditboxAddGlyph`, `EditboxCopy`, `EditboxCut`, `EditboxCycle`, `EditboxCyclePrevious`, `EditboxPaste`, `EditboxSelectAll`, `EndCameraRotate`, `EndScrollDown`, `EndScrollLeft`, `EndScrollRight`, `EndScrollUp`, `enigma`, `Exec`, `ExecHere`, `fieldpromotion`, `FixLogitech`, `FOV`, `GameLoad`, `GameLoadDialog`, `GameOpenCSD`, `GamePause`, `GameSave`, `GameSaveDialog`, `GameSpeed`, `global_fx`, `GoOutOfSync`, `GoToTeamCommands`, `HEIGHT`, `Help`, `IgnoreAsserts`, `ImportantActorCommandAccept`, `ImportantActorCommandCancel`, `Interface`, `InternetGameCreate`, `InternetGameJoin`, `InternetGameLogin`, `isurrender`, `LocalizationPreview`, `LocalizationTest`, `log`, `LookAt`, `LOOKAT`, `map`, `MessageLogAction`, `MessageLogToggle`, `Mode`, `MoveCamera`, `MoveCamera2`, `ObjectivesDisplayToggle`, `OpenGameMenuDialog`, `OpenGameMenuResignDialog`, `OptionsDialog`, `OverwriteOk`, `Pan`, `PITCH`, `PlayCutscene`, `PlayMissionCinematic`, `PlayMissionCinematicIntro`, `PlayMissionCinematicOutro`, `PlayMusic`, `PlaySound`, `PlaySpeech`, `PlayVideo`, `PoliticsDisplayToggle`, `PrimitiveRenderer`, `PropertyDataSelectCommand`, `Quit`, `QuitConfirm`, `ReallyQuit`, `RegisterImpulse`, `remap`, `remdepot`, `remmod`, `RequestEditor`, `RequestEditorConfirm`, `RequestFinished`, `RequestFinishedConfirm`, `RequestKeepPlaying`, `RequestLeaveGame`, `RequestMainMenu`, `RequestMainMenuConfirm`, `RequestObserve`, `RequestResign`, `rosieriveter`, `SaveGroup`, `ScreenShot`, `ScreenShotMode`, `SelectGroup`, `SelectObservingKingdom`, `SelectObservingKingdomPage`, `SelectTeamKingdom`, `SendOrderOnVideoCompletion`, `ServerPassword`, `set`, `SetVolume`, `ShakeCamera`, `ShowFloater`, `ShowTiming`, `SidePanelClose`, `SidePanelInfoOpen`, `SimpleActorDisplay`, `Sleep`, `SpeedDown`, `SpeedUp`, `StopAudio`, `swissbank`, `TeamCommand`, `TechnologyDisplayToggle`, `timing`, `ToggleSAIDebug`, `ToggleShowZoneSupply`, `ToggleUVar`, `UIRenderLevel`, `unmap`, `UnmapActionFormation`, `UnregisterImpulse`, `UseFactionAbility`, `uvar`, `veday`, `Wait`, `WaitGameTime`, `WaitInternetGameLogin`, `WaitOrders`, `WaitState`, `WaitWorld`, `YAW`, `ZOOM`, `ZoomMax`, `ZoomMin`. Kohan II's list wasn't taken from a running game; its commands are the same as far as they were compared, apart from its cheat words and having no World War II map.'''
+
+[[topic]]
+title = "Developer commands"
+
+[[topic.rule]]
+id = "dev-only"
+tags = ["code", "data"]
+text = '''
+Some commands are the developers': they run only when the `DevMode` user setting is on and, in a multiplayer match, only for a player whose name starts with `%`. Otherwise each is refused as if it didn't exist ([above](#refused-silently)). They are:
+- in a match: `Ability`, `Move`, `Attack`, `PlayerKingdom`, `TestActorCommand`, `RequestQuickEditor`;
+- the cheats' long names: `fog`, `money`, `win`, `lose`, `experience`, `nowait` (which also need what the cheats need, [below](#cheats-allowed));
+- everywhere: `Console`, `FramerateBar`, `ToggleFramerateBar`, `MessageBox`, `ToggleExtraPathLogging`, `avar`, `svar`;
+- on a map: `Wireframe`, `JumpAround`, `skin`, `ShowThing`, `ToggleShowThing` and the equipment commands (`hide_equipment`, `unhide_equipment`, `flip_equipment`, `remove_equipment`, `add_equipment`, `replace_equipment`);
+- AA's World War II map: `PlayerKingdom`, `take`, `hide`, `show`.
+
+Hotkeys bound under the `dev` context (`map ctrl-w dev|vworld "Fog"` and the other `dev|` lines in `hotkeys_core.txt`) are refused the same way.
+'''
+
+[[topic.rule]]
+id = "devmode-locked"
+tags = ["code", "game"]
+text = '''In the retail builds of both games `DevMode` is off and can't be turned on: `set`, `ToggleUVar` (Ctrl+M runs `ToggleUVar DevMode`) and a `DevMode` line in `User/UVars.tgi` all leave it off, and `ToggleUVar DevMode` logs `DevMode = false` each time. So no developer command ever runs in the shipped games: to a player they don't exist.'''
+
+[[topic]]
+title = "Cheats"
+
+[[topic.rule]]
+id = "cheat-words"
+tags = ["code"]
+text = '''
+The cheats a player can use, with their arguments as `help <cheat>` gives them:
+
+| Cheat | AA | Kohan II | Arguments |
+|---|---|---|---|
+| fog off and on | `enigma` | `lasik` | none |
+| money | `swissbank` | `gimme` | `[amount=100] [kingdom=user]` |
+| win | `veday` | `victoryismine` | `[kingdom=user]` |
+| lose | `isurrender` | `wasted` | `[kingdom=user]` |
+| experience | `fieldpromotion` | `knowitall` | `[amount=100] [kingdom=user]` |
+| no waiting | `rosieriveter` | `impatient` | none |
+
+Each also has a long name (`fog`, `money`, `win`, `lose`, `experience`, `nowait`), a developer command that does the same ([above](#dev-only)). The fog cheat is [fog](fog.toml#fog-cheat). `console.txt`'s `lasik`, `gimme`, `victoryismine` and `wasted` are Kohan II's words: in AA they're unknown.
+'''
+
+[[topic.rule]]
+id = "cheats-allowed"
+tags = ["code", "game", "data"]
+text = '''A cheat runs only when the `AllowCheats` world rule is on (`Game/SVars.tgi`, true) and the match isn't multiplayer. In a multiplayer match every cheat word is refused for every player, the host included, as if it didn't exist ([above](#refused-silently)). In a single-player match they need no setting: `swissbank 500` and `enigma` run in an AA skirmish as shipped.'''
+
+[[topic.rule]]
+id = "chat-runs-cheats"
+tags = ["code", "game"]
+text = '''In a match, each line sent from the chat box is first tried as a command, against the cheats alone: when its first word is a cheat word usable now, that cheat runs. Nothing else runs from chat (`echo`, `help`, `GamePause` and `move` typed there are unknown). The line is then sent as chat as usual, so the others see it, unless it begins with `/`: such a line is never sent, and it runs nothing, since no command's name starts with `/`.'''
+
+[[topic]]
+title = "In a multiplayer match"
+
+[[topic.rule]]
+id = "multiplayer-limits"
+tags = ["code"]
+text = '''Of the commands [listed above](#listed-commands), none is refused for being in a multiplayer match apart from the cheats ([above](#cheats-allowed)) and the developer commands, which never run anyway. Other commands' own limits in a multiplayer match belong to their subjects' specs. Some act differently there: `GameSpeed`, like the speed keys, changes speed only on the host's machine ([multiplayer](multiplayer.toml#speed-host-only)), and `GamePause` pauses for every player, with votes to unpause ([multiplayer](multiplayer.toml#multiplayer-pause)). Commands that give orders (`ActorCommand`, `UseFactionAbility`) go out like the buttons that run them; the rest (the camera's, `set`, `ToggleUVar`, `ScreenShot`) act only on the machine that runs them.'''
+
+[[open]]
+q = '''What exactly do the money, experience and no-waiting cheats give: which resources the amount goes to, what experience is (commander experience or regiments'), and which waits `rosieriveter` removes? And do the win and lose cheats end the match at once?'''
+by = "analysis"
+asked = 2026-12-18

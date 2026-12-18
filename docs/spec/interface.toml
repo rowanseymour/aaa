@@ -818,7 +818,7 @@ text = '''Kohan II: while the company editor is open, its tooltips show even wit
 [[topic.rule]]
 id = "tooltip-delay-width-not-options"
 tags = ["code", "data"]
-text = '''The delay and the width aren't in the options window. They change only as user settings: on the command line, in `User/UVars.tgi`, or with the console's `set`.'''
+text = '''The delay and the width aren't in the options window. They change only as user settings: on the command line, in `User/UVars.tgi`, or with the `set` script command.'''
 
 [[topic]]
 title = "Scroll bars and sliders"

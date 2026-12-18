@@ -880,7 +880,7 @@ text = '''Outside the letterbox the `Subtitles` panel lies where the control pan
 [[topic.rule]]
 id = "subtitles-option"
 tags = ["code", "data"]
-text = '''`ViewShowSubtitles` (`UVars.tgi`, true) isn't in the options window. It can be changed only as a user setting: `ViewShowSubtitles=false` on the command line, in `User/UVars.tgi`, or with the console's `set` or `ToggleUVar`. Off, no subtitle shows in any form (panel, banner or message log line). Turning it off while one shows takes it from the panel at once; its part in the banner stays out that part's time and fades ([above](#subtitle-banner-end)).'''
+text = '''`ViewShowSubtitles` (`UVars.tgi`, true) isn't in the options window. It can be changed only as a user setting: `ViewShowSubtitles=false` on the command line, in `User/UVars.tgi`, or with the `set` or `ToggleUVar` script commands. Off, no subtitle shows in any form (panel, banner or message log line). Turning it off while one shows takes it from the panel at once; its part in the banner stays out that part's time and fades ([above](#subtitle-banner-end)).'''
 
 [[topic]]
 title = "The camera"
