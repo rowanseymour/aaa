@@ -29,8 +29,9 @@ says how it ended. In between, it takes requests: an API of what a player does, 
 Each request is synchronous. It answers once it's done, with what came of it or an error. It
 makes the presses a person would make, each through the console's `mouse` or `press`, and
 waits on the match where the request needs it. Buying, for example, is one request that gives
-back the id of what was bought. The waiting it takes (for the money, for the building to
-make it, for it to come out) is `tools/play.py`'s, not the caller's.
+back the id of what was bought. The waiting it takes (for the building to make it and for it
+to come out) is `tools/play.py`'s, not the caller's. It doesn't wait for money: a buy that's
+short fails at once, saying by how much.
 
 | Request | Presses | Answers once |
 |---|---|---|

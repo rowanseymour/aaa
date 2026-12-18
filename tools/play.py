@@ -251,7 +251,7 @@ class Match:
 
     def recruit(self, template, building, at=None):
         """Has a building recruit a template, as its menu offers it, or
-        deliver one to a place or thing, waiting for the money first.
+        deliver one to a place or thing, failing if the money's short.
         Answers, once it's come out or been delivered, with its id."""
         self.select([building])
         menu = "recruit-location" if at is not None else "recruit"
@@ -432,16 +432,17 @@ class Match:
 
     def _press(self, button, afford=False, mouse="left"):
         """Presses a button that's there and not dimmed, failing with why if
-        it isn't. One that buys something waits first, as a player hovering
-        it would, until the money's there."""
+        it isn't. One that buys something is hovered first, as a player
+        would, to see what it costs, failing if the money's short."""
         buttons = self._buttons()
         if button not in buttons:
             raise Failed(f"no {button} to press; there's {', '.join(buttons) or 'nothing'}")
         if afford:
             self.console.say(f"hover {button}")
-            self._play_on(MADE_WITHIN, lambda: not self._short(), None)
+            after = self._after()
             self.console.say("hover")
-            buttons = self._buttons()
+            if after is not None and after < 0:
+                raise Failed(f"{button} costs {-after:.0f} more money than there is")
         why = buttons.get(button)
         if why:
             raise Failed(f"{button} is dimmed: {why}")
@@ -466,12 +467,13 @@ class Match:
         if button not in buttons and "action.cancel" in buttons:
             self.console.say("mouse left ui action.cancel")
 
-    def _short(self):
-        """Whether what the hovered button buys would leave money short."""
+    def _after(self):
+        """The money that what the hovered button buys would leave, if it
+        buys something."""
         for line in self.console.say("resources").splitlines():
             if line.startswith("after money "):
-                return float(line.split()[2]) < 0
-        return False
+                return float(line.split()[2])
+        return None
 
     def _things(self, named):
         """What the player knows of that a word names, as `look` says it:
