@@ -22,6 +22,8 @@ TURNS = 400
 # Requests that only read the screen, whose replies the log leaves out of
 # what a call sent, since they're large and the call's own look has them.
 READS = {"look", "ui", "outcome"}
+# How much of a request's answer report.md quotes.
+ANSWER_SHOWN = 200
 
 THING = {"anyOf": [{"type": "integer"}, {"type": "string"}],
          "description": "a thing by its id, or one of yours by its template"}
@@ -298,6 +300,8 @@ def written(report):
         lines += [f"## {n}. At {found['time']:.0f} game seconds", "", found["finding"], ""]
         for r in found["requests"]:
             how = r.get("error") or json.dumps(r.get("answer"))
+            # report.json keeps a long answer, such as a look, whole.
+            how = how if len(how) <= ANSWER_SHOWN else how[:ANSWER_SHOWN] + "…"
             lines.append(f"- {r['tool']} {json.dumps(r['args'])}: {how}")
         lines.append("")
     return "\n".join(lines)
