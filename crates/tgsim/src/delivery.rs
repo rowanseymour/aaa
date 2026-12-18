@@ -395,25 +395,29 @@ impl World {
     }
 
     /// As [`World::room_seen`], for something standing on `footprint` that
-    /// needs `spot` clear, with the units `player` sees counting against it
-    /// too when `units`.
+    /// needs `spot` clear, with the enemy units `player` sees counting
+    /// against it too when `enemies`
+    /// ([objects#enemy-units-only]).
+    ///
+    /// [objects#enemy-units-only]: ../../../docs/spec/objects.toml
     pub(crate) fn room_in_sight(
         &self,
         player: u32,
         footprint: &Obstacle,
         spot: &Obstacle,
-        units: bool,
+        enemies: bool,
     ) -> bool {
         // As the least explored of the ground under it is.
         let (lo, hi) = footprint.bounds(footprint.shape);
         let corners = [lo, hi, [lo[0], hi[1]], [hi[0], lo[1]]];
         let under = corners.into_iter().chain([footprint.position]);
         let seen = under.map(|c| self.seen(player, c)).min();
-        let sighted = match units {
+        let sighted = match enemies {
             true => self.sees_units(player),
             false => Vec::new(),
         };
-        let sighted = self.unit_spots(|u| sighted.get(u).copied().unwrap_or(false));
+        let sighted = self
+            .unit_spots(|u| sighted.get(u).copied().unwrap_or(false) && self.in_way_of(player, u));
         match seen.unwrap_or(Seen::Unexplored) {
             Seen::Unexplored => false,
             Seen::Explored => self.pathing.room_for(spot, Domain::Land, &sighted),
@@ -421,6 +425,14 @@ impl World {
                 self.clear(spot) && self.pathing.room_for(spot, Domain::Land, &sighted)
             }
         }
+    }
+
+    /// Whether the unit at `u` is in the way of a building `player` places:
+    /// only when it's an enemy's, or has no side at all.
+    pub(crate) fn in_way_of(&self, player: u32, u: usize) -> bool {
+        let owner = self.organizations[self.units[u].organization].owner;
+        self.sides.player(owner).is_none()
+            || self.sides.relation(player, owner) == crate::Relation::Enemy
     }
 
     /// Where the living units for which `keep` holds stand, each as the

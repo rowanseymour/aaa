@@ -186,8 +186,8 @@ impl World {
 
     /// Whether `player` could put up a building of `template` at `at`
     /// facing `facing`: all of it on ground the side has explored, with
-    /// room round it as far as the side can tell, the units it sees there
-    /// counting against it.
+    /// room round it as far as the side can tell, the enemy units it sees
+    /// there counting against it.
     pub fn room_to_build(
         &self,
         player: u32,
@@ -369,10 +369,13 @@ impl World {
             });
             return;
         }
-        // Now everything there counts against it, seen or not.
+        // Now everything there counts against it, seen or not, but of the
+        // units only enemies' ([construction#room-retested]).
         let room = self.build_room(&template, build.at, build.facing);
-        let blocking = self.blocking();
-        let clear = |room: &Obstacle| self.pathing.room_for(room, Domain::Land, &blocking);
+        let enemies = self.unit_spots(|u| self.in_way_of(player, u));
+        let clear = |room: &Obstacle| {
+            self.clear(room) && self.pathing.room_for(room, Domain::Land, &enemies)
+        };
         let site = (room.filter(clear)).and_then(|_| self.rules.buildable.get(&template).cloned());
         let Some(mut site) = site else {
             self.notices.push(Notice::NotBuilt {
@@ -641,7 +644,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn aiming_keeps_the_padding_clear_of_buildings_and_units() {
+    fn aiming_keeps_the_padding_clear_of_buildings_and_enemy_units() {
         let mut w = with_buildings(engineers(), &[building(9, 1, [20.0, 20.0])]);
         for u in &mut w.units {
             u.shape = Some(tgdata::Shape::Circle { radius: 0.5 });
@@ -650,9 +653,14 @@ pub(crate) mod tests {
         // Its 6 by 6 clears the house's, but not with 2 all round.
         assert!(!fits(&w, [20.0, 27.0]));
         assert!(fits(&w, [20.0, 29.0]));
-        // Nor onto the engineer, or the enemy soldier it sees.
-        assert!(!fits(&w, [12.0, 10.0]));
+        // Nor onto the enemy soldier it sees, but onto its own engineer.
         assert!(!fits(&w, [35.0, 32.0]));
+        assert!(fits(&w, [12.0, 10.0]));
+        // Nor onto an ally's or a neutral's.
+        for relation in [crate::Relation::Ally, crate::Relation::Neutral] {
+            w.sides.players[0].relations[1] = relation;
+            assert!(fits(&w, [35.0, 32.0]));
+        }
     }
 
     #[test]
@@ -670,12 +678,13 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_site_isnt_started_with_anything_in_its_way_on_arrival() {
+    fn a_site_isnt_started_with_an_enemy_in_its_way_on_arrival() {
         let mut w = engineers();
         w.apply(1, build([10.0, 20.0])).unwrap();
-        // The builders themselves, here.
-        w.units[0].position = [10.0, 18.0];
-        w.units[0].shape = Some(tgdata::Shape::Circle { radius: 0.5 });
+        // Unseen, and standing still.
+        let enemy = &mut w.units[1];
+        (enemy.position, enemy.shape) = ([10.0, 18.0], Some(tgdata::Shape::Circle { radius: 0.5 }));
+        put_organization(&mut w, 1, [10.0, 18.0]);
         run(&mut w, 1.0);
         assert!(w.buildings.is_empty());
         assert_eq!(w.organizations[0].task.build, None::<Build>);
@@ -686,6 +695,17 @@ pub(crate) mod tests {
         };
         assert!(w.notices.contains(&told));
         assert_eq!(w.stockpile(1), 500.0);
+    }
+
+    #[test]
+    fn the_builders_own_regiment_doesnt_stop_its_site() {
+        let mut w = engineers();
+        w.apply(1, build([10.0, 20.0])).unwrap();
+        w.units[0].position = [10.0, 18.0];
+        w.units[0].shape = Some(tgdata::Shape::Circle { radius: 0.5 });
+        run(&mut w, 1.0);
+        assert_eq!(w.buildings.len(), 1);
+        assert!(w.buildings[0].constructing);
     }
 
     #[test]

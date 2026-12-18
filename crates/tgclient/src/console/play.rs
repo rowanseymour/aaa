@@ -571,6 +571,12 @@ pub(crate) fn order(world: &mut World, args: &[&str], aim: Aim) -> Reply {
     if sim.destroyed(r) {
         return Err(format!("organization {id} is destroyed"));
     }
+    // As aiming does: the order itself doesn't test for units.
+    if let (Aim::Unpack, Some(u)) = (aim, &sim.organizations[r].unpacks)
+        && !sim.room_to_aim_unpack(owner, u, to, crate::actions::UNPACK_FACING)
+    {
+        return Err(format!("no room to unpack {id} there"));
+    }
     give(world, owner, command)?;
     Ok(String::new())
 }

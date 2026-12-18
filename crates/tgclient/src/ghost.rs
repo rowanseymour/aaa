@@ -53,7 +53,8 @@ pub fn show(
     let unpacking = unpacks.zip(point).map(|(u, p)| {
         let p = sim.0.place_preview(&u.building, p);
         let facing = actions::UNPACK_FACING;
-        (&u.building, p, facing, sim.0.room_to_unpack(u, p, facing))
+        let fits = (local.0).is_some_and(|me| sim.0.room_to_aim_unpack(me, u, p, facing));
+        (&u.building, p, facing, fits)
     });
     let ground_point = pointer.at(&loaded.map.ground).and_then(Pointing::ground);
     let placing = crate::placing::placed(
