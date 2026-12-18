@@ -11,7 +11,11 @@ use tgmap::{Domain, Tile};
 
 use crate::delivery::{Cargo, spot};
 use crate::summons::rings;
-use crate::{Left, Notice, Walkers, World, bounding_radius, deploy_point, distance, heading};
+use crate::targets::Thing;
+use crate::{
+    Command, Left, Notice, Refused, Walkers, World, bounding_radius, deploy_point, distance,
+    heading,
+};
 
 /// How many rings round where a boat's sent from it may appear in, a
 /// world unit apart.
@@ -86,6 +90,9 @@ pub enum Leg {
     /// Stopped short of its landing point, idle with what it brings
     /// still aboard.
     Held,
+    /// Sent off by its player once it's begun putting out what it
+    /// brings, to be taken off the map where that move ends.
+    Leaving,
     /// Off the map, or sunk.
     Over,
 }
@@ -98,6 +105,7 @@ crate::hash::digest_enum!(Leg {
     Stranded,
     Adrift,
     Held,
+    Leaving,
     Over
 });
 
@@ -113,7 +121,8 @@ pub struct Boat {
     /// [`World::units`]; none for a trigger's boat, and for a ship's boat
     /// whose ship was gone from the save it was loaded from.
     pub ship: Option<usize>,
-    /// The water by the shore it puts its cargo out on.
+    /// Where it puts its cargo out: the water by the shore it was sent
+    /// to, or wherever its player has moved it since.
     pub landing: [f32; 2],
     /// Where what it puts out is sent once its leader's ashore.
     pub sent_to: [f32; 2],
@@ -459,10 +468,9 @@ impl World {
             cargo: boat.template.clone(),
             from: boat.from,
             ship: ship.map(|s| self.units[s].id),
-            landing: match boat.from {
-                None => boat.sent_to,
-                Some(_) => boat.landing,
-            },
+            // A trigger's boat sends its cargo to its first landing point,
+            // wherever it's been moved since.
+            landing: boat.sent_to,
             started,
             members,
             delivered,
@@ -567,11 +575,27 @@ impl World {
                 true => 0.0,
                 false => self.saved_money(&transport.cargo_cost),
             };
-            // A ship's boat's save has where its cargo's sent and not its
-            // landing point, which is where its route out ends.
+            // The save has where its cargo's sent and not where the boat
+            // unloads, which is where its route out ends, its landing point
+            // or wherever it was moved.
             let route_end = self.units[unit].course.goal;
-            let landing = match (leg, from) {
-                (Leg::Out, None) => route_end.unwrap_or(transport.destination),
+            let r = self.units[unit].organization;
+            let home = from.or(ship.map(|s| self.units[s].position));
+            let leg = match leg {
+                // Going nowhere, it was stopped with all aboard.
+                Leg::Out if !self.underway(r) => Leg::Held,
+                // Sent somewhere other than home after unloading.
+                Leg::Back
+                    if route_end
+                        .zip(home)
+                        .is_some_and(|(to, home)| distance(to, home) > FOLLOW + ARRIVES) =>
+                {
+                    Leg::Leaving
+                }
+                leg => leg,
+            };
+            let landing = match leg {
+                Leg::Out => route_end.unwrap_or(transport.destination),
                 _ => transport.destination,
             };
             self.boats.push(Boat {
@@ -651,10 +675,22 @@ impl World {
                 self.sunk(b);
                 continue;
             }
-            if matches!(boat.leg, Leg::Stranded | Leg::Adrift | Leg::Held) {
-                continue;
-            }
             let r = self.units[boat.unit].organization;
+            // Moved or stopped while unloading, it lets go of the state
+            // once the last it put out ends its walk.
+            if matches!(boat.leg, Leg::Adrift | Leg::Leaving) {
+                self.count_walkers(b);
+            }
+            match self.boats[b].leg {
+                Leg::Leaving if !self.underway(r) => {
+                    self.units[self.boats[b].unit].left = Some(Left::Disbanded(self.time));
+                    self.boats[b].leg = Leg::Over;
+                    continue;
+                }
+                Leg::Stranded | Leg::Adrift | Leg::Held | Leg::Leaving => continue,
+                _ => {}
+            }
+            let boat = &self.boats[b];
             if boat.leg == Leg::Back && boat.ship.is_some() {
                 self.sail_home(b);
                 continue;
@@ -877,6 +913,106 @@ impl World {
         }
     }
 
+    /// Whether `player` may give `command` to the boat on its trip at
+    /// `r`, its own: Move, Stop or Disband, and nothing else
+    /// ([commands#water-transport-commands]).
+    ///
+    /// [commands#water-transport-commands]: ../../../docs/spec/commands.toml
+    pub(crate) fn may_order_boat(
+        &self,
+        player: u32,
+        r: usize,
+        command: &Command,
+    ) -> Result<(), Refused> {
+        if self.organizations[r].owner != player || self.destroyed(r) {
+            return Err(Refused::NotYours);
+        }
+        let kept = || self.not_disposable(Thing::Unit(self.organizations[r].units[0]));
+        match command {
+            Command::Move { .. } | Command::Stop { .. } => Ok(()),
+            Command::Disband { .. } if !kept() => Ok(()),
+            _ => Err(Refused::Unable),
+        }
+    }
+
+    /// Carries out `command`, a Move, Stop or Disband, for the boat on its
+    /// trip at `r` ([deliveries#ordering-a-boat],
+    /// [deliveries#ordering-a-boat-unloading]). Until it's begun putting
+    /// out what it brings, a Move sends it to unload wherever it arrives,
+    /// and a Stop holds it there with all aboard; after, either ends its
+    /// unloading, and a Move takes it off the map where the move ends. A
+    /// Move's facing is dropped, as for any lone unit
+    /// ([deliveries#selecting-a-boat]).
+    ///
+    /// [deliveries#ordering-a-boat]: ../../../docs/spec/deliveries.toml
+    /// [deliveries#ordering-a-boat-unloading]: ../../../docs/spec/deliveries.toml
+    /// [deliveries#selecting-a-boat]: ../../../docs/spec/deliveries.toml
+    pub(crate) fn order_boat(&mut self, r: usize, command: &Command) {
+        let Some(b) = self.organizations[r]
+            .units
+            .first()
+            .and_then(|&u| self.boat_of(u))
+        else {
+            return;
+        };
+        let boat = &self.boats[b];
+        // One back where it appeared with what it brought, which it never
+        // puts out, just goes where it's sent.
+        let stranded = boat.leg == Leg::Stranded;
+        let started = !matches!(boat.aboard, Aboard::Cargo(_));
+        match *command {
+            Command::Move { to, .. } => {
+                match (stranded, started) {
+                    (true, _) => {}
+                    (false, true) => {
+                        self.end_unloading(b);
+                        self.boats[b].leg = Leg::Leaving;
+                    }
+                    (false, false) => {
+                        let at = self.units[self.boats[b].unit].position;
+                        let boat = &mut self.boats[b];
+                        (boat.leg, boat.landing, boat.homing) = (Leg::Out, to, false);
+                        boat.reach = arriving_distance(at, to);
+                    }
+                }
+                self.order_move(r, to, None);
+            }
+            Command::Stop { .. } => {
+                match (stranded, started) {
+                    (true, _) => {}
+                    (false, true) => {
+                        self.end_unloading(b);
+                        self.boats[b].leg = Leg::Adrift;
+                    }
+                    (false, false) => self.boats[b].leg = Leg::Held,
+                }
+                self.order_stop(r);
+            }
+            // Whatever's aboard goes with it, unpaid for and untold.
+            Command::Disband { .. } => {
+                self.end_unloading(b);
+                self.boats[b].leg = Leg::Over;
+                self.disband(r);
+            }
+            _ => {}
+        }
+    }
+
+    /// Has the boat at `b` put out no more of the regiment it's putting
+    /// out: those still aboard are never made, and the regiment's sent on
+    /// once ashore only if its leader is already out.
+    fn end_unloading(&mut self, b: usize) {
+        let boat = &self.boats[b];
+        let Aboard::Organization(r) = boat.aboard else {
+            return;
+        };
+        let leader = self.organizations[r].primary.unwrap_or(0);
+        if boat.released <= leader {
+            self.boats[b].sent = true;
+        }
+        self.organizations[r].arriving = false;
+    }
+
     /// The upkeep of what the boat at `b` has yet to begin putting out,
     /// which it costs its owner in its place.
     pub(crate) fn boat_ledger(&self, b: usize) -> crate::Ledger {
@@ -948,9 +1084,9 @@ mod tests {
     use tgmap::{Domain, Tile};
 
     use super::Leg;
-    use crate::World;
     use crate::targets::Thing;
     use crate::testing::*;
+    use crate::{Command, Refused, World};
 
     /// Open ground whose east, from 60 on, is sea, with a boat that
     /// carries a [`raised_company`] three abreast and a lone
@@ -1005,13 +1141,25 @@ mod tests {
         let boat = w.boats[0].unit;
         assert_eq!(w.units[boat].position, [70.0, 40.0]);
         assert_eq!(w.units[boat].domain, Domain::Naval);
-        // Its trip is its own: nobody orders it about.
+        // It takes only a boat's orders, and only from its own side.
         let r = w.units[boat].organization;
         assert!(!w.commands(1, r));
+        let attack = Command::Attack {
+            organization: r,
+            to: [65.0, 40.0],
+        };
+        assert_eq!(w.check(1, &attack), Err(Refused::Unable));
+        let stop = Command::Stop { organization: r };
+        assert_eq!(w.check(1, &stop), Ok(()));
+        assert_eq!(w.check(2, &stop), Err(Refused::NotYours));
+        // With nothing to fire, it isn't offered Attack
+        // (`commands#water-transport-commands`).
+        assert!(!w.offers_attack(r));
         // The last tile of its water before the land, at the line's end.
         assert_eq!(w.boats[0].landing, [61.0, 41.0]);
         run_until(&mut w, 30.0, |w| w.boats[0].organization().is_some());
         let r = w.boats[0].organization().unwrap();
+        assert!(w.offers_attack(r));
         let out = |w: &World| {
             (w.organizations[r].units.iter())
                 .filter(|&&u| !w.units[u].awaited)
@@ -1107,6 +1255,156 @@ mod tests {
         assert_eq!(w.boats[0].leg, Leg::Adrift);
         run(&mut w, 10.0);
         assert!(w.units[boat].alive() && w.units[boat].left.is_none());
+    }
+
+    fn move_to(organization: usize, to: [f32; 2]) -> Command {
+        Command::Move {
+            organization,
+            to,
+            facing: Some([0.0, 1.0]),
+        }
+    }
+
+    /// The boat's organization, and its unit, of the boat at `b`.
+    fn boat(w: &World, b: usize) -> (usize, usize) {
+        let u = w.boats[b].unit;
+        (w.units[u].organization, u)
+    }
+
+    #[test]
+    fn a_boat_moved_on_its_way_out_unloads_where_it_arrives() {
+        // `deliveries#ordering-a-boat`, `deliveries#selecting-a-boat`
+        let mut w = coast();
+        assert!(sail(&mut w, "company", [70.0, 40.0], [30.0, 40.0], ""));
+        let (r, u) = boat(&w, 0);
+        let sent_to = w.boats[0].sent_to;
+        run(&mut w, 1.0);
+        let from = w.units[u].position;
+        w.apply(1, move_to(r, [62.0, 34.0])).unwrap();
+        // Not to be queued behind its trip.
+        let queued = Command::Queued {
+            command: move_to(r, [64.0, 40.0]).into(),
+        };
+        assert_eq!(w.check(1, &queued), Err(Refused::Unable));
+        // Saved on its way, it still goes there to unload.
+        run(&mut w, 1.0);
+        reload(&mut w);
+        run_until(&mut w, 30.0, |w| w.boats[0].leg != Leg::Out);
+        assert!(matches!(w.boats[0].leg, Leg::Unloading(_)));
+        assert!(near(w.units[u].position, [62.0, 34.0]));
+        // The dragged facing is dropped: it faces the way it came.
+        let came = crate::heading(from, [62.0, 34.0]).unwrap();
+        assert!(near(w.units[u].facing, came), "{:?}", w.units[u].facing);
+        // What it brings still goes where it was sent.
+        assert_eq!(w.boats[0].sent_to, sent_to);
+        assert_eq!(w.saved_trip(0).landing, sent_to);
+        run_until(&mut w, 30.0, |w| w.boats[0].released == 3);
+    }
+
+    #[test]
+    fn a_boat_stopped_on_its_way_out_holds_its_cargo_till_moved() {
+        // `deliveries#ordering-a-boat`
+        let mut w = coast();
+        let before = w.ledger(1).upkeep;
+        assert!(sail(&mut w, "company", [70.0, 40.0], [30.0, 40.0], ""));
+        let (r, u) = boat(&w, 0);
+        run(&mut w, 1.0);
+        w.apply(1, Command::Stop { organization: r }).unwrap();
+        assert_eq!(w.boats[0].leg, Leg::Held);
+        run(&mut w, 1.0);
+        let stopped = w.units[u].position;
+        run(&mut w, 20.0);
+        assert_eq!(w.boats[0].leg, Leg::Held);
+        assert_eq!(w.units[u].position, stopped);
+        assert!(w.boats[0].cargo().is_some());
+        assert_ne!(w.ledger(1).upkeep, before);
+        // Moved again, it unloads where it arrives.
+        w.apply(1, move_to(r, [64.0, 40.0])).unwrap();
+        run_until(&mut w, 30.0, |w| w.boats[0].organization().is_some());
+        assert!(near(w.units[u].position, [64.0, 40.0]));
+    }
+
+    #[test]
+    fn a_ships_boat_stopped_on_its_way_out_stays_and_disbanded_brings_nothing_back() {
+        // `deliveries#ordering-a-boat`
+        let (mut w, ship) = harbour();
+        w.apply(1, deliver_from(ship, [30.0, 40.0])).unwrap();
+        run_until(&mut w, 3.0, |w| !w.boats.is_empty());
+        let (r, u) = boat(&w, 0);
+        run(&mut w, 1.0);
+        w.apply(1, Command::Stop { organization: r }).unwrap();
+        run(&mut w, 20.0);
+        assert_eq!(w.boats[0].leg, Leg::Held);
+        assert!(w.units[u].alive());
+        assert!(w.ledger(1).upkeep.get("ammo") > 0.0);
+        // A save has it stopped still.
+        reload(&mut w);
+        run(&mut w, 5.0);
+        assert_eq!(w.boats[0].leg, Leg::Held);
+        let (money, organizations) = (w.stockpile(1), w.organizations.len());
+        w.notices.clear();
+        w.apply(1, Command::Disband { organization: r }).unwrap();
+        assert_eq!(w.boats[0].leg, Leg::Over);
+        assert!(w.units[u].left.is_some());
+        run(&mut w, 5.0);
+        assert_eq!(w.stockpile(1), money);
+        assert_eq!(w.organizations.len(), organizations);
+        assert_eq!(w.ledger(1).upkeep.get("ammo"), 0.0);
+        assert!(w.notices.is_empty(), "{:?}", w.notices);
+    }
+
+    #[test]
+    fn a_boat_moved_while_unloading_puts_out_no_more_and_goes_where_the_move_ends() {
+        // `deliveries#ordering-a-boat-unloading`
+        let mut w = coast();
+        assert!(sail(&mut w, "company", [70.0, 40.0], [30.0, 40.0], ""));
+        let (r, u) = boat(&w, 0);
+        run_until(&mut w, 30.0, |w| w.boats[0].released == 1);
+        let company = w.boats[0].organization().unwrap();
+        w.apply(1, move_to(r, [70.0, 30.0])).unwrap();
+        run_until(&mut w, 30.0, |w| w.boats[0].leg == Leg::Over);
+        assert_eq!(w.boats[0].released, 1);
+        assert!(w.units[u].left.is_some());
+        assert!(near(w.units[u].position, [70.0, 30.0]));
+        // The rest are never made, and with its leader aboard the
+        // regiment stays where it landed.
+        let out = |w: &World| (w.survivors(company)).count();
+        run(&mut w, 10.0);
+        assert_eq!(out(&w), 1);
+        assert!(!w.organizations[company].arriving);
+        assert!(!w.underway(company));
+        assert!(!w.destroyed(company));
+    }
+
+    #[test]
+    fn a_boat_moved_on_its_way_back_and_saved_is_taken_off_where_the_move_ends() {
+        // `deliveries#ordering-a-boat-unloading`, `saved-games#load-boat-way-back`
+        let mut w = coast();
+        assert!(sail(&mut w, "company", [70.0, 40.0], [30.0, 40.0], ""));
+        let (r, u) = boat(&w, 0);
+        run_until(&mut w, 60.0, |w| w.boats[0].leg == Leg::Back);
+        w.apply(1, move_to(r, [70.0, 20.0])).unwrap();
+        run(&mut w, 1.0);
+        reload(&mut w);
+        assert_eq!(w.boats[0].leg, Leg::Leaving);
+        run_until(&mut w, 30.0, |w| w.boats[0].leg == Leg::Over);
+        assert!(near(w.units[u].position, [70.0, 20.0]));
+    }
+
+    #[test]
+    fn a_boat_stopped_while_unloading_puts_out_no_more_and_stays() {
+        // `deliveries#ordering-a-boat-unloading`
+        let mut w = coast();
+        assert!(sail(&mut w, "company", [70.0, 40.0], [30.0, 40.0], ""));
+        let (r, u) = boat(&w, 0);
+        run_until(&mut w, 30.0, |w| w.boats[0].released == 1);
+        w.apply(1, Command::Stop { organization: r }).unwrap();
+        run(&mut w, 20.0);
+        assert_eq!(w.boats[0].leg, Leg::Adrift);
+        assert_eq!(w.boats[0].released, 1);
+        assert!(w.units[u].alive());
+        // Once its man has walked to his place it lets go of the state.
+        assert!(!w.boats[0].holding_unloading());
     }
 
     /// When each of what the boat at `b` brings was put out, by running
