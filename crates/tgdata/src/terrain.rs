@@ -40,9 +40,10 @@ pub struct TerrainRules {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AreaRules {
     /// The side of the first squares tried, each next one this times
-    /// `shrink[0]` over `shrink[1]`, rounded down.
+    /// `shrink[0]` over `shrink[1]`, rounded down, or with no `shrink`,
+    /// one less.
     pub first_square: u32,
-    pub shrink: [u32; 2],
+    pub shrink: Option<[u32; 2]>,
     /// The longest side an area is cut to on a map `base_width` across,
     /// growing with the map's width to the power `width_power`.
     pub widest: f32,
@@ -63,7 +64,7 @@ impl Default for AreaRules {
     fn default() -> Self {
         AreaRules {
             first_square: 10,
-            shrink: [3, 4],
+            shrink: Some([3, 4]),
             widest: 12.0,
             base_width: 64.0,
             width_power: 0.3333,
@@ -118,10 +119,15 @@ impl GameData {
         let d = AreaRules::default();
         AreaRules {
             first_square: self.svar_or(|v| v.static_map_starting_square_size, d.first_square),
-            shrink: [
-                self.svar_or(|v| v.static_map_fast_square_reduction_mult, d.shrink[0]),
-                self.svar_or(|v| v.static_map_fast_square_reduction_div, d.shrink[1]),
-            ],
+            shrink: self
+                .svar_or(|v| v.static_map_use_fast_square_reduction, true)
+                .then(|| {
+                    let [mult, div] = d.shrink.unwrap_or_default();
+                    [
+                        self.svar_or(|v| v.static_map_fast_square_reduction_mult, mult),
+                        self.svar_or(|v| v.static_map_fast_square_reduction_div, div),
+                    ]
+                }),
             widest: self.svar_or(|v| v.static_map_max_rectangle_width, d.widest),
             base_width: self.svar_or(|v| v.static_map_base_map_width, d.base_width),
             width_power: self.svar_or(|v| v.static_map_max_rectangle_width_exp, d.width_power),

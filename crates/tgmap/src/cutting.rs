@@ -86,7 +86,6 @@ pub(crate) fn widest(side: usize, rules: &AreaRules) -> usize {
 fn rectangles<K: PartialEq + Copy>(side: usize, kinds: &[K], rules: &AreaRules) -> Vec<Rect> {
     let mut covered = vec![false; side * side];
     let mut out = Vec::new();
-    let [mult, div] = rules.shrink;
     // Down to single tiles, so every tile is in one.
     let mut size = rules.first_square.max(1) as usize;
     while size >= 1 {
@@ -137,7 +136,10 @@ fn rectangles<K: PartialEq + Copy>(side: usize, kinds: &[K], rules: &AreaRules) 
                 out.push(r);
             }
         }
-        let next = size * mult as usize / div.max(1) as usize;
+        let next = match rules.shrink {
+            Some([mult, div]) => size * mult as usize / div.max(1) as usize,
+            None => size,
+        };
         size = if next < size { next } else { size - 1 };
     }
     out
@@ -402,6 +404,29 @@ mod tests {
         let pieces = cut(rect(0, 0, 23, 12), 12);
         let spans: Vec<_> = pieces.iter().map(|r| (r.x, r.w, r.y, r.h)).collect();
         assert_eq!(spans, [(0, 11, 0, 12), (11, 12, 0, 12)]);
+    }
+
+    #[test]
+    fn squares_shrink_by_one_without_fast_reduction() {
+        // A 7-tile square of land left of an 8-tile one.
+        let side = 16;
+        let land = |x: usize, y: usize| (x < 7 && y < 7) || (8..16).contains(&x) && y < 8;
+        let kinds: Vec<bool> = (0..side * side).map(|i| land(i % side, i / side)).collect();
+        let first_land = |rules: &AreaRules| {
+            let rects = rectangles(side, &kinds, rules);
+            rects
+                .into_iter()
+                .find(|r| kinds[r.y * side + r.x])
+                .map(|r| r.x)
+        };
+        // 10 then 7: both fit at 7, the left first.
+        assert_eq!(first_land(&AreaRules::default()), Some(0));
+        // 10, 9, 8: the right one fits first.
+        let slow = AreaRules {
+            shrink: None,
+            ..AreaRules::default()
+        };
+        assert_eq!(first_land(&slow), Some(8));
     }
 
     #[test]

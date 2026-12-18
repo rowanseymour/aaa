@@ -25,6 +25,9 @@ pub struct CombatValueRules {
     /// `CombatValueMeanValuesDiscardPercent`: the share of the lowest and
     /// of the highest left out of each mean.
     pub mean_values_discard_percent: f32,
+    /// `ModifierAttributeClampAdd`: the least what's added takes a figure
+    /// to, or the figure itself if that's less, in combat as in its value.
+    pub clamp_add: f32,
 }
 
 impl Default for CombatValueRules {
@@ -41,6 +44,7 @@ impl Default for CombatValueRules {
             movement_weight: 0.2,
             movement_default: 1.0,
             mean_values_discard_percent: 0.2,
+            clamp_add: 1.0,
         }
     }
 }
@@ -137,6 +141,7 @@ impl GameData {
                 |v| v.combat_value_mean_values_discard_percent,
                 d.mean_values_discard_percent,
             ),
+            clamp_add: self.svar_or(|v| v.modifier_attribute_clamp_add, d.clamp_add),
         }
     }
 

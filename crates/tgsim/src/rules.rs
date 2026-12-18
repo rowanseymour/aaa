@@ -154,6 +154,15 @@ pub struct Rules {
     /// Whether an organization's attack target comes before all else its
     /// members could fire on.
     pub attack_target_first: bool,
+    /// The share of its control range a regiment closes to on a thing it
+    /// was moved onto or is pursuing.
+    pub pursuit_reach: f32,
+    /// Whether a thing is revealed to the sides of what it attacks, as
+    /// well as to those attacking it.
+    pub reveal_attacker: bool,
+    /// The share of its health a building taken over by force is left
+    /// with.
+    pub capture_health: f32,
     /// The longest a unit waits, having picked a target while not
     /// fighting one, before it decides what to do about it, in seconds.
     pub engage_reaction: f32,
@@ -389,6 +398,9 @@ impl Default for Rules {
             attacker_bonus: 0.5,
             trigger_flare_priority: 20000.0,
             attack_target_first: true,
+            pursuit_reach: 0.6,
+            reveal_attacker: true,
+            capture_health: 0.3,
             engage_reaction: 0.3,
             candidates_kept: 1.0,
             supply_effects: HashMap::new(),

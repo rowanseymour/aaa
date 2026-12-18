@@ -79,7 +79,7 @@ pub(crate) fn combat_value(
     means: &CombatMeans,
 ) -> f32 {
     let health = profile.health * (1.0 + boost.health).max(MULTIPLY_FLOOR);
-    let defense = crate::combat::defended(profile.defense, boost.defense);
+    let defense = crate::combat::defended(profile.defense, boost.defense, rules.clamp_add);
     let movement = match profile.speed {
         None => FIXED_MOVEMENT,
         Some(speed) => {
@@ -102,7 +102,8 @@ pub(crate) fn combat_value(
                 } else {
                     boost.melee
                 };
-                let damage = crate::combat::raised(a.damage, [reach, boost.attack]);
+                let damage =
+                    crate::combat::raised(a.damage, [reach, boost.attack], rules.clamp_add);
                 let damage = (damage - means.defense).max(rules.damage_minimum);
                 damage / cycle.max(TICK)
                     * libm::powf(range.max(0.0), rules.range_power)

@@ -13,6 +13,9 @@ pub struct MapAnalysisRules {
     /// building's strength is weighed as reaching, so that it's still
     /// strong at the edge of its range.
     pub range_fudge_factor: f32,
+    /// `min_cv_propogation_factor`: the share of a thing's strength left
+    /// at the edge of its reach, before the exponent.
+    pub influence_edge: f32,
 }
 
 impl Default for MapAnalysisRules {
@@ -20,6 +23,7 @@ impl Default for MapAnalysisRules {
         MapAnalysisRules {
             speed_cap: 10.0,
             range_fudge_factor: 1.7,
+            influence_edge: 0.2,
         }
     }
 }
@@ -31,6 +35,7 @@ impl GameData {
             speed_cap: self.svar_or(|v| v.dynamic_map_analysis_speed_cap, d.speed_cap),
             range_fudge_factor: self
                 .svar_or(|v| v.settlement_cv_range_fudge_factor, d.range_fudge_factor),
+            influence_edge: self.svar_or(|v| v.min_cv_propogation_factor, d.influence_edge),
         }
     }
 }
