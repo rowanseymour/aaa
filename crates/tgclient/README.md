@@ -12,9 +12,9 @@ It's a library: each game's own program, such as [`aa`](../aa) or
 its name and what its main menu stands over. Everything else comes from the
 game's data.
 
-The key left of 1 opens a console of script commands in the game's own style;
-`help` lists them. Run a game's program without arguments for the options,
-such as running a file of them or taking them from a socket.
+Run a game's program without arguments for the options, such as taking
+requests of what a player does on a port, as
+[driving the game](../../docs/driving.md) says.
 
 It has the same system requirements on Linux as [`tgeditor`](../tgeditor).
 

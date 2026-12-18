@@ -14,8 +14,7 @@
 //! the way. The number keys pick the selection's formation, in the order each organization's
 //! layout lists them, as the [`formations`] buttons beside the display do, and the buttons in the corner give the selection the
 //! orders in [`actions`]. Clicking the minimap moves the camera there, or
-//! gives an aimed order there, and the key left of 1 opens a console for
-//! script commands. Units and buildings make their sounds as they're
+//! gives an aimed order there. Units and buildings make their sounds as they're
 //! selected, ordered, move, fire and die, and show their [`effects`] as they
 //! fire, are hurt, die, and pack or unpack. Escape opens a menu that holds
 //! the match still while it's up. [`supply`] is drawn on the map. The game's
@@ -46,7 +45,6 @@ mod clock;
 mod commanding;
 mod confirm;
 mod connection;
-mod console;
 mod control_groups;
 mod curtains;
 mod deliveries;
@@ -166,7 +164,7 @@ pub struct Program {
     /// The program's version, shown on the main menu.
     pub version: &'static str,
     /// The words the game's players give its cheats by, each with the long
-    /// name of the script command it runs, as [`console::Cheats`] has them.
+    /// name of the cheat, as [`drive::Cheats`] has them.
     pub cheats: &'static [(&'static str, &'static str)],
 }
 
@@ -290,7 +288,7 @@ pub(crate) struct Nickname(pub(crate) String);
 #[derive(Resource, Clone, Copy, PartialEq, Default)]
 pub(crate) struct NicknameSet(pub(crate) bool);
 
-/// Whether the script commands for developing the game, and the driving
+/// Whether the hotkeys for developing the game, and the driving
 /// port's cheats, may run, as asked on the command line.
 #[derive(Resource, Clone, Copy, Default)]
 pub(crate) struct Dev(pub(crate) bool);
@@ -299,11 +297,16 @@ pub(crate) struct Dev(pub(crate) bool);
 /// [`Dev`] stands in for: script-commands#devmode-locked.
 pub(crate) const TOGGLE_DEV_MODE: &str = "ToggleUVar DevMode";
 
+/// What's logged when the game's `DevMode` setting is asked to change,
+/// which stays off, `--dev` standing in for it:
+/// script-commands#devmode-locked.
+const DEV_MODE_OFF: &str = "DevMode = false";
+
 /// Says the `DevMode` setting stays off when asked to toggle it, as the
 /// retail games do.
 fn toggle_dev_mode(mut intents: MessageReader<intent::Intent>) {
     if intent::asked(&mut intents, TOGGLE_DEV_MODE) {
-        info!("{}", console::DEV_MODE_OFF);
+        info!("{DEV_MODE_OFF}");
     }
 }
 
@@ -466,7 +469,6 @@ pub fn run(program: Program) -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let Some(Options {
         side,
-        scripts,
         drive,
         screenshot,
         shot_after,
@@ -493,7 +495,7 @@ pub fn run(program: Program) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let remote = match drive.map(console::Remote::listen).transpose() {
+    let remote = match drive.map(drive::Remote::listen).transpose() {
         Ok(r) => r,
         Err(e) => {
             eprintln!("{}: {e}", program.name);
@@ -546,10 +548,10 @@ pub fn run(program: Program) -> ExitCode {
         }
     };
     // What's kept is the player's own, which a run for testing, without a
-    // window or driven by the console, neither takes nor changes: unless
+    // window or driven, neither takes nor changes: unless
     // given somewhere else to keep it, it keeps things in a folder of its
     // own for the run, so saving and loading still work.
-    let testing = windowless || drive.is_some() || !scripts.is_empty();
+    let testing = windowless || drive.is_some();
     let scratch = (saved.is_none() && testing).then(|| saved::Scratch::new(program.name));
     let options: Option<std::path::PathBuf> = match (saved, &scratch) {
         (Some(path), _) => Some(path.into()),
@@ -610,19 +612,19 @@ pub fn run(program: Program) -> ExitCode {
             true => _ = app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(frame)),
             // Nothing else holds a run without a window to the speed one is
             // drawn at, and so the match to the speed it's played at. The
-            // console's work cuts the wait short, as the match's time keeps
+            // driving port's work cuts the wait short, as the match's time keeps
             // to the clock whatever the frames take, so a script driving it
             // isn't held a frame for each line.
             false => {
                 _ = app.add_systems(
                     Last,
                     move |mut drawn: bevy::ecs::system::Local<Option<Instant>>,
-                          remote: Option<Res<console::Remote>>,
-                          console: Option<Res<console::Console>>| {
+                          remote: Option<Res<drive::Remote>>,
+                          driver: Option<Res<drive::Driver>>| {
                         let left = drawn.and_then(|at| frame.checked_sub(at.elapsed()));
                         let left = left.unwrap_or_default();
                         match remote {
-                            _ if console.is_some_and(|c| c.busy()) => {}
+                            _ if driver.is_some_and(|d| d.busy()) => {}
                             Some(remote) => remote.wait(left),
                             None => std::thread::sleep(left),
                         }
@@ -633,9 +635,7 @@ pub fn run(program: Program) -> ExitCode {
         }
         app.configure_sets(
             Update,
-            shot::Capture
-                .run_if(console::idle)
-                .run_if(backdrop::settled),
+            shot::Capture.run_if(drive::idle).run_if(backdrop::settled),
         );
         // Of the match, not the loading screen before it.
         if once && (map.is_some() || joined.is_some()) {
@@ -650,13 +650,7 @@ pub fn run(program: Program) -> ExitCode {
                 );
         }
     }
-    let mut console = console::Console::default();
-    console.strict = once;
-    for s in &scripts {
-        console.exec_on_start(s);
-    }
-    app.insert_resource(console)
-        .insert_resource(UiScaleSetting(ui_scale))
+    app.insert_resource(UiScaleSetting(ui_scale))
         .insert_resource(ui::Theme::of(&modern))
         .insert_resource(look)
         .insert_resource(Side(side))
@@ -664,7 +658,7 @@ pub fn run(program: Program) -> ExitCode {
         .insert_resource(set)
         .insert_resource(Seed(seed))
         .insert_resource(Dev(dev))
-        .insert_resource(console::Cheats {
+        .insert_resource(drive::Cheats {
             words: program.cheats,
             allowed: game.allow_cheats(),
         });
@@ -787,7 +781,7 @@ fn plays(app: &mut App) {
         pickable: false,
     };
     app.add_plugins(render)
-        .add_plugins(console::ConsolePlugin)
+        .add_plugins(drive::DrivePlugin)
         .add_plugins(sound::SoundPlugin)
         .add_plugins(special_ops::SpecialOpsPlugin)
         .add_plugins(hud::HudPlugin)
@@ -872,7 +866,6 @@ fn plays(app: &mut App) {
             heard::HeardPlugin,
             video::VideoPlugin,
         ))
-        .add_systems(OnEnter(Screen::MainMenu), console::start_scripts)
         .add_systems(
             OnEnter(Screen::Loading),
             (leaving::note_kept, (open_screen, messages::start)).chain(),
@@ -897,7 +890,6 @@ fn plays(app: &mut App) {
                 ),
                 messages::spawn,
                 waypoints::load,
-                console::start_scripts,
                 ready,
             )
                 .chain(),
@@ -1097,7 +1089,7 @@ fn plays(app: &mut App) {
             Update,
             (carry_out, stop_awaiting, keep_time)
                 .chain()
-                .after(console::run)
+                .after(drive::run)
                 .run_if(in_state(Screen::Match)),
         )
         // So that a pause asked for by a key holds the match from this

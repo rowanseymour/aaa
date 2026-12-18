@@ -11,9 +11,6 @@ use super::{Effects, Play, Source};
 #[derive(Resource, Clone, Copy, PartialEq, Debug, Default)]
 pub(crate) struct DamageNumbers(pub bool);
 
-/// The user setting that turns them on and off.
-pub(crate) const SETTING: &str = "ViewShowDamage";
-
 /// What the hotkeys name flipping it.
 const FLIP: &str = "ToggleUVar ViewShowDamage";
 

@@ -1,5 +1,5 @@
-//! Verbs for the window and the interface around a match: screenshots,
-//! pressing buttons and keys, waiting, and the clock, scale and tint.
+//! The window and the interface around a match: screenshots, pressing
+//! buttons and keys, clicking the map, and pausing.
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
@@ -9,16 +9,12 @@ use tgrender::shot::Taken;
 use crate::{Orders, Screen};
 use tgsim::Action;
 
-use crate::drive::Refused;
-
+use super::Refused;
 use super::play::barred;
-use super::verbs::{Reply, number, usage};
-use super::{Console, SETTLE_FRAMES};
+use super::{Driver, SETTLE_FRAMES};
 
-pub(crate) fn screenshot(world: &mut World, args: &[&str]) -> Reply {
-    let [path] = args else {
-        return Err(usage("screenshot"));
-    };
+/// Saves what the window shows to `path`, which the next request waits for.
+pub(super) fn screenshot(world: &mut World, path: &str) {
     let path = std::path::PathBuf::from(path);
     // A windowless run draws to an image, which is saved once it's settled.
     if !tgrender::shot::take(world, path.clone()) {
@@ -32,23 +28,22 @@ pub(crate) fn screenshot(world: &mut World, args: &[&str]) -> Reply {
         );
     }
     let now = world.resource::<Time<Real>>().elapsed_secs_f64();
-    let mut console = world.resource_mut::<Console>();
-    console.shots += 1;
-    console.shot_asked = now;
-    Ok(String::new())
+    let mut driver = world.resource_mut::<Driver>();
+    driver.shots += 1;
+    driver.shot_asked = now;
 }
 
-/// Says how a screenshot went, and lets the next command run.
-pub(crate) fn shot_taken(taken: On<Taken>, mut console: ResMut<Console>) {
+/// Says how a screenshot went, and lets the next request run.
+pub(crate) fn shot_taken(taken: On<Taken>, mut driver: ResMut<Driver>) {
     let said = match &taken.0 {
         Ok(path) => format!("saved {}", path.display()),
         Err(e) => format!("screenshot: {e}"),
     };
-    if let (Err(e), Some(driven)) = (&taken.0, &mut console.driven) {
+    if let (Err(e), Some(driven)) = (&taken.0, &mut driver.driven) {
         *driven = Err(e.clone().into());
     }
-    console.say(&said);
-    console.shots = console.shots.saturating_sub(1);
+    driver.say(&said);
+    driver.shots = driver.shots.saturating_sub(1);
 }
 
 /// A button on screen that can be pressed, as `ui` lists it.
@@ -63,8 +58,6 @@ pub(crate) struct UiButton {
     pub(crate) dimmed: Option<String>,
 }
 
-impl UiButton {}
-
 /// What `ui` says: the buttons on screen, in reading order, and how many
 /// more have no id to press them by.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -73,12 +66,10 @@ pub(crate) struct Ui {
     pub(crate) unnamed: usize,
 }
 
-impl Ui {}
-
 pub(crate) fn ui(world: &mut World) -> Ui {
-    let (buttons, unnamed) = crate::drive::buttons(world);
+    let (buttons, unnamed) = super::input::buttons(world);
     let whys = crate::actions::whys(world);
-    let why = |b: &crate::drive::Seen| {
+    let why = |b: &super::input::Seen| {
         let slot = world.get::<crate::actions::Slot>(b.entity)?;
         whys[slot.0].clone()
     };
@@ -92,43 +83,19 @@ pub(crate) fn ui(world: &mut World) -> Ui {
     Ui { buttons, unnamed }
 }
 
-pub(crate) fn drag(world: &mut World, args: &[&str]) -> Reply {
-    let [from, to] = args else {
-        return Err(usage("drag"));
-    };
-    crate::drive::drag(world, from, to)?;
-    world.resource_mut::<Console>().settling = SETTLE_FRAMES;
-    Ok(String::new())
+pub(super) fn drag(world: &mut World, from: &str, to: &str) -> Result<(), String> {
+    super::input::drag(world, from, to)?;
+    world.resource_mut::<Driver>().settling = SETTLE_FRAMES;
+    Ok(())
 }
 
-pub(crate) fn slide(world: &mut World, args: &[&str]) -> Reply {
-    let [id, share] = args else {
-        return Err(usage("slide"));
-    };
-    let share: f32 = share.parse().map_err(|_| usage("slide"))?;
+pub(super) fn slide(world: &mut World, id: &str, share: f32) -> Result<(), String> {
     if !(0.0..=1.0).contains(&share) {
-        return Err(usage("slide"));
+        return Err("a slider takes 0 to 1".into());
     }
-    crate::drive::slide(world, id, share)?;
-    world.resource_mut::<Console>().settling = SETTLE_FRAMES;
-    Ok(String::new())
-}
-
-pub(crate) fn pointer(world: &mut World, args: &[&str]) -> Reply {
-    let aimed = super::camera::aimed(world, args);
-    let placed = &mut world.resource_mut::<crate::pointing::Placed>().0;
-    match (args, aimed) {
-        ([], _) => Ok(placed.map_or("the window's".into(), |[x, y]| format!("{x} {y}"))),
-        (["off"], _) => {
-            *placed = None;
-            Ok(String::new())
-        }
-        (_, Some(at)) => {
-            *placed = Some(at?);
-            Ok(String::new())
-        }
-        _ => Err(usage("pointer")),
-    }
+    super::input::slide(world, id, share)?;
+    world.resource_mut::<Driver>().settling = SETTLE_FRAMES;
+    Ok(())
 }
 
 /// Points the cursor at what a click is to land on, looking at it if it's
@@ -136,17 +103,27 @@ pub(crate) fn pointer(world: &mut World, args: &[&str]) -> Reply {
 /// caught up with it.
 pub(super) fn aim(world: &mut World, click: Click) -> Result<(), Refused> {
     let at = match &click.lands {
-        Lands::On(word) => vec!["object".to_string(), word.clone()],
-        Lands::Clear([x, y]) => vec!["map".to_string(), x.to_string(), y.to_string()],
+        Lands::On(word) => {
+            let sim = world
+                .get_resource::<crate::Sim>()
+                .ok_or(Refused::NotInMatch)?;
+            let player = world.get_resource::<crate::Local>().and_then(|l| l.0);
+            super::play::thing_at(&sim.0, player, word)?
+        }
+        Lands::Clear(at) => {
+            let loaded = world
+                .get_resource::<crate::Loaded>()
+                .ok_or(Refused::NotInMatch)?;
+            super::camera::on_map(&loaded.map.ground, *at)?
+        }
     };
-    let at: Vec<&str> = at.iter().map(String::as_str).collect();
-    pointer(world, &at)?;
+    world.resource_mut::<crate::pointing::Placed>().0 = Some(at);
     if crate::pointing::placed_out_of_view(world) {
-        super::camera::look_at(world, &at)?;
+        super::camera::aim(world, Some(at), None, None)?;
     }
-    let mut console = world.resource_mut::<Console>();
-    console.click = Some(click);
-    console.settling = SETTLE_FRAMES;
+    let mut driver = world.resource_mut::<Driver>();
+    driver.click = Some(click);
+    driver.settling = SETTLE_FRAMES;
     Ok(())
 }
 
@@ -161,10 +138,10 @@ pub(super) fn click_ui(
         return Err("a button is clicked with no keys held".into());
     }
     match button {
-        MouseButton::Right => crate::drive::right_click(world, id)?,
-        _ => crate::drive::click(world, id)?,
+        MouseButton::Right => super::input::right_click(world, id)?,
+        _ => super::input::click(world, id)?,
     }
-    world.resource_mut::<Console>().settling = SETTLE_FRAMES;
+    world.resource_mut::<Driver>().settling = SETTLE_FRAMES;
     Ok(())
 }
 
@@ -220,12 +197,12 @@ impl Click {
             }
             _ => {}
         }
-        crate::drive::hold(world, &self.keys);
-        crate::drive::mouse(world, self.button, bevy::input::ButtonState::Pressed);
-        let mut console = world.resource_mut::<Console>();
-        console.held.extend(self.keys);
-        console.held_mouse = Some(self.button);
-        console.settling = SETTLE_FRAMES;
+        super::input::hold(world, &self.keys);
+        super::input::mouse(world, self.button, bevy::input::ButtonState::Pressed);
+        let mut driver = world.resource_mut::<Driver>();
+        driver.held.extend(self.keys);
+        driver.held_mouse = Some(self.button);
+        driver.settling = SETTLE_FRAMES;
         Ok(())
     }
 }
@@ -259,27 +236,16 @@ fn described(sim: &tgsim::World, under: crate::Focus) -> String {
 /// Presses a key as a hotkey file writes it, letting go of it a frame
 /// later.
 pub(super) fn key(world: &mut World, chord: &str) -> Result<(), Refused> {
-    let held = crate::drive::press(world, chord)?;
-    let mut console = world.resource_mut::<Console>();
-    console.held = held;
-    console.settling = SETTLE_FRAMES;
+    let held = super::input::press(world, chord)?;
+    let mut driver = world.resource_mut::<Driver>();
+    driver.held = held;
+    driver.settling = SETTLE_FRAMES;
     Ok(())
 }
 
-pub(crate) fn wait(world: &mut World, args: &[&str]) -> Reply {
-    let [seconds] = args else {
-        return Err(usage("wait"));
-    };
-    let seconds = number(seconds).ok().filter(|s| (0.0..=600.0).contains(s));
-    let seconds = seconds.ok_or("takes 0 to 600 seconds")?;
-    let now = world.resource::<Time<Real>>().elapsed_secs_f64();
-    world.resource_mut::<Console>().until = Some(now + f64::from(seconds));
-    Ok(String::new())
-}
-
-/// The match's schedule, which only a match under way carries out.
-pub(super) fn skip_cutscene(world: &mut World, args: &[&str]) -> Reply {
-    super::verbs::no_args(args)?;
+/// Hurries on the scripted scene playing, as Escape does, holding the
+/// next request until it's ended.
+pub(super) fn skip_cutscene(world: &mut World) -> Result<(), String> {
     if !cutscene(world) {
         return Err("no scripted scene is playing".into());
     }
@@ -289,8 +255,8 @@ pub(super) fn skip_cutscene(world: &mut World, args: &[&str]) -> Reply {
         orders.act(Action::Skip(true));
     }
     let now = world.resource::<Time<Real>>().elapsed_secs_f64();
-    world.resource_mut::<Console>().scene_since = Some(now);
-    Ok(String::new())
+    world.resource_mut::<Driver>().scene_since = Some(now);
+    Ok(())
 }
 
 /// Whether the match is playing a scripted scene.
@@ -300,7 +266,8 @@ pub(super) fn cutscene(world: &World) -> bool {
         .is_some_and(|s| s.0.triggers.cutscene)
 }
 
-pub(crate) fn playing(world: &mut World) -> Result<Mut<'_, Orders>, String> {
+/// The match's orders, which only a match under way carries out.
+fn playing(world: &mut World) -> Result<Mut<'_, Orders>, String> {
     let screen = world.get_resource::<State<Screen>>();
     if screen.is_none_or(|s| *s.get() != Screen::Match) {
         return Err("only during a match".into());
@@ -308,75 +275,15 @@ pub(crate) fn playing(world: &mut World) -> Result<Mut<'_, Orders>, String> {
     world.get_resource_mut::<Orders>().ok_or("no match".into())
 }
 
-pub(super) fn game_speed(world: &mut World, args: &[&str]) -> Reply {
+/// Pauses the match, or plays it on.
+pub(super) fn game_pause(world: &mut World, pause: bool) -> Result<(), String> {
     let mut orders = playing(world)?;
-    match args {
-        [] => Ok(format!("{}", orders.speeding())),
-        [speed] => {
-            let speed = number(speed)?;
-            if !tgsim::SPEEDS.contains(&speed) {
-                let (slowest, fastest) = tgsim::SPEEDS.into_inner();
-                return Err(format!("takes {slowest} to {fastest}"));
-            }
-            barred(&orders, &Action::Speed(speed))?;
-            orders.act(Action::Speed(speed));
-            Ok(String::new())
-        }
-        _ => Err(usage("gamespeed")),
-    }
-}
-
-/// Changes a user setting to true or false.
-pub(super) fn set(world: &mut World, args: &[&str]) -> Reply {
-    let [name, value] = args else {
-        return Err(usage("set"));
-    };
-    let on = match value.to_ascii_lowercase().as_str() {
-        "true" | "1" => true,
-        "false" | "0" => false,
-        _ => return Err(format!("{value:?} isn't true or false")),
-    };
-    setting(world, name, Some(on))
-}
-
-/// Switches a user setting from true to false, or back.
-pub(super) fn toggle_uvar(world: &mut World, args: &[&str]) -> Reply {
-    let [name] = args else {
-        return Err(usage("toggleuvar"));
-    };
-    setting(world, name, None)
-}
-
-/// Sets the user setting `name` to `on`, or switches it for `None`.
-fn setting(world: &mut World, name: &str, on: Option<bool>) -> Reply {
-    if name.eq_ignore_ascii_case(crate::subtitles::SETTING) {
-        crate::subtitles::turn(world, on);
-    } else if name.eq_ignore_ascii_case(crate::effects::DAMAGE_NUMBERS) {
-        let mut numbers = world.resource_mut::<crate::effects::DamageNumbers>();
-        numbers.0 = on.unwrap_or(!numbers.0);
-    } else if name.eq_ignore_ascii_case("DevMode") {
-        // script-commands#devmode-locked: --dev stands in for it.
-        return Ok(super::DEV_MODE_OFF.into());
-    } else {
-        return Err(format!("can't set {name}"));
-    }
-    Ok(String::new())
-}
-
-pub(super) fn game_pause(world: &mut World, args: &[&str]) -> Reply {
-    let mut orders = playing(world)?;
-    let pause = match args {
-        [] => !orders.pausing(),
-        ["1"] => true,
-        ["0"] => false,
-        _ => return Err(usage("gamepause")),
-    };
     barred(&orders, &Action::Pause(pause))?;
     orders.act(Action::Pause(pause));
     if pause && let Some(mut display) = world.get_resource_mut::<crate::displays::Displays>() {
         display.keep_paused();
     }
-    Ok(String::new())
+    Ok(())
 }
 
 #[cfg(test)]
@@ -389,7 +296,7 @@ mod tests {
         world.insert_resource(crate::Sim(crate::orders::testing::fresh()));
         world.insert_resource(crate::Local(Some(1)));
         world.insert_resource(crate::Focus::Organization(1));
-        world.init_resource::<Console>();
+        world.init_resource::<Driver>();
         let click = |on: &str| Click {
             button: MouseButton::Left,
             keys: Vec::new(),
@@ -423,7 +330,7 @@ mod tests {
         world.insert_resource(crate::Sim(crate::orders::testing::fresh()));
         world.insert_resource(crate::Local(Some(1)));
         world.insert_resource(crate::Focus::Organization(1));
-        world.init_resource::<Console>();
+        world.init_resource::<Driver>();
         let click = Click {
             button: MouseButton::Left,
             keys: Vec::new(),

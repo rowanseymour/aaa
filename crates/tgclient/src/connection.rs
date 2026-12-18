@@ -1138,7 +1138,7 @@ mod tests {
             .insert_resource(orders)
             .insert_resource(Sim(fresh()))
             .init_resource::<ui::Gem>()
-            .init_resource::<crate::console::Console>();
+            .init_resource::<crate::drive::Driver>();
             app.update();
             Match {
                 app,

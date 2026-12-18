@@ -1,5 +1,5 @@
-//! Working the interface without a mouse or keyboard, for the console, so
-//! a script can reach every screen.
+//! Working the interface without a mouse or keyboard, so the driving port
+//! can reach every screen.
 //!
 //! A button goes by its [`ButtonId`]. Clicking one activates it directly,
 //! with nothing hovered; right-clicking one has it take a right click
@@ -23,8 +23,8 @@ use crate::keys::Chord;
 use crate::ui::{ButtonId, Chosen, Covers, Hint};
 
 /// Why something a person would do to the interface can't be done, as a
-/// kind to tell refusals apart by and the reason, which the console says
-/// in words and the driving port sends as data.
+/// kind to tell refusals apart by and the reason, which the driving port
+/// sends as data.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(tag = "error", rename_all = "snake_case")]
 pub enum Refused {

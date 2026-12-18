@@ -26,7 +26,7 @@ It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org).
   controls differently on purpose, that's listed in [divergences](docs/divergences.toml).
 - Playable on macOS, Linux and Windows.
 - Stay driven by the data files so the originals' maps and mods keep working, and new ones are easier to make.
-- Thorough documentation including [behavior spec](docs/spec/README.md), [file formats](docs/formats/README.md), [script commands](docs/script-commands.md).
+- Thorough documentation including [behavior spec](docs/spec/README.md), [file formats](docs/formats/README.md), [driving the game](docs/driving.md).
 
 ## Axis and Allies
 

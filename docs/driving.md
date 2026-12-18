@@ -27,7 +27,7 @@ connection. The port isn't offered in a match another machine shares.
 
 Each line sent to the port is a request, a JSON object, answered with a line once what it did
 shows on the screen; between answers come lines of what the screen says as it says it, such as
-messages. [The driving module](../crates/tgclient/src/console/driving.rs) says what can be
+messages. [The driving module](../crates/tgclient/src/drive/requests.rs) says what can be
 asked, which requests are cheats, and what comes back. Anything that can open a socket can drive the game, `nc` included:
 
 ```sh

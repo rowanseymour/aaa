@@ -313,7 +313,7 @@ fn start(
     sim: Option<Res<Sim>>,
     fixed: Res<Time<Fixed>>,
     time: Res<Time>,
-    mut said: ResMut<crate::console::Said>,
+    mut said: ResMut<crate::drive::Said>,
 ) {
     let Some(Started { audio, played }) = started.read().last() else {
         return;
@@ -395,8 +395,8 @@ fn start(
     }
     let at = sim.as_ref().map_or(0.0, |s| s.0.time);
     if !crate::curtains::interface_up(sim, fixed) {
-        // What the message log doesn't post, the console hears here.
-        crate::console::subtitle(&mut said, at, &text);
+        // What the message log doesn't post, the driving port hears here.
+        crate::drive::subtitle(&mut said, at, &text);
     } else if log.post(crate::messages::TUTORIAL, text, None, time.elapsed_secs()) {
         log.sound(&time, &mut sounds);
     }
@@ -410,16 +410,6 @@ fn shown(log: &MessageLog, chosen: Subtitles) -> bool {
     chosen
         .0
         .unwrap_or_else(|| log.look.vars.flag(SETTING, true))
-}
-
-/// Turns subtitles on or off, or the other way from now for `None`.
-pub(crate) fn turn(world: &mut World, on: Option<bool>) {
-    let chosen = *world.resource::<Subtitles>();
-    let now = match world.get_resource::<MessageLog>() {
-        Some(log) => shown(log, chosen),
-        None => chosen.0.unwrap_or(true),
-    };
-    world.insert_resource(Subtitles(Some(on.unwrap_or(!now))));
 }
 
 /// Steps the subtitle on through its parts in real time, standing still

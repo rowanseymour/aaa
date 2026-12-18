@@ -20,7 +20,7 @@ use notice::{
     AT_WORK, DEAD, Now, Seen, Shot, When, absolute, by_state, changes, crossed, notice, on_shot,
     recrossed,
 };
-pub(crate) use numbers::{DamageNumbers, SETTING as DAMAGE_NUMBERS};
+pub(crate) use numbers::DamageNumbers;
 pub(crate) use play::Lowers;
 use play::play;
 pub(crate) use projectiles::ProjectileView;
