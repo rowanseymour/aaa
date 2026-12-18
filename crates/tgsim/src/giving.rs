@@ -1,5 +1,5 @@
-//! Sides giving money to their allies: [team
-//! commands](../../../docs/spec/team-commands.toml#give-resources).
+//! Sides giving money to their allies, and asking them for it: [team
+//! commands](../../../docs/spec/team-commands.toml#giving-and-asking-for-money).
 
 use crate::notices::Notice;
 use crate::{Outcome, Refused, World};
@@ -40,6 +40,38 @@ impl World {
         let theirs = self.stockpile(to) + amount;
         self.set_stockpile(to, theirs);
         self.notices.push(Notice::Given { player, to, amount });
+        Ok(())
+    }
+
+    /// Whether `player` may ask `to` for `amount` money: an ally, still
+    /// playing or not.
+    pub(crate) fn may_request_resources(
+        &self,
+        player: u32,
+        to: u32,
+        amount: f32,
+    ) -> Result<(), Refused> {
+        if !self.is_ally(player, to) {
+            return Err(Refused::InvalidTarget);
+        }
+        if amount.is_nan() || amount <= 0.0 {
+            return Err(Refused::Unable);
+        }
+        Ok(())
+    }
+
+    /// Tells `player` and `to` that it asked for `amount` money, moving
+    /// none ([team-commands#request-resources]).
+    ///
+    /// [team-commands#request-resources]: ../../../docs/spec/team-commands.toml
+    pub(crate) fn request_resources(
+        &mut self,
+        player: u32,
+        to: u32,
+        amount: f32,
+    ) -> Result<(), Refused> {
+        self.may_request_resources(player, to, amount)?;
+        (self.notices).push(Notice::Requested { player, to, amount });
         Ok(())
     }
 }
@@ -110,5 +142,31 @@ mod tests {
         w.lose(3);
         assert_eq!(w.outcome(3), Outcome::Lost);
         assert_eq!(w.check(1, &give(3, 10.0)), Err(Refused::Unable));
+    }
+
+    #[test]
+    fn money_asked_for_moves_nothing_and_tells_them_both() {
+        let mut w = two_allies();
+        w.set_stockpile(1, 100.0);
+        w.set_stockpile(3, 500.0);
+        let ask = |to, amount| Command::RequestResources { to, amount };
+        assert_eq!(w.apply(1, ask(3, 250.0)), Ok(()));
+        assert_eq!((w.stockpile(1), w.stockpile(3)), (100.0, 500.0));
+        let asked: Vec<_> = (w.notices().iter())
+            .filter_map(|n| match *n {
+                Notice::Requested { player, to, amount } => Some((player, to, amount)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(asked, [(1, 3, 250.0)]);
+        // More than the ally has is still asked.
+        assert_eq!(w.check(1, &ask(3, 5000.0)), Ok(()));
+        assert_eq!(w.check(1, &ask(2, 10.0)), Err(Refused::InvalidTarget));
+        assert_eq!(w.check(1, &ask(1, 10.0)), Err(Refused::InvalidTarget));
+        assert_eq!(w.check(1, &ask(3, 0.0)), Err(Refused::Unable));
+        assert_eq!(w.check(1, &ask(3, f32::NAN)), Err(Refused::Unable));
+        // team-commands#allies-offered: whether an ally is still playing isn't checked.
+        w.lose(3);
+        assert_eq!(w.check(1, &ask(3, 10.0)), Ok(()));
     }
 }

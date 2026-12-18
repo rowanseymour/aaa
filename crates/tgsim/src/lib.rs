@@ -1835,6 +1835,9 @@ pub enum Command {
     /// As [`Command::GuardPiece`] on the flare with this id: beside the
     /// thing it's on, or at its spot, until the flare goes.
     GuardFlare { organization: usize, flare: u32 },
+    /// Asks the ally `to` for `amount` money, which moves nothing.
+    /// Refused for a side that isn't an ally, and for nothing asked.
+    RequestResources { to: u32, amount: f32 },
 }
 
 impl Building {

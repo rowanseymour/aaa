@@ -1820,6 +1820,8 @@ pub struct SVars {
     /// How much nearer the intruder a guard is already after counts.
     pub guard_old_target_bias: Option<f32>,
     pub max_flares_per_kingdom: Option<u32>,
+    /// What the Give and Request Resources box's buttons step its amount by.
+    pub team_command_transfer_resource_increment_value: Option<u32>,
     /// What [`crate::ExploreRules`] are read from.
     pub explore_num_actor_locations: Option<u32>,
     pub explore_num_waypoint_locations: Option<u32>,
