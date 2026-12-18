@@ -129,7 +129,7 @@ def main():
         except FileNotFoundError:
             sys.exit("bench.py: --tracy needs Tracy's tracy-capture")
     try:
-        match = play.Match("tutorial02", data=args.data, seed=1, dev=True, realtime=window,
+        match = play.Match("tutorial02", data=os.path.abspath(args.data), seed=1, dev=True, realtime=window,
                            headless=not window, features=["tracy"] if args.tracy else [],
                            args=["--perf", perf])
         try:
