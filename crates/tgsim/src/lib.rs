@@ -2400,7 +2400,11 @@ digest!(tgmap::Settlement {
 
 crate::hash::digest_fieldless!(Step, Outcome);
 
-digest!(Granted { technology, source });
+digest!(Granted {
+    technology,
+    source,
+    gained_at
+});
 
 crate::hash::digest_enum!(Source { Kept, Given, Building(b) });
 

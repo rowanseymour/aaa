@@ -278,7 +278,7 @@ impl Saving<'_> {
                 .map(|g| Property {
                     class: 0,
                     version: PROPERTY_VERSION,
-                    gained_at: 0.0,
+                    gained_at: g.gained_at,
                     source: Some(GRANTED),
                     id: g.technology.to_string(),
                     duplicate: Some(0),
