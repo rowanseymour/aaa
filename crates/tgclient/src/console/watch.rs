@@ -84,9 +84,14 @@ impl Watch {
 }
 
 /// Looks at the match after each of a frame's ticks, in a game run for
-/// developing it.
-pub(super) fn look(sim: Res<Sim>, dev: Option<Res<crate::Dev>>, mut watch: ResMut<Watch>) {
-    if dev.is_some_and(|d| d.0) {
+/// developing it or driven from its port, which can ask what's stuck.
+pub(super) fn look(
+    sim: Res<Sim>,
+    dev: Option<Res<crate::Dev>>,
+    driven: Option<Res<super::Remote>>,
+    mut watch: ResMut<Watch>,
+) {
+    if dev.is_some_and(|d| d.0) || driven.is_some() {
         watch.look(&sim.0);
     }
 }
@@ -139,15 +144,45 @@ pub(super) fn trace(world: &mut World, args: &[&str]) -> Reply {
 pub(super) fn stuck(world: &World, args: &[&str]) -> Reply {
     let sim = &world.resource::<Sim>().0;
     let units = match args {
-        [] => world.resource::<Watch>().stuck(sim),
-        [word] => named(sim, word)?,
+        [] => stuck_units(world),
+        [word] => (named(sim, word)?.into_iter())
+            .map(|u| Stuck::of(sim, u))
+            .collect(),
         _ => return Err(usage("stuck")),
     };
-    let lines: Vec<String> = units.iter().map(|&u| told(sim, u)).collect();
+    let lines: Vec<&str> = units.iter().map(|s| s.how.as_str()).collect();
     Ok(match lines.is_empty() {
         true => "nothing stuck".into(),
         false => lines.join("\n"),
     })
+}
+
+/// A unit stuck, or asked about: its id, its organization's, and how its
+/// move stands, in words.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub(crate) struct Stuck {
+    pub(crate) unit: u32,
+    pub(crate) organization: u32,
+    pub(crate) how: String,
+}
+
+impl Stuck {
+    fn of(sim: &tgsim::World, u: usize) -> Stuck {
+        let unit = &sim.units[u];
+        Stuck {
+            unit: unit.id,
+            organization: sim.organizations[unit.organization].id,
+            how: told(sim, u),
+        }
+    }
+}
+
+/// The units stuck where they stand.
+pub(crate) fn stuck_units(world: &World) -> Vec<Stuck> {
+    let sim = &world.resource::<Sim>().0;
+    (world.resource::<Watch>().stuck(sim).into_iter())
+        .map(|u| Stuck::of(sim, u))
+        .collect()
 }
 
 /// How the move of the unit at `u` stands, in a line: what it is and

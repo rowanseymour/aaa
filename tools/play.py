@@ -12,7 +12,9 @@ requests and its arguments by name:
     {"request": "move", "things": [4097], "to": [140, 96]}
 
 Each is answered on stdout by a line of {"answer": ...}, or {"error": ...}
-if it couldn't be done. Once the mission ends, a last line of
+if it couldn't be done, with the game's refusal in "refused" where it
+refused a press or a click, whose own "error" is its kind, such as
+"dimmed" or "not_clear". Once the mission ends, a last line of
 {"ended": ...} says how, and it quits, as it does when stdin ends. It exits
 0 only if the player won.
 
@@ -22,6 +24,8 @@ As a module, Match is the same requests as methods:
         match.move([4097], [140, 96])
 
 The game folder comes from --data, else AA_INSTALL (or K2_INSTALL for K2).
+It plays the game through its driving port, which offers only what a
+player has.
 The match stays paused between requests, and plays on only while a request
 waits on it, unless --realtime has it play on in real time throughout.
 A match that ends with the player not winning leaves a screenshot, a save
@@ -62,12 +66,21 @@ LOG_SHOWN = 20
 
 
 class Failed(Exception):
-    """A request that couldn't be done, saying why."""
+    """A request that couldn't be done, saying why. One the game refused
+    keeps the refusal as the game sent it, whose `error` is its kind."""
+
+    def __init__(self, why, refused=None):
+        super().__init__(why)
+        self.refused = refused
+
+    @property
+    def kind(self):
+        return self.refused and self.refused["error"]
 
 
 class Closed(Failed):
-    """The game's console is no use any more: closed, as it is when the game
-    ends, or not answering."""
+    """The game's driving port is no use any more: closed, as it is when the
+    game ends, or not answering."""
 
 
 class Ended(Exception):
@@ -78,37 +91,42 @@ class Ended(Exception):
         self.how = how
 
 
-class Console:
-    """A connection to a game's console port."""
+class Port:
+    """A connection to a game's driving port, keeping what the screen says
+    as it says it."""
 
     def __init__(self, port):
         self.sock = socket.create_connection(("127.0.0.1", port))
         self.sock.settimeout(ANSWER_WAIT)
         self.file = self.sock.makefile("r", encoding="utf-8", newline="\n")
+        self.heard = []
 
-    def say(self, line):
-        """Sends a line and returns its answer, failing on an error."""
-        answer = self.ask(line)
-        verb = line.split()[0].lower()
-        if answer.startswith(f"{verb}: "):
-            raise Failed(answer.removeprefix(f"{verb}: "))
-        return answer
-
-    def ask(self, line):
-        """Sends a line and returns its answer, whatever it is."""
-        lines = []
+    def ask(self, request, **fields):
+        """Sends a request and returns what its reply holds, failing on a
+        refusal."""
+        line = json.dumps({"request": request, **fields})
         try:
             self.sock.sendall((line + "\n").encode())
             for got in self.file:
-                got = got.rstrip("\n")
-                if not got:
-                    return "\n".join(lines)
-                lines.append(got)
+                got = json.loads(got)
+                if "event" in got:
+                    self.heard.append(got)
+                elif "error" in got:
+                    raise Failed(refusal(got), got)
+                else:
+                    return got["ok"]
         except TimeoutError:
-            raise Closed(f"the game didn't answer {line!r} in {ANSWER_WAIT}s") from None
+            raise Closed(f"the game didn't answer {line} in {ANSWER_WAIT}s") from None
         except OSError:
             pass
-        raise Closed(f"the game closed its console after {line!r}")
+        raise Closed(f"the game closed its driving port after {line}")
+
+
+def refusal(refused):
+    """A refusal in words."""
+    kind = refused["error"]
+    rest = {k: v for k, v in refused.items() if k != "error"}
+    return f"{kind}: {json.dumps(rest)}" if rest else kind
 
 
 class Match:
@@ -117,7 +135,7 @@ class Match:
     of it; a place is [x, y] in metres."""
 
     def __init__(self, map=None, game="aa", data=None, seed=1, load=None,
-                 hud="modern", realtime=False, limit=None, poll=0.1):
+                 hud="modern", realtime=False, limit=None, poll=0.1, script=None):
         data = data or os.environ.get(f"{game.upper()}_INSTALL")
         if not data:
             raise Failed(f"no game folder: give data or set {game.upper()}_INSTALL")
@@ -125,29 +143,31 @@ class Match:
             raise Failed("takes a map or a save to load, not both")
         self.realtime, self.limit, self.poll = realtime, limit, poll
         self.ended = None
-        # Said since the last look, heard by the looks the requests take.
-        self.said = []
         if subprocess.run(["cargo", "build", "--release", "--quiet", "-p", game],
                           cwd=ROOT, stdout=sys.stderr).returncode:
             raise Failed(f"couldn't build {game}")
         self.scratch = Path(tempfile.mkdtemp(prefix="play-"))
         # A save keeps its own map and chances.
         match = ["--load", Path(load).resolve()] if load else [map, "--seed", str(seed)]
+        if script:
+            # Console lines for setting a test up, with the developing verbs
+            # they often need, which no request offers.
+            (self.scratch / "script.txt").write_text("\n".join(script) + "\n")
+            match += ["--dev", "--exec", self.scratch / "script.txt"]
         port = free_port()
         (self.scratch / "options.toml").write_text(f'hud = "{hud}"\n')
         self.log = open(self.scratch / "game.log", "w")
         self.game = subprocess.Popen(
             [ROOT / "target/release" / game, os.path.expanduser(data), *match,
-             "--headless", "--dev", "--console", str(port),
+             "--headless", "--drive", str(port),
              "--options", self.scratch / "options.toml"],
             cwd=ROOT, stdout=self.log, stderr=subprocess.STDOUT,
         )
         try:
-            self.console = connect(port, self.game)
+            self.port = connect(port, self.game)
             if not realtime:
-                self.console.say("gamepause 1")
-            played = re.search(r'\*"[^"]*" \((\d+)\)', self.console.say("playerkingdom"))
-            self.kingdom = played.group(1) if played else None
+                self.port.ask("pause", paused=True)
+            self.kingdom = self._seen()["kingdom"]
         except BaseException:
             self.close()
             raise
@@ -160,42 +180,20 @@ class Match:
 
     def look(self):
         """What the player can see, as the game's `look` says it: the time,
-        the camera, resources, objectives, what's been said since the last
-        look, what's selected, the buttons, each a dict of its id and, if it
-        can't do anything now, why it's dimmed, and the things the player
-        knows of. Things are each a dict of what `look` says of them, and
-        whether they're the player's."""
+        the kingdom played, the camera, resources, objectives, what's been
+        said since the last look, what's selected, the buttons, each with
+        its id and, if it can't do anything now, why it's dimmed, and the
+        things the player knows of, each with whether it's the player's."""
         seen = self._seen()
-        seen["said"], self.said = self.said, []
+        seen["said"], self.port.heard = self.port.heard, []
         return seen
 
     def _seen(self):
-        """What `look` says, keeping what's been said for the next look,
-        since each `look` says it only once."""
-        seen = {"time": None, "paused": False, "kingdom": self.kingdom, "camera": None,
-                "resources": [],
-                "objectives": [], "said": [], "selected": [], "buttons": [], "things": []}
-        for line in self.console.say("look").splitlines():
-            word, _, rest = line.partition(" ")
-            if word == "time":
-                at, _, paused = rest.partition(" ")
-                seen["time"], seen["paused"] = float(at), paused == "paused"
-            elif word == "camera":
-                seen["camera"] = rest
-            elif word == "objective":
-                seen["objectives"].append(rest)
-            elif word == "said":
-                at, _, what = rest.partition(" ")
-                self.said.append({"time": float(at), "said": what})
-            elif word == "selected":
-                seen["selected"] = [] if rest == "nothing" else rest.split()
-            elif word == "button":
-                id, dimmed = button(rest)
-                seen["buttons"].append({"id": id, **({"dimmed": dimmed} if dimmed else {})})
-            elif word in ("mine", "seen", "known"):
-                seen["things"].append(described(word, rest))
-            else:
-                seen["resources"].append(line)
+        """What `look` says, keeping what's been said for the next look."""
+        seen = self.port.ask("look")
+        for thing in seen["things"]:
+            thing["mine"] = thing["section"] == "mine"
+            thing["x"], thing["y"] = thing["at"]
         return seen
 
     def select(self, things):
@@ -203,16 +201,16 @@ class Match:
         Answers with the ids selected."""
         if not things:
             raise Failed("select what?")
-        things = [str(t) for t in things]
         self._click_on("left", things[0])
         for other in things[1:]:
-            self._click_on("shift-left", other)
+            self._click_on("left", other, held=["shift"])
         selected = self._seen()["selected"]
         if not selected:
-            raise Failed(f"clicking {' '.join(things)} selected nothing")
-        missed = [t for t in things if t.isdigit() and t not in selected]
+            raise Failed(f"clicking {' '.join(map(str, things))} selected nothing")
+        missed = [t for t in things if ident(t) is not None and ident(t) not in selected]
         if missed:
-            raise Failed(f"{' '.join(missed)} not selected; selected {' '.join(selected)}")
+            raise Failed(f"{' '.join(map(str, missed))} not selected; "
+                         f"selected {' '.join(map(str, selected))}")
         return selected
 
     def move(self, things, to):
@@ -241,7 +239,7 @@ class Match:
         self._press(button)
         if target is None:
             self._play_on(SHOWN_WITHIN, lambda: self._showing(selected) != before,
-                          f"nothing showed of {button} on {' '.join(selected)}")
+                          f"nothing showed of {button} on {' '.join(map(str, selected))}")
         else:
             self._click_on("left", target)
             self._until_moving(selected)
@@ -278,7 +276,7 @@ class Match:
             laid.update(self._mine(template) - before)
             return bool(laid) or self._moving(selected)
         self._play_on(SHOWN_WITHIN, shown, f"{builder} didn't take up building {template}")
-        return min(laid, key=int) if laid else None
+        return min(laid) if laid else None
 
     def research(self, technology, building):
         """Has a building research a technology, as its menu offers it."""
@@ -288,8 +286,7 @@ class Match:
     def click(self, at, button="left", held=None):
         """Clicks the map at a place or thing with a mouse button, "left" or
         "right", with keys held, such as "shift" or "ctrl"."""
-        chord = f"{held}-{button}" if held else button
-        self._click_on(chord, at)
+        self._click_on(button, at, held=[held] if held else [])
 
     def press(self, button, mouse="left"):
         """Presses a button on screen, by the id look lists it by, failing
@@ -298,7 +295,7 @@ class Match:
 
     def key(self, chord):
         """Presses a key as a hotkey file writes it, such as "esc" or "ctrl-s"."""
-        self.console.say(f"press {chord}")
+        self.port.ask("key", key=chord)
 
     def wait(self, seconds=None, until=None, limit=WAIT_LIMIT):
         """Plays on for seconds of game time, or until what's named comes
@@ -316,19 +313,21 @@ class Match:
 
     def now(self):
         """The game time, in seconds."""
-        return float(self.console.say("time").removeprefix("at "))
+        return self._seen()["time"]
 
     def check(self):
         """Raises Ended once the mission is over."""
         if self.ended:
             raise Ended(self.ended)
-        outcome = self.console.say("outcome")
-        over = outcome.startswith("match over")
+        outcome = self.port.ask("outcome")
+        over = outcome["over"]
         at = self.now() if over or self.limit else None
         if not over and not (self.limit and at >= self.limit):
             return
-        won = over and bool(self.kingdom) and f"({self.kingdom}) won" in outcome
-        self._end(outcome if over else f"out of time: {outcome}", at, won)
+        said = ", ".join(f'"{k["name"]}" ({k["id"]}) {k["outcome"]}' for k in outcome["kingdoms"])
+        won = over and any(k["id"] == self.kingdom and k["outcome"] == "won"
+                           for k in outcome["kingdoms"])
+        self._end(f"match over: {said}" if over else f"out of time: {said}", at, won)
 
     def _end(self, outcome, at, won=False):
         """Ends the mission, saying how."""
@@ -337,19 +336,21 @@ class Match:
 
     def close(self):
         """Quits the game, leaving what to look into a match not won with."""
-        console = getattr(self, "console", None)
+        port = getattr(self, "port", None)
         won = bool(self.ended and self.ended["won"])
         left = []
-        if console:
-            for verb, name in () if won else (("screenshot", "ended.png"), ("save", "ended.RSG")):
+        if port:
+            for request, name in () if won else (("screenshot", "ended.png"), ("save", "ended.RSG")):
                 path = self.scratch / name
                 try:
-                    if not console.ask(f"{verb} {path}").startswith(f"{verb}: "):
-                        left.append(f"{verb} {path}")
-                except Failed:
+                    port.ask(request, file=str(path))
+                    left.append(f"{request} {path}")
+                except Closed:
                     break
+                except Failed:
+                    pass
             try:
-                console.ask("quit")
+                port.ask("quit")
             except Failed:
                 pass
         try:
@@ -362,9 +363,9 @@ class Match:
             shutil.rmtree(self.scratch, ignore_errors=True)
             return
         if status:
-            # Without the console's own lines, which asking fills it with.
+            # Without the driving port's own lines, which asking fills it with.
             logged = Path(self.log.name).read_text(errors="replace").splitlines()
-            ended = [l for l in logged if " console: " not in l][-LOG_SHOWN:]
+            ended = [l for l in logged if " drive: " not in l][-LOG_SHOWN:]
             left.append(f"the game ended with status {status}; its log ends:\n  "
                         + "\n  ".join(ended))
         left.append(f"log {self.log.name}")
@@ -395,71 +396,79 @@ class Match:
             else:
                 # At least a tick's worth, as advance plays none for less.
                 step = max(MIN_STEP, min(STEP, until - now))
-                if float(self.console.say(f"advance {step:.3f}").removeprefix("at ")) <= now:
+                if self.port.ask("advance", seconds=round(step, 3))["time"] <= now:
                     raise stopped
-            stuck = self.console.say("stuck")
-            if stuck != "nothing stuck":
-                self._end(f"stuck:\n{stuck}", self.now())
+            stuck = self.port.ask("stuck")
+            if stuck:
+                self._end("stuck:\n" + "\n".join(s["how"] for s in stuck), self.now())
 
-    def _click_on(self, chord, at):
+    def _click_on(self, mouse, at, held=()):
         """Clicks a thing or place on the map, as a person would: a place
         where nothing stands, beside it if something does; a thing once
-        whatever's in the way has moved off it, waiting a little. A thing
-        must be one the player knows of, as the console would find one
-        the fog hides too."""
+        whatever's in the way has moved off it, waiting a little."""
+        held = list(held)
         if isinstance(at, (list, tuple)):
             x, y = at
             for dx, dy in BESIDE:
                 try:
-                    return self.console.say(f"mouse {chord} {thing([x + dx, y + dy])}")
+                    return self.port.ask("click", mouse=mouse, held=held,
+                                         on={"map": [x + dx, y + dy]})
                 except Failed as e:
-                    if "isn't clear" not in str(e):
+                    if e.kind != "not_clear":
                         raise
                     blocked = e
             raise blocked
-        if not self._things(at):
+        found = self._things(at)
+        if not found:
             raise Failed(f"the player knows of no {at}; a template names only the player's")
+        on = {"object": found[0]["id"]}
         blocked = None
 
         def clicked():
             nonlocal blocked
             try:
-                self.console.say(f"mouse {chord} {thing(at)}")
+                self.port.ask("click", mouse=mouse, held=held, on=on)
                 return True
             except Failed as e:
-                if "under the cursor" not in str(e):
+                if e.kind != "not_under_cursor":
                     raise
                 blocked = e
                 return False
 
         if not clicked():
-            self._play_on(SHOWN_WITHIN, clicked, blocked)
+            self._play_on(SHOWN_WITHIN, clicked, str(blocked))
 
     def _buttons(self):
         """The buttons on screen, by id, each with why it's dimmed or None."""
-        return dict(button(line) for line in self.console.say("ui").splitlines()
-                    if not line.startswith("#"))
+        return {b["id"]: b.get("dimmed") for b in self.port.ask("ui")["buttons"]}
 
     def _press(self, button, afford=False, mouse="left"):
         """Presses a button that's there and not dimmed, failing with why if
         it isn't. One that buys something is hovered first, as a player
         would, to see what it costs, failing if the money's short; answers
         with the money it said would be left."""
-        buttons = self._buttons()
-        if button not in buttons:
-            raise Failed(f"no {button} to press; there's {', '.join(buttons) or 'nothing'}")
+        after = None
         if afford:
-            self.console.say(f"hover {button}")
-            after = self._after()
-            self.console.say("hover")
-            if after is not None and after < 0:
-                raise Failed(f"{button} costs {-after:.0f} more money than there is")
-        else:
-            after = None
-        why = buttons.get(button)
-        if why:
-            raise Failed(f"{button} is dimmed: {why}")
-        self.console.say(f"mouse {mouse} ui {button}")
+            try:
+                self.port.ask("hover", button=button)
+            except Failed as e:
+                if e.kind != "missing":
+                    raise
+            else:
+                after = self._after()
+                self.port.ask("hover")
+                if after is not None and after < 0:
+                    raise Failed(f"{button} costs {-after:.0f} more money than there is")
+        try:
+            self.port.ask("press", button=button, mouse=mouse)
+        except Failed as e:
+            if e.kind == "missing":
+                buttons = self._buttons()
+                raise Failed(f"no {button} to press; there's {', '.join(buttons) or 'nothing'}",
+                             e.refused) from None
+            if e.kind == "dimmed":
+                raise Failed(f"{button} is dimmed: {e.refused['why']}", e.refused) from None
+            raise
         return after
 
     def _choose(self, menu, entry):
@@ -479,28 +488,26 @@ class Match:
         wanted isn't on the page shown."""
         buttons = self._buttons()
         if button not in buttons and "action.cancel" in buttons:
-            self.console.say("mouse left ui action.cancel")
+            self.port.ask("press", button="action.cancel")
 
     def _after(self):
         """The money that what the hovered button buys would leave, if it
         buys something."""
-        for line in self.console.say("resources").splitlines():
-            if line.startswith("after money "):
-                return float(line.split()[2])
-        return None
+        after = self._seen()["resources"].get("after")
+        return after["money"] if after else None
 
     def _money(self):
         """The money the player has, as the screen shows it."""
-        return next(float(l.split()[1]) for l in self._seen()["resources"]
-                    if l.startswith("money ") and not l.endswith(" a minute"))
+        return self._seen()["resources"]["money"]
 
     def _things(self, named):
         """What the player knows of that a word names, as `look` says it:
         by id, that thing; by template, the player's."""
-        named, things = str(named), self._seen()["things"]
-        if named.isdigit():
-            return [t for t in things if t["id"] == named]
-        return [t for t in things if t["mine"] and t["template"].lower() == named.lower()]
+        things = self._seen()["things"]
+        id = ident(named)
+        if id is not None:
+            return [t for t in things if t["id"] == id]
+        return [t for t in things if t["mine"] and t["template"].lower() == str(named).lower()]
 
     def _mine(self, template):
         """The ids of the player's things of a template."""
@@ -518,7 +525,8 @@ class Match:
         return any(t["moving"] for t in self._seen()["things"] if t["id"] in ids)
 
     def _until_moving(self, ids):
-        self._play_on(SHOWN_WITHIN, lambda: self._moving(ids), f"{' '.join(ids)} didn't move")
+        self._play_on(SHOWN_WITHIN, lambda: self._moving(ids),
+                      f"{' '.join(map(str, ids))} didn't move")
 
     def _awaited(self, until):
         """What tells whether what `until` names has come about."""
@@ -528,8 +536,8 @@ class Match:
             return lambda: False  # check() ends the wait
         if kind == "objective" and len(what) == 2:
             name, state = what
-            return lambda: any(o.startswith(f"{name} {state}")
-                               for o in self.console.say("objectives").splitlines())
+            return lambda: any(o["name"] == name and o["standing"] == state
+                               for o in self._seen()["objectives"])
         if kind in ("exists", "gone", "still") and len(what) == 1:
             def come():
                 found = self._things(what[0])
@@ -540,44 +548,11 @@ class Match:
         raise Failed(f"can't wait until {until!r}")
 
 
-def button(line):
-    """A button's id, and why it's dimmed or None, from a line `ui` lists."""
-    id, _, note = line.partition("  # ")
-    return id, note.removeprefix("dimmed: ") if note.startswith("dimmed: ") else None
-
-
-def thing(at):
-    """A thing or place as the console takes it."""
-    if isinstance(at, (list, tuple)) and len(at) == 2:
-        return f"map {at[0]} {at[1]}"
-    if isinstance(at, int) or (isinstance(at, str) and at and " " not in at):
-        return f"object {at}"
-    raise Failed(f"not a thing or place: {at!r}")
-
-
-THING = re.compile(r"(\w+) (\S+) (\d+) of kingdom (\d+) at (\S+) (\S+)(?:, (.*))?")
-
-
-def described(section, said):
-    """A thing as a dict, from what `look` says of it after its section:
-    its kind, template, id, kingdom and place, then what else it says,
-    such as its health, whether it's moving and how its side stands."""
-    kind, template, id, kingdom, x, y, more = THING.fullmatch(said).groups()
-    thing = {"section": section, "mine": section == "mine", "kind": kind,
-             "template": template, "id": id, "kingdom": kingdom, "x": float(x), "y": float(y),
-             "moving": False}
-    for part in (more or "").split(", "):
-        if part == "moving":
-            thing["moving"] = True
-        elif part in ("ally", "enemy", "neutral"):
-            thing["relation"] = part
-        elif part.startswith("health "):
-            thing["health"] = float(part.removeprefix("health ").rstrip("%"))
-        elif part.endswith(" units"):
-            thing["units"] = int(part.removesuffix(" units"))
-        elif part.startswith("last seen "):
-            thing["last_seen"] = float(part.removeprefix("last seen "))
-    return thing
+def ident(named):
+    """The id a thing's name is, or None for a template."""
+    if isinstance(named, int):
+        return named
+    return int(named) if isinstance(named, str) and named.isdigit() else None
 
 
 def slug(name):
@@ -593,22 +568,29 @@ def free_port():
 
 
 def connect(port, game):
-    """Connects once the game's console answers in a match."""
+    """Connects once the game's driving port answers in a match."""
     deadline = time.monotonic() + 180
     while time.monotonic() < deadline:
         if game.poll() is not None:
             raise Failed(f"the game ended before the match began ({game.returncode})")
         try:
-            console = Console(port)
+            driven = Port(port)
         except OSError:
             time.sleep(0.2)
             continue
-        while "only during a match" in console.ask("outcome"):
+        while True:
+            try:
+                driven.ask("outcome")
+                return driven
+            except Closed:
+                raise
+            except Failed as e:
+                if e.kind != "not_in_match":
+                    raise
             if time.monotonic() > deadline or game.poll() is not None:
                 raise Failed("the game never started the match")
             time.sleep(0.2)
-        return console
-    raise Failed("the game's console never answered")
+    raise Failed("the game's driving port never answered")
 
 
 # The requests stdin can make: Match's, by name.
@@ -637,6 +619,8 @@ def serve(match, lines, out):
             answer = {"ended": match.ended}
         except (Failed, TypeError, ValueError, AttributeError) as e:
             answer = {"error": str(e)}
+            if isinstance(e, Failed) and e.refused:
+                answer["refused"] = e.refused
         print(json.dumps(answer), file=out, flush=True)
         if "ended" in answer:
             return

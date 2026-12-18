@@ -56,6 +56,29 @@ pub(crate) fn look_at(world: &mut World, args: &[&str]) -> Reply {
     })
 }
 
+/// Where the camera points, how far it's zoomed in and whether the map's
+/// script is moving it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub(crate) struct View {
+    pub(crate) at: [f32; 2],
+    pub(crate) zoom: f32,
+    pub(crate) panning: bool,
+}
+
+/// The match's [`View`], if it has a camera.
+pub(super) fn view(world: &mut World) -> Option<View> {
+    let panning = panning(world);
+    let mut cameras = world.query::<&RtsCamera>();
+    let cam = cameras.single(world).ok()?;
+    let (near, far) = cam.distances();
+    Some(View {
+        at: map_point(cam.focus),
+        // Evenly in ratio, as the mouse wheel zooms.
+        zoom: (cam.distance / far).ln() / (near / far).ln(),
+        panning,
+    })
+}
+
 /// Whether the map's script is moving the view.
 fn panning(world: &World) -> bool {
     let player = world.get_resource::<crate::Local>().and_then(|l| l.0);

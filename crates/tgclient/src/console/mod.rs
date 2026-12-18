@@ -2,15 +2,14 @@
 //! the game's own style, which `--exec` also reads from files. A line holds
 //! commands split by `;`, each a case-insensitive verb and its words, with
 //! "quotes" around a word that has spaces; `#` or `//` makes the rest of a
-//! line a comment. An id, of a thing on the map, a kingdom or a trigger, is
-//! `@` and its number, as the console writes it, and never a bare number,
-//! which is an amount or a place. `help` lists the verbs. [`crate::remote`] takes lines
-//! from a socket too.
+//! line a comment. `help` lists the verbs.
 //!
 //! Commands run in turn, each once the one before has finished: a
 //! screenshot is on disk, and the screen a click or a key leads to is up.
+//! The [driving port](remote)'s requests take their turns among them.
 
 mod camera;
+mod driving;
 mod interface;
 mod look;
 mod parse;
@@ -26,7 +25,7 @@ pub(crate) use parse::{commands, complete};
 pub(crate) use verbs::run_command;
 
 use std::collections::VecDeque;
-use std::sync::mpsc::SyncSender;
+use std::sync::mpsc::Sender;
 
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
@@ -114,8 +113,9 @@ pub struct Console {
     recall: Option<usize>,
     /// What's left to run, in order.
     queued: VecDeque<Step>,
-    /// What a client's line has said so far, for answering it with.
-    capture: Option<String>,
+    /// How the driving port's request running went, for replying with
+    /// once the screen has settled.
+    driven: Option<Result<String, crate::drive::Refused>>,
     /// Screenshots asked for and not yet saved, which the next command
     /// waits for.
     shots: usize,
@@ -154,10 +154,6 @@ impl Console {
     fn say(&mut self, text: &str) {
         for line in text.lines() {
             info!("console: {line}");
-            if let Some(capture) = &mut self.capture {
-                capture.push_str(line);
-                capture.push('\n');
-            }
             self.lines.push_back(line.to_string());
             if self.lines.len() > SCROLLBACK {
                 self.lines.pop_front();
@@ -187,12 +183,14 @@ impl Console {
 
 /// Something to run.
 enum Step {
-    /// A line as typed or sent, with where its answer goes if a client's.
-    Line(String, Option<SyncSender<String>>),
+    /// A line as typed.
+    Line(String),
     /// A command's words, and how deep in scripts it is.
     Command(Vec<String>, usize),
-    /// Answers a client, its line's commands having finished.
-    Answer(SyncSender<String>),
+    /// A request from the driving port, with where its reply goes.
+    Drive(String, Sender<String>),
+    /// Replies to a request, once what it did has settled.
+    Reply(Sender<String>),
 }
 
 /// Queues the held scripts; added to where they start.
@@ -232,7 +230,7 @@ fn keys(mut presses: MessageReader<KeyboardInput>, mut console: ResMut<Console>)
                 if console.history.last() != Some(&line) {
                     console.history.push(line.clone());
                 }
-                console.queued.push_back(Step::Line(line, None));
+                console.queued.push_back(Step::Line(line));
             }
             KeyCode::ArrowUp => {
                 let back = match console.recall {
@@ -280,8 +278,8 @@ pub(crate) fn run(world: &mut World) {
     if let Some(remote) = world.get_resource::<Remote>() {
         let asked = remote.take();
         let mut console = world.resource_mut::<Console>();
-        for (line, answer) in asked {
-            console.queued.push_back(Step::Line(line, Some(answer)));
+        for (line, out) in asked {
+            console.queued.push_back(Step::Drive(line, out));
         }
     }
     // A frame after they went down, so they were seen held together. A
@@ -318,6 +316,9 @@ pub(crate) fn run(world: &mut World) {
     if console.shots > 0 && now - console.shot_asked > SHOT_WAIT {
         console.shots = 0;
         console.say("screenshot: no frame came to save");
+        if let Some(driven) = &mut console.driven {
+            *driven = Err("no frame came to save".into());
+        }
     }
     // Nor while a map loads, when what most commands are about isn't there,
     // nor until the match's interface is laid out: only those about what's
@@ -334,7 +335,11 @@ pub(crate) fn run(world: &mut World) {
     }
     if let Some(click) = console.click.take() {
         if let Err(e) = click.press(world) {
-            fail(world, &format!("mouse: {e}"));
+            let mut console = world.resource_mut::<Console>();
+            match console.driven.is_some() {
+                true => console.driven = Some(Err(e)),
+                false => fail(world, &format!("mouse: {e}")),
+            }
         }
         return;
     }
@@ -353,19 +358,22 @@ fn run_queued(world: &mut World, loading: bool) {
             break;
         };
         match step {
-            Step::Line(line, answer) => {
+            Step::Line(line) => {
                 console.say(&format!("] {line}"));
-                if let Some(answer) = answer {
-                    console.capture = Some(String::new());
-                    console.queued.push_front(Step::Answer(answer));
-                }
                 for words in commands(&line).into_iter().rev() {
                     console.queued.push_front(Step::Command(words, 0));
                 }
             }
             Step::Command(words, depth) => run_command(world, &words, depth),
-            Step::Answer(answer) => {
-                let _ = answer.send(console.capture.take().unwrap_or_default());
+            Step::Drive(line, out) => {
+                info!("drive: {line}");
+                console.queued.push_front(Step::Reply(out));
+                let driven = driving::run(world, &line);
+                world.resource_mut::<Console>().driven = Some(driven);
+            }
+            Step::Reply(out) => {
+                let replied = console.driven.take().unwrap_or(Ok("null".into()));
+                let _ = out.send(driving::reply(replied));
             }
         }
     }
@@ -392,9 +400,10 @@ fn runs_while_loading(step: &Step) -> bool {
         _ => false,
     };
     match step {
-        Step::Line(line, _) => commands(line).iter().all(on_screen),
+        Step::Line(line) => commands(line).iter().all(on_screen),
         Step::Command(words, _) => on_screen(words),
-        Step::Answer(_) => true,
+        Step::Drive(line, _) => driving::Request::parse(line).is_ok_and(|r| r.on_screen()),
+        Step::Reply(_) => true,
     }
 }
 
@@ -462,7 +471,7 @@ fn show(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc::sync_channel;
+    use std::sync::mpsc::channel;
     use std::time::Duration;
 
     use tgrender::shot::Taken;
@@ -477,7 +486,7 @@ mod tests {
         console.settling = 1;
         assert!(console.busy());
         console.settling = 0;
-        console.queued.push_back(Step::Line("echo a".into(), None));
+        console.queued.push_back(Step::Line("echo a".into()));
         assert!(console.busy());
         console.until = Some(1.0);
         assert!(!console.busy());
@@ -495,7 +504,7 @@ mod tests {
 
     fn enter(world: &mut World, line: &str) {
         let mut console = world.resource_mut::<Console>();
-        console.queued.push_back(Step::Line(line.into(), None));
+        console.queued.push_back(Step::Line(line.into()));
     }
 
     fn said(world: &World) -> Vec<&str> {
@@ -591,17 +600,29 @@ mod tests {
     }
 
     #[test]
-    fn a_client_is_answered_once_its_screenshot_is_saved() {
+    fn a_request_is_replied_to_once_the_screen_has_settled() {
         let mut world = console();
-        let (tx, rx) = sync_channel(1);
-        let line = Step::Line("screenshot a.png; echo after".into(), Some(tx));
-        world.resource_mut::<Console>().queued.push_back(line);
+        let (tx, rx) = channel();
+        let asked = Step::Drive(r#"{"request":"key","key":"esc"}"#.into(), tx);
+        world.resource_mut::<Console>().queued.push_back(asked);
+        for _ in 0..=SETTLE_FRAMES {
+            run(&mut world);
+            assert!(rx.try_recv().is_err(), "still settling");
+        }
+        run(&mut world);
+        assert_eq!(rx.try_recv().unwrap(), r#"{"ok":null}"#);
+    }
+
+    #[test]
+    fn a_screenshot_holds_the_next_command_until_it_is_saved() {
+        let mut world = console();
+        enter(&mut world, "screenshot a.png; echo after");
         run(&mut world);
         run(&mut world);
-        assert!(rx.try_recv().is_err(), "the file isn't written yet");
+        assert!(said(&world).is_empty(), "the file isn't written yet");
         world.trigger(Taken(Ok("a.png".into())));
         run(&mut world);
-        assert_eq!(rx.try_recv().unwrap(), "saved a.png\nafter\n");
+        assert_eq!(said(&world), ["saved a.png", "after"]);
     }
 
     #[test]
@@ -652,7 +673,7 @@ mod tests {
             "# Console commands\n\n\
              <!-- Written from the verbs in crates/tgclient/src/console/verbs.rs by the \
              docs_list_the_verbs test; run it with UPDATE_DOCS=1 to rewrite. -->\n\n\
-             How lines are written, and how scripts and a port feed them in, is in \
+             How lines are written, and how scripts feed them in, is in \
              [the console module](../crates/tgclient/src/console/mod.rs). Words in \
              [brackets] are optional, and (a | b) means either.\n\n\
              - **Original**: the original games have a command of that name, though \

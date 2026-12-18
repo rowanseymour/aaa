@@ -129,7 +129,7 @@ pub(crate) const VERBS: &[Verb] = &[
         "ui",
         "",
         "lists the ids of the buttons on screen that can be pressed, which are chosen, and why any dimmed are",
-        |world, args, _| no_args(args).map(|_| ui(world)),
+        |world, args, _| no_args(args).map(|_| ui(world).text()),
     ),
     verb(
         "drag",
@@ -571,7 +571,7 @@ pub(crate) const VERBS: &[Verb] = &[
     verb(
         "look",
         "[hidden]",
-        "says what the screen tells the person playing, in sections always in the same order: the time, the camera, resources, objectives, what's been said since the last look, what's selected, the buttons, then the player's things, others' in sight and the buildings the fog shows as last seen; hidden, for developing, adds what the fog hides",
+        "says what the screen tells the person playing, in sections always in the same order: the time, the kingdom played, the camera, resources, objectives, what's been said since the last look, what's selected, the buttons, then the player's things, others' in sight and the buildings the fog shows as last seen; hidden, for developing, adds what the fog hides",
         |world, args, _| look(world, args),
     )
     .in_match(),

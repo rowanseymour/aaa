@@ -36,16 +36,17 @@ options:
   --exec <script.txt>       run a file of console commands once the match starts,
                             or from the first menu without a map; may be given
                             more than once
-  --console <port>          take console lines on a port of this machine, each
-                            answered with what the console says, then an empty line
+  --drive <port>            take requests of what a player does and sees on a
+                            port of this machine, as JSON lines, in a match no
+                            other machine shares
   --screenshot <file.png>   save a frame to a file and exit, without a window
                             or sound, once any scripts have run
   --shot-after <seconds>    with --screenshot, play that long into the match first
-  --headless                run without a window or sound, for the console to
+  --headless                run without a window or sound, for a script to
                             drive and take screenshots of
   --options <file.toml>     keep the options chosen in this file, with campaign
                             progress and saves beside it, rather than in the
-                            usual folder; runs for testing, e.g. with --console,
+                            usual folder; runs for testing, e.g. with --drive,
                             otherwise keep them in a folder of their own that
                             goes when they end
   --fog <setting>           none, explored or full: how much of the map the fog
@@ -98,7 +99,7 @@ fn take_settings(args: &mut Vec<String>) -> Vec<(String, String)> {
 pub(crate) struct Options {
     pub(crate) side: Option<usize>,
     pub(crate) scripts: Vec<String>,
-    pub(crate) console: Option<u16>,
+    pub(crate) drive: Option<u16>,
     pub(crate) screenshot: Option<String>,
     pub(crate) shot_after: f64,
     pub(crate) headless: bool,
@@ -131,7 +132,7 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
     while let Some(script) = take_option(args, "--exec")? {
         scripts.push(script);
     }
-    let console = match take_option(args, "--console")? {
+    let drive = match take_option(args, "--drive")? {
         Some(p) => Some(p.parse().ok()?),
         None => None,
     };
@@ -182,7 +183,7 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
     let settings = take_settings(args);
     // Its host set the match up.
     let hosted = side.is_some() || fog.is_some() || seed.is_some() || random.is_some();
-    if join.is_some() && (hosted || load.is_some()) {
+    if join.is_some() && (hosted || load.is_some() || drive.is_some()) {
         return None;
     }
     // A saved game keeps its own map, fog and chances.
@@ -192,7 +193,7 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
     Some(Options {
         side,
         scripts,
-        console,
+        drive,
         screenshot,
         shot_after,
         headless,
