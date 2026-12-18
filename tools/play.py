@@ -220,6 +220,7 @@ why it's dimmed, and what's on the map. Things are each a dict of kind,
         command, such as "guard", then clicks a place or thing if it takes
         one. Answers with the ids selected."""
         selected = self.select(things)
+        self._back_out(f"action.{slug(action)}")
         self._press(f"action.{slug(action)}")
         if target is not None:
             self.console.say(f"mouse left {thing(target)}")
@@ -414,8 +415,16 @@ why it's dimmed, and what's on the map. Things are each a dict of kind,
         if offered and entry not in offered:
             raise Failed(f"{menu} offers no {entry}; it offers {', '.join(offered)}")
         if not offered:
+            self._back_out(menu)
             self._press(menu)
         self._press(f"{menu}.{entry}", afford=True)
+
+    def _back_out(self, button):
+        """Backs out of a menu left open, as a player would, when the button
+        wanted isn't on the page shown."""
+        buttons = self._buttons()
+        if button not in buttons and "action.cancel" in buttons:
+            self.console.say("click action.cancel")
 
     def _short(self):
         """Whether what the hovered button buys would leave money short."""

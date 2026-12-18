@@ -513,9 +513,8 @@ pub fn name_slots(
     slots: Query<(Entity, &Slot, Option<&crate::ui::ButtonId>)>,
     mut commands: Commands,
 ) {
-    if !shown.is_changed() {
-        return;
-    }
+    // Every frame, not only when the grid changes, so that a grid a HUD
+    // spawns afresh is named too.
     for (id, slot, called) in &slots {
         match (&shown.names[slot.0], called) {
             (Some(name), Some(called)) if *name == called.0 => {}
