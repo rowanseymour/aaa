@@ -37,8 +37,8 @@ text = '''Room to unpack is the room-to-stand check in [objects](objects.toml), 
 
 [[topic.rule]]
 id = "units-under-unpack"
-tags = ["code"]
-text = '''Once the truck has reached its spot, units never refuse the unpack, whoever's they are and whenever they got there, those that walked in after the order was given included. Only the aim refuses units, and only enemy ones ([Unpack aim](#unpack-aim)). Nothing happens to units standing where the building appears: they aren't moved, harmed or warned, and stand inside its footprint until they next move, when they drive out of it in any direction ([movement](movement.toml#already-overlapping-ignored)).'''
+tags = ["code", "game"]
+text = '''Once the truck has reached its spot, units never refuse the unpack, whoever's they are and whenever they got there, those that walked in after the order was given included. Only the aim refuses units, and only enemy ones ([Unpack aim](#unpack-aim)). Units can still keep a lone truck from reaching its spot, which it must get within 0.1 of; one that can't get there gives up with "Cannot unpack" ([movement](movement.toml#lone-truck-unpacks)). Units already standing still there are no such hindrance: the truck drives in among them and unpacks ([movement](movement.toml#ignored-units)). Units still arriving can be: a truck sent to unpack, with a regiment then sent to the same spot and getting there first, stopped short among the regiment's vehicles and gave up with "Cannot unpack" and the error sound, while a second truck sent among the regiment once it stood there unpacked on top of it. Nothing happens to units standing where the building appears: they aren't moved, harmed or warned, and stand inside its footprint until they next move, when they drive out of it in any direction ([movement](movement.toml#already-overlapping-ignored)).'''
 
 [[topic.rule]]
 id = "scenery-never-refuses"
@@ -102,8 +102,8 @@ text = '''An unpack order (Unpack, `unpack`) sends a truck, or the regiment it l
 id = "unpack-aim"
 tags = ["code", "game"]
 text = '''
-Unpack is aimed with the same placement preview as Build, for the building the truck unpacks into, and the place is valid by the same tests ([construction](construction.toml#valid-place)): the building's shape padded, buildings counting against it, and units only when they're enemies of the player in sight ([construction](construction.toml#building-padding)). So the player's own and allied units, the truck itself among them, never refuse the aim, while an enemy tank within 2 of the building's edge does. A Supply Depot aimed over the player's own Division HQ truck is taken, and unpacks with the truck parked inside it.
-- A click on a refused place does nothing and nothing is ordered, as for Build ([construction](construction.toml#placement-click)).
+Unpack is aimed with the same placement preview as Build, for the building the truck unpacks into, and the place is valid by the same tests ([construction](construction.toml#valid-place)): the building's shape padded, buildings counting against it, and units only when they're enemies of the player in sight ([construction](construction.toml#building-padding)). So the player's own and allied units, the truck itself among them, never refuse the aim, while an enemy tank within 2 of the building's edge does. A Supply Depot aimed over the player's own Division HQ truck is taken, and unpacks with the truck parked inside it, while the same Supply Depot aim over an enemy supply truck in sight is refused, and is taken again on that spot once the truck has driven off.
+- A click on a refused place does nothing and nothing is ordered, with no sound or message, as for Build ([construction](construction.toml#placement-click)).
 - The place isn't tested again until the truck gets there, and then by the unpack's own test, in which units don't count at all ([units-under-unpack](#units-under-unpack)). What has filled the place since the order, such as a building, only shows there, as "Cannot unpack" (below).
 '''
 
@@ -599,6 +599,6 @@ by = "analysis"
 asked = 2026-11-13
 
 [[open]]
-q = '''Do enemy units in sight refuse the Unpack aim, as the rules here say, while your own don't (seen in the game)? And while Unpack or Build is being aimed, pointing straight at a unit or building leaves the preview where it last was: what does a click there do? Check both in the game.'''
+q = '''While Unpack or Build is being aimed, pointing straight at a unit or building leaves the preview where it last was: what does a click there do? Check in the game.'''
 by = "implementer"
 asked = 2026-12-18
