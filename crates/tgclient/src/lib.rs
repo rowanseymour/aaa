@@ -286,8 +286,8 @@ pub(crate) struct Nickname(pub(crate) String);
 #[derive(Resource, Clone, Copy, PartialEq, Default)]
 pub(crate) struct NicknameSet(pub(crate) bool);
 
-/// Whether the console's verbs for developing the game may run, as asked
-/// on the command line.
+/// Whether the console's verbs for developing the game, and the driving
+/// port's cheats, may run, as asked on the command line.
 #[derive(Resource, Clone, Copy, Default)]
 pub(crate) struct Dev(pub(crate) bool);
 

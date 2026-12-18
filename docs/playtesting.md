@@ -66,7 +66,8 @@ lines of JSON, so anything else can, the model's loop included. It's Python beca
 - It changes without rebuilding the game.
 
 The match ends, and `tools/play.py` with it, when `outcome` says it's over, when the game time
-set for the map runs out, on a crash, or once a unit is stuck. A run that doesn't end with the
+set for the map runs out, on a crash, or once a unit is stuck, which it tells from `look` alone
+unless the game takes cheats. A run that doesn't end with the
 player winning leaves a screenshot, a save and the game's log.
 
 ## 2. What the game gives it
@@ -98,8 +99,8 @@ only one HUD has, each with why.
 
 ### `look`
 
-`objects` lists everything on the map, fog or not, and it's a developing verb. A playtester
-should know only what a player would, which the `look` verb says in one reply, in sections that
+`objects` lists everything on the map, fog or not, and it's a cheat. A playtester should know
+only what a player would, which the `look` verb says in one reply, in sections that
 are always in the same order, one line per thing, so that two looks diff line by line. For
 example, trimmed:
 
@@ -120,15 +121,16 @@ known building ger_bunker 1475 of kingdom 2 at 42 148, health 40%, last seen 180
 ```
 
 - **mine**: what the player has.
-- **seen**: others' things in sight, as `select` decides what can be selected.
+- **seen**: others' things in sight, as a click decides what can be selected.
 - **known**: buildings the fog shows as they were last seen, with when.
 - **said**: what the screen has said since the last look: the message log's lines, each with
   the id of what it's about, which clicking it in the log goes to, subtitles shown only in their
   panel, and objectives as they come and change.
 - **button**: `ui` for the screen as it stands, with why each dimmed one is dimmed.
 
-`look` isn't a developing verb, since it only says what the screen already shows. `look hidden`
-adds what the fog hides, so a run's log can show what the model didn't know.
+`look` isn't a cheat, since it only says what the screen already shows. Asked for what's
+hidden, which is a cheat, it adds what the fog hides, so a run's log can show what the model
+didn't know.
 
 ### The driving interface
 
@@ -141,8 +143,12 @@ only ask what's changed. So the game serves `tools/play.py` an interface of its 
   for the screen to settle, as its lines do. The console itself isn't served on a port.
 - **What it offers**: only what a player has. Pressing buttons and clicking the map, what the
   screen shows (`look` and `ui`), and pausing and playing on until real-time play drops them,
-  with whether the match is over and what's stuck. Nothing skips the interface or sees through
-  the fog, so a playtester can't cheat by mistake.
+  with whether the match is over. Nothing skips the interface or sees through the fog, so a
+  playtester can't cheat by mistake.
+- **Cheats**: with `--dev`, it also takes requests for building a scenario, such as raising
+  things anywhere for any side, seeing through the fog, playing as another side, deciding the
+  match and saying what's stuck, for working on a feature or a bug. Without it, each is refused
+  as a cheat, so a playtest that proves a map can be finished fairly runs without `--dev`.
 - **Replies are data**: `look` is an object, and a refusal has a kind and the reason, such as
   `{"error": "dimmed", "why": "…"}` or `{"error": "not_clear", "by": 13392}`, so neither
   `tools/play.py` nor the model reads wording to tell failures apart.
@@ -150,10 +156,9 @@ only ask what's changed. So the game serves `tools/play.py` an interface of its 
   it comes, so a run in real time hears it when a player would. They take the place of `look`'s
   *said* there.
 
-[Driving the game](driving.md) says how to use it. The console's verbs for the same things
-print the same replies as text, so `look` reads the same in either. Its verbs that skip the
-interface, such as `move` or `commission`, are for people developing the game, and for `--exec`
-files that set a test up, never the playtester's.
+[Driving the game](driving.md) says how to use it. The console keeps the original games' own
+commands, for people; where it has a verb for the same thing, such as `look`, it prints the same
+reply as text.
 
 ## 3. The model
 

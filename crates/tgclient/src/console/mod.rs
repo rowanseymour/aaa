@@ -553,24 +553,6 @@ mod tests {
     }
 
     #[test]
-    fn a_selection_is_told_to_the_match_before_the_next_command() {
-        let mut world = console();
-        world.insert_resource(State::new(Screen::Match));
-        world.insert_resource(crate::Sim(crate::orders::testing::fresh()));
-        world.init_resource::<crate::Selection>();
-        world.insert_resource(crate::Local(Some(1)));
-        world.init_resource::<crate::banners::Scenery>();
-        enter(&mut world, "select 1; echo after");
-        run(&mut world);
-        assert!(said(&world).is_empty());
-        for _ in 0..SETTLE_FRAMES {
-            run(&mut world);
-        }
-        run(&mut world);
-        assert_eq!(said(&world), ["after"]);
-    }
-
-    #[test]
     fn only_what_is_about_the_screen_runs_while_a_match_loads() {
         let mut world = console();
         world.insert_resource(State::new(Screen::Loading));
@@ -717,9 +699,9 @@ mod tests {
     #[test]
     fn dev_verbs_run_only_with_dev() {
         let mut world = console();
-        enter(&mut world, "objects");
+        enter(&mut world, "trace");
         run(&mut world);
-        assert_eq!(said(&world), ["objects: only with --dev"]);
+        assert_eq!(said(&world), ["trace: only with --dev"]);
         world.insert_resource(crate::Dev(true));
         assert_eq!(developing(&world), Ok(()));
         let (_host, joined, _) = crate::orders::testing::joined(&[1]);

@@ -22,16 +22,14 @@ ONLY_ONE = {
 }
 
 
-# A regiment to attach to an HQ, raised where the camera starts, on the
-# player's corps, which it's moved off.
-SETUP = ["create regiment_usa_infantry"]
-
-
 def screens(match):
     """The buttons of each screen visited, by screen, in a match against
     the map's start."""
     mine = lambda: [t for t in match.look()["things"] if t["mine"]]
     corps = next(t for t in mine() if t["template"].endswith("corps"))
+    # A regiment to attach to an HQ, raised where the camera starts, on the
+    # player's corps, which it's moved off.
+    regiment = match.create("regiment_usa_infantry")["id"]
 
     def listed():
         if "formation.picker" in match._buttons():
@@ -41,7 +39,6 @@ def screens(match):
         return [b["id"] for b in match.port.ask("ui")["buttons"]]
 
     seen = {"start": listed()}
-    regiment = next(t["id"] for t in mine() if t["template"] == "regiment_usa_infantry")
     match.move([regiment], [corps["x"] + 25, corps["y"] + 25])
     match.wait(until=f"still {regiment}")
     match.recruit("regiment_usa_hq_infantry", corps["id"])
@@ -71,7 +68,7 @@ def main():
     args = parser.parse_args()
     seen = {}
     for hud in ("modern", "original"):
-        with play.Match(args.map, data=args.data, hud=hud, limit=900, script=SETUP) as match:
+        with play.Match(args.map, data=args.data, hud=hud, limit=900, dev=True) as match:
             seen[hud] = screens(match)
     differ = False
     for screen, ours in seen["modern"].items():

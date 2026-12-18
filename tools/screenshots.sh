@@ -177,11 +177,12 @@ scenes() {
 
     game stalingrad allies03_stalingrad <<'EOF'
 skipcutscene
-select 2551
+mouse left object 2551
 destroyselected
 advance 1
-select 2762
-commission regiment_rus_tank_light
+mouse left object 2762
+mouse left ui action.recruit
+mouse left ui action.recruit.regiment-rus-tank-light
 advance 4
 lookat map 30 423
 zoom 0.55
@@ -191,7 +192,7 @@ EOF
 skipcutscene
 create regiment_usa_infantry_flame 334 224
 create regiment_usa_infantry 342 226
-select $1 $2
+mouse left object $1; mouse shift-left object $2
 lookat map 336 230
 zoom 0.6
 advance 3
@@ -205,7 +206,7 @@ placementkingdom kingdom_1
 create regiment_ger_tank_heavy 330 280
 create regiment_ger_halftrack_at 342 278
 advance 4
-select $1
+mouse left object $1
 lookat map 342 289
 zoom 0.6
 EOF
@@ -218,8 +219,9 @@ mouse left ui lobby.side1.nation; mouse left ui lobby.side1.nation.nation-jpn
 mouse left ui lobby.side1.general; mouse left ui lobby.side1.general.yamamoto
 mouse left ui lobby.launch
 mouse left ui loading.continue
-select 13392
-commission regiment_jpn_hq_infantry
+mouse left object 13392
+mouse left ui action.recruit
+mouse left ui action.recruit.regiment-jpn-hq-infantry
 advance 34
 lookat map 56 377
 zoom 0.5

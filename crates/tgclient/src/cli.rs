@@ -56,7 +56,8 @@ options:
   --log <filter>            what to log, as for RUST_LOG, e.g. \"debug\" or
                             \"tgclient=debug\"; RUST_LOG still applies on top
   --dev                     let the console's verbs for developing the game run,
-                            in a match no other machine shares
+                            and the driving port take cheats, in a match no
+                            other machine shares
   <name>=<value>            a user setting, over the one User/UVars.tgi or the
                             data gives, e.g. ViewShowSubtitles=false"
     )

@@ -84,14 +84,9 @@ impl Watch {
 }
 
 /// Looks at the match after each of a frame's ticks, in a game run for
-/// developing it or driven from its port, which can ask what's stuck.
-pub(super) fn look(
-    sim: Res<Sim>,
-    dev: Option<Res<crate::Dev>>,
-    driven: Option<Res<super::Remote>>,
-    mut watch: ResMut<Watch>,
-) {
-    if dev.is_some_and(|d| d.0) || driven.is_some() {
+/// developing it, whose driving port can ask what's stuck.
+pub(super) fn look(sim: Res<Sim>, dev: Option<Res<crate::Dev>>, mut watch: ResMut<Watch>) {
+    if dev.is_some_and(|d| d.0) {
         watch.look(&sim.0);
     }
 }
@@ -141,23 +136,7 @@ pub(super) fn trace(world: &mut World, args: &[&str]) -> Reply {
     }
 }
 
-pub(super) fn stuck(world: &World, args: &[&str]) -> Reply {
-    let sim = &world.resource::<Sim>().0;
-    let units = match args {
-        [] => stuck_units(world),
-        [word] => (named(sim, word)?.into_iter())
-            .map(|u| Stuck::of(sim, u))
-            .collect(),
-        _ => return Err(usage("stuck")),
-    };
-    let lines: Vec<&str> = units.iter().map(|s| s.how.as_str()).collect();
-    Ok(match lines.is_empty() {
-        true => "nothing stuck".into(),
-        false => lines.join("\n"),
-    })
-}
-
-/// A unit stuck, or asked about: its id, its organization's, and how its
+/// A unit stuck: its id, its organization's, and how its
 /// move stands, in words.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub(crate) struct Stuck {
@@ -279,20 +258,6 @@ mod tests {
         let line = told(&sim, 0);
         assert!(line.contains(": moving at "), "{line}");
         assert!(line.ends_with("30.0 10.0; to stop at 30.0 10.0"), "{line}");
-    }
-
-    #[test]
-    fn stuck_says_how_a_unit_or_an_organizations_members_stand() {
-        let world = watching(sent());
-        assert_eq!(stuck(&world, &[]).unwrap(), "nothing stuck");
-        let sim = &world.resource::<Sim>().0;
-        let (unit, organization) = (sim.units[0].id, sim.organizations[0].id);
-        let by_unit = stuck(&world, &[&unit.to_string()]).unwrap();
-        assert!(by_unit.starts_with(&format!("unit soldier {unit} ")));
-        let by_organization = stuck(&world, &[&organization.to_string()]).unwrap();
-        assert!(by_organization.lines().any(|l| l == by_unit));
-        assert!(stuck(&world, &["999"]).is_err());
-        assert!(stuck(&world, &["squad"]).is_err());
     }
 
     #[test]
