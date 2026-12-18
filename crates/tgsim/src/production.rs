@@ -37,11 +37,16 @@ impl World {
             if self.held_up(b) {
                 continue;
             }
-            let step = self.step();
+            let (step, no_wait) = (self.step(), self.no_wait);
             let building = &mut self.buildings[b];
-            let Some(first) = building.queue.front() else {
+            let starting = building.progress == 0.0;
+            let Some(first) = building.queue.front_mut() else {
                 continue;
             };
+            // Its time is fixed as it starts: script-commands#no-wait-cheat.
+            if starting && no_wait {
+                first.seconds = crate::cheats::NO_WAIT_SECONDS;
+            }
             building.progress += step;
             if building.progress < first.seconds {
                 continue;

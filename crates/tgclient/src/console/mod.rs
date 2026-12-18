@@ -116,14 +116,36 @@ pub struct Console {
     pub(crate) strict: bool,
     /// Scripts held until a match starts, or the first menu is up.
     scripts: Vec<String>,
-    /// Who owns what `create` raises; the player's kingdom if `None`.
-    placement: Option<u32>,
 }
+
+/// The cheats a game takes: script-commands#cheat-words.
+#[derive(Resource, Default, Clone)]
+pub struct Cheats {
+    /// Each cheat's word in this game, with the long name of the verb it
+    /// runs, e.g. `("enigma", "fog")`.
+    pub words: &'static [(&'static str, &'static str)],
+    /// Whether the game's settings allow them, its `AllowCheats`.
+    pub allowed: bool,
+}
+
+/// What's logged when the game's `DevMode` setting is asked to change,
+/// which stays off, `--dev` standing in for it:
+/// script-commands#devmode-locked.
+pub(crate) const DEV_MODE_OFF: &str = "DevMode = false";
 
 impl Console {
     /// Runs a script once [`start_scripts`] says to.
     pub fn exec_on_start(&mut self, path: &str) {
         self.scripts.push(path.to_string());
+    }
+
+    /// Runs the cheat a line sent from the chat bar gives, if it gives one:
+    /// script-commands#chat-runs-cheats.
+    pub(crate) fn chatted(&mut self, line: &str) {
+        let words: Vec<String> = line.split_whitespace().map(String::from).collect();
+        if !words.is_empty() {
+            self.queued.push_back(Step::Chatted(words));
+        }
     }
 
     fn say(&mut self, text: &str) {
@@ -164,6 +186,8 @@ enum Step {
     Drive(String, Sender<String>),
     /// Replies to a request, once what it did has settled.
     Reply(Sender<String>),
+    /// A line sent from the chat bar, which runs only a cheat.
+    Chatted(Vec<String>),
 }
 
 /// Queues the held scripts; added to where they start.
@@ -261,6 +285,12 @@ fn run_queued(world: &mut World, loading: bool) {
         };
         match step {
             Step::Command(words, depth) => run_command(world, &words, depth),
+            // Anything else is only chat.
+            Step::Chatted(words) => {
+                if verbs::cheat_word(world, &words[0]).is_some() {
+                    run_command(world, &words, 0);
+                }
+            }
             Step::Drive(line, out) => {
                 info!("drive: {line}");
                 console.queued.push_front(Step::Reply(out));
@@ -295,6 +325,7 @@ fn runs_while_loading(step: &Step) -> bool {
         Step::Command(words, _) => on_screen(words),
         Step::Drive(line, _) => driving::Request::parse(line).is_ok_and(|r| r.on_screen()),
         Step::Reply(_) => true,
+        Step::Chatted(_) => false,
     }
 }
 
@@ -469,10 +500,7 @@ mod tests {
         world.resource_mut::<Console>().strict = true;
         enter(&mut world, "nosuchverb; echo after");
         run(&mut world);
-        assert_eq!(
-            said(&world),
-            ["nosuchverb: no such command; help lists them"]
-        );
+        assert_eq!(said(&world), ["Unknown command: nosuchverb"]);
         let exits: Vec<AppExit> = world.resource_mut::<Messages<AppExit>>().drain().collect();
         assert_eq!(exits, [AppExit::error()]);
     }
@@ -504,14 +532,19 @@ mod tests {
              `--exec` and `exec` name. How lines are written is in \
              [the console module](../crates/tgclient/src/console/mod.rs). Words in \
              [brackets] are optional, and (a | b) means either. **Match** marks those \
-             only during a match.\n",
+             only during a match. One that can't run is unknown, as \
+             [the original's](spec/script-commands.toml#refused-silently) are.\n",
         );
         let tick = |on: bool| if on { "✓" } else { "" };
         let dev = DEV_ONLY.trim_start_matches("; ");
         for (heading, dev_only) in [("Playing", false), ("Developer Only", true)] {
             page += &format!("\n## {heading}\n\n");
             if dev_only {
-                page += &format!("These run {dev}.\n\n");
+                page += &format!(
+                    "These run {dev}. A cheat's long name, such as `fog`, also needs \
+                     what [the cheats](spec/script-commands.toml#cheats-allowed) need, \
+                     which the game's own word for it runs with no `--dev`.\n\n"
+                );
             }
             page += "| Command | What it does | Match |\n|---|---|:-:|\n";
             for v in VERBS.iter().filter(|v| v.dev == dev_only) {
@@ -539,19 +572,101 @@ mod tests {
         }
     }
 
-    #[test]
-    fn dev_verbs_run_only_with_dev() {
+    /// A match whose settings allow cheats, played here alone.
+    fn cheatable() -> World {
         let mut world = console();
-        enter(&mut world, "fog");
+        world.insert_resource(State::new(Screen::Match));
+        world.init_resource::<crate::fog::Fog>();
+        world.insert_resource(Cheats {
+            words: &[("enigma", "fog")],
+            allowed: true,
+        });
+        world
+    }
+
+    fn lifted(world: &World) -> bool {
+        world.resource::<crate::fog::Fog>().lifted
+    }
+
+    #[test]
+    fn dev_verbs_are_unknown_without_dev() {
+        let mut world = cheatable();
+        enter(&mut world, "fog; playerkingdom; help fog");
         run(&mut world);
-        assert_eq!(said(&world), ["fog: only with --dev"]);
+        assert_eq!(
+            said(&world),
+            [
+                "Unknown command: fog",
+                "Unknown command: playerkingdom",
+                "help: Unknown command"
+            ]
+        );
         world.insert_resource(crate::Dev(true));
         assert_eq!(developing(&world), Ok(()));
+        enter(&mut world, "fog");
+        run(&mut world);
+        assert!(lifted(&world));
         let (_host, joined, _) = crate::orders::testing::joined(&[1]);
         world.insert_resource(joined);
         assert_eq!(
             developing(&world),
             Err("only in a match no other machine shares".into())
         );
+    }
+
+    #[test]
+    fn a_cheat_word_runs_only_in_a_single_player_match_that_allows_cheats() {
+        let mut world = cheatable();
+        enter(&mut world, "ENIGMA");
+        run(&mut world);
+        assert!(lifted(&world));
+        assert!(verbs::help(&world, &[]).unwrap().contains("enigma"));
+        world.resource_mut::<Cheats>().allowed = false;
+        enter(&mut world, "enigma");
+        run(&mut world);
+        assert!(lifted(&world), "AllowCheats is off");
+        assert_eq!(said(&world), ["Unknown command: enigma"]);
+        world.resource_mut::<Cheats>().allowed = true;
+        let (_host, joined, _) = crate::orders::testing::joined(&[1]);
+        world.insert_resource(joined);
+        assert!(
+            verbs::available(&world, "enigma").is_none(),
+            "a multiplayer match takes no cheats"
+        );
+        assert!(!verbs::help(&world, &[]).unwrap().contains("enigma"));
+    }
+
+    #[test]
+    fn a_cheat_word_is_unknown_outside_a_match() {
+        let mut world = cheatable();
+        world.insert_resource(State::new(Screen::MainMenu));
+        enter(&mut world, "enigma; lookat");
+        run(&mut world);
+        assert_eq!(
+            said(&world),
+            ["Unknown command: enigma", "Unknown command: lookat"]
+        );
+    }
+
+    #[test]
+    fn the_chat_bar_runs_cheats_and_nothing_else() {
+        let mut world = cheatable();
+        world.init_resource::<Messages<AppExit>>();
+        world.resource_mut::<Console>().chatted("echo hi");
+        world.resource_mut::<Console>().chatted("quit");
+        world.resource_mut::<Console>().chatted("enigma");
+        run(&mut world);
+        assert!(lifted(&world));
+        assert!(said(&world).is_empty());
+        let exits = world.resource_mut::<Messages<AppExit>>().drain().count();
+        assert_eq!(exits, 0);
+    }
+
+    #[test]
+    fn the_dev_mode_setting_stays_off() {
+        let mut world = console();
+        enter(&mut world, "set DevMode true; toggleuvar devmode");
+        run(&mut world);
+        assert_eq!(said(&world), [DEV_MODE_OFF, DEV_MODE_OFF]);
     }
 }

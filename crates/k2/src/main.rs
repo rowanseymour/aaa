@@ -10,5 +10,14 @@ fn main() -> ExitCode {
         tag: "k2",
         example_map: "(1v1)Battleground",
         version: env!("CARGO_PKG_VERSION"),
+        // script-commands#cheat-words.
+        cheats: &[
+            ("lasik", "fog"),
+            ("gimme", "money"),
+            ("victoryismine", "win"),
+            ("wasted", "lose"),
+            ("knowitall", "experience"),
+            ("impatient", "nowait"),
+        ],
     })
 }

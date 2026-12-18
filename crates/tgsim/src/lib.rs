@@ -14,6 +14,7 @@ mod badges;
 mod bombard;
 mod bumping;
 mod capture;
+mod cheats;
 mod combat;
 mod commands;
 mod companies;
@@ -103,6 +104,7 @@ pub use attach::Hq;
 pub use badges::Badge;
 pub use bombard::{Bombardment, Shelled};
 pub use bumping::Blocker;
+pub use cheats::Cheat;
 pub use combat::{ShotAt, Struck, UseKind};
 pub use computer::{Batch, ComputerPlayer, Gap, Idle, Pacing, Planner, Turns};
 pub use dealt::{Dealing, Dealt};
@@ -342,6 +344,8 @@ pub struct World {
     pub operated: Vec<Operated>,
     /// The game time each side whose minimap has its fog lifted has it until.
     pub reveals: BTreeMap<u32, f32>,
+    /// Whether the no-waiting cheat is on, for every side.
+    pub no_wait: bool,
     /// Strikes on their way.
     pub incoming: Vec<Incoming>,
     /// Ground sides are shown for a while.
@@ -1835,6 +1839,8 @@ pub enum Command {
     /// As [`Command::GuardPiece`] on the flare with this id: beside the
     /// thing it's on, or at its spot, until the flare goes.
     GuardFlare { organization: usize, flare: u32 },
+    /// A cheat, on the side giving it.
+    Cheat(Cheat),
 }
 
 impl Building {
@@ -2203,7 +2209,7 @@ impl Sides {
 
 digest!(World {
     organizations, units, buildings, props, deliveries, boats, yards, sorties, next_wave, cleared, technologies, lost, objectives, fates, over,
-    groups, next_group, last_groups, holdings, settlements, treasuries, commanders, pools, triggers, operated, reveals, incoming, watches, summoned, flares, fog, steps, time, speed, loaded, flying, told, landings, numbers, next_id,
+    groups, next_group, last_groups, holdings, settlements, treasuries, commanders, pools, triggers, operated, reveals, no_wait, incoming, watches, summoned, flares, fog, steps, time, speed, loaded, flying, told, landings, numbers, next_id,
     next_commission, rng, sides, badges,
 } skip {
     // Fixed by the map and the game's data.

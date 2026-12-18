@@ -283,14 +283,18 @@ pub fn hide_scenery(
 }
 
 /// Lifts or lays the fog over the screen when asked, as the developer key
-/// does, where cheats are allowed.
+/// does, with `--dev` where cheats are allowed: script-commands#dev-only.
 pub fn cheat(
     mut intents: MessageReader<crate::intent::Intent>,
     orders: Res<crate::Orders>,
+    dev: Option<Res<crate::Dev>>,
+    cheats: Option<Res<crate::console::Cheats>>,
     mut fog: ResMut<Fog>,
 ) {
-    // A multiplayer match isn't the game's to cheat at.
-    if crate::intent::asked(&mut intents, "Fog") && !orders.multiplayer() {
+    let asked = crate::intent::asked(&mut intents, "Fog");
+    let dev = dev.is_some_and(|d| d.0);
+    let allowed = cheats.is_some_and(|c| c.allowed);
+    if asked && dev && allowed && !orders.multiplayer() {
         fog.lifted = !fog.lifted;
     }
 }

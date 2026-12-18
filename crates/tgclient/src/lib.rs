@@ -164,6 +164,9 @@ pub struct Program {
     pub example_map: &'static str,
     /// The program's version, shown on the main menu.
     pub version: &'static str,
+    /// The words the game's players give its cheats by, each with the long
+    /// name of the script command it runs, as [`console::Cheats`] has them.
+    pub cheats: &'static [(&'static str, &'static str)],
 }
 
 /// How our interface looks for the game, from this project's own data
@@ -291,18 +294,15 @@ pub(crate) struct NicknameSet(pub(crate) bool);
 #[derive(Resource, Clone, Copy, Default)]
 pub(crate) struct Dev(pub(crate) bool);
 
-/// Whether the game's own `DevMode` user setting is on, as the hotkeys
-/// toggle it: off at first.
-#[derive(Resource, Clone, Copy, Default)]
-pub(crate) struct DevMode(pub(crate) bool);
-
-/// What the hotkeys name toggling [`DevMode`].
+/// What the hotkeys name toggling the game's `DevMode` setting, which
+/// [`Dev`] stands in for: script-commands#devmode-locked.
 pub(crate) const TOGGLE_DEV_MODE: &str = "ToggleUVar DevMode";
 
-/// Turns [`DevMode`] on or off when asked.
-fn toggle_dev_mode(mut intents: MessageReader<intent::Intent>, mut dev_mode: ResMut<DevMode>) {
+/// Says the `DevMode` setting stays off when asked to toggle it, as the
+/// retail games do.
+fn toggle_dev_mode(mut intents: MessageReader<intent::Intent>) {
     if intent::asked(&mut intents, TOGGLE_DEV_MODE) {
-        dev_mode.0 = !dev_mode.0;
+        info!("{}", console::DEV_MODE_OFF);
     }
 }
 
@@ -662,7 +662,11 @@ pub fn run(program: Program) -> ExitCode {
         .insert_resource(Nickname(name))
         .insert_resource(set)
         .insert_resource(Seed(seed))
-        .insert_resource(Dev(dev));
+        .insert_resource(Dev(dev))
+        .insert_resource(console::Cheats {
+            words: program.cheats,
+            allowed: game.allow_cheats(),
+        });
     plays(&mut app);
     if let Some(remote) = remote {
         app.insert_resource(remote);
@@ -836,7 +840,6 @@ fn plays(app: &mut App) {
         .init_per_match::<actions::Page>()
         .init_per_match::<actions::AimedFor>()
         .init_per_match::<formations::Formations>()
-        .init_resource::<DevMode>()
         .add_plugins((
             ui::UiPlugin,
             confirm::ConfirmPlugin,
@@ -1209,23 +1212,6 @@ mod tests {
                 panic!("{label:?}: {e}");
             }
         }
-    }
-
-    #[test]
-    fn the_dev_mode_hotkey_turns_dev_mode_on_and_off() {
-        let mut app = App::new();
-        app.add_message::<intent::Intent>()
-            .init_resource::<DevMode>()
-            .add_systems(Update, toggle_dev_mode);
-        let toggled = |app: &mut App| {
-            app.world_mut()
-                .write_message(intent::Intent::from(TOGGLE_DEV_MODE));
-            app.update();
-            app.world().resource::<DevMode>().0
-        };
-        assert!(!app.world().resource::<DevMode>().0);
-        assert!(toggled(&mut app));
-        assert!(!toggled(&mut app));
     }
 
     /// A side a person may play, on no team.

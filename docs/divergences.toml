@@ -485,6 +485,16 @@ why = '''For testing, and for scripts and agents to play.'''
 see = ["docs/driving.md"]
 
 [[group.divergence]]
+id = "dev-switch"
+title = "Developer commands with --dev"
+kind = "addition"
+plays-out = "same"
+rules = ["script-commands#dev-only", "script-commands#devmode-locked"]
+text = '''The developer commands, and the hotkeys bound for developers, run with `--dev`, which stands in for the original's `DevMode` setting that its retail builds keep off. They never run in a match another machine shares, whatever the player's name.'''
+why = '''For developing this project, without changing or seeing through a real match.'''
+see = ["docs/script-commands.md"]
+
+[[group.divergence]]
 id = "fog-override"
 title = "Fog of war override"
 kind = "addition"

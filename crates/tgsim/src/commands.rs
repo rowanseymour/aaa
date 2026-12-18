@@ -157,7 +157,7 @@ impl World {
             Command::Escort { base, .. } => self.may_set_escort(player, base),
             Command::Heard { ref command } => self.may_hear(command),
             Command::CutsceneEnded { ref video } => self.may_end_cutscene(video),
-            Command::Ability { .. } => Ok(()),
+            Command::Ability { .. } | Command::Cheat(_) => Ok(()),
             Command::Select { ref pieces } => self.may_select(pieces),
             Command::Flare {
                 ref command,
@@ -413,6 +413,7 @@ impl World {
                 ability,
                 target,
             } => self.tell_ability(thing, &ability, target),
+            Command::Cheat(cheat) => self.cheat(player, cheat),
             Command::Select { pieces } => {
                 self.may_select(&pieces)?;
                 self.triggers.selected.insert(player, pieces);

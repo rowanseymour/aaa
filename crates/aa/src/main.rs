@@ -10,5 +10,14 @@ fn main() -> ExitCode {
         tag: "aa",
         example_map: "allies10_berlin",
         version: env!("CARGO_PKG_VERSION"),
+        // script-commands#cheat-words.
+        cheats: &[
+            ("enigma", "fog"),
+            ("swissbank", "money"),
+            ("veday", "win"),
+            ("isurrender", "lose"),
+            ("fieldpromotion", "experience"),
+            ("rosieriveter", "nowait"),
+        ],
     })
 }

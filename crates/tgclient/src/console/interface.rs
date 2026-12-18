@@ -355,8 +355,8 @@ fn setting(world: &mut World, name: &str, on: Option<bool>) -> Reply {
         let mut numbers = world.resource_mut::<crate::effects::DamageNumbers>();
         numbers.0 = on.unwrap_or(!numbers.0);
     } else if name.eq_ignore_ascii_case("DevMode") {
-        let mut dev_mode = world.resource_mut::<crate::DevMode>();
-        dev_mode.0 = on.unwrap_or(!dev_mode.0);
+        // script-commands#devmode-locked: --dev stands in for it.
+        return Ok(super::DEV_MODE_OFF.into());
     } else {
         return Err(format!("can't set {name}"));
     }
