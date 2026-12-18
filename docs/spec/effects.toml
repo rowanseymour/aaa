@@ -28,7 +28,7 @@ The events and when they happen:
   - `ABSOLUTE_ABOVE`: health was at or below `health` and is now above it.
   - `RELATIVE_DECREASE` / `RELATIVE_INCREASE`: one change lowers or raises health by more than `health`. These also play whenever any other `WhenHealth` command of the same thing plays. Stock data doesn't use them.
   - A command without `health_trigger_type` never plays.
-- Every crossing counts, so a `WhenHealth` effect plays again each time health is repaired back above its threshold and then damaged below it. Nothing stops the earlier one, and repair doesn't put any out: `rising_flame`, `smoke_oil` and the like are permanent, and no stock command stops them (none uses `ABSOLUTE_ABOVE`). So a building burning from its stored damage ([stored-damage-effects](#stored-damage-effects)) keeps burning once repaired to full, and a packable building repaired and burnt again gets a second flame on each of its points (80, 60 and 20% health), and a tank repaired above 40% and hit again gets a second `smoke_tank`. Health changes while a thing is under construction trigger nothing.
+- Health changes while a thing is under construction trigger nothing. How long what they start lasts, through repair: [health-effects-last](#health-effects-last).
 - `WhenHealth` commands are inherited like the others, and a thing's own add to its templates' (see [data](data.toml)). In stock data they come almost all from templates:
   - Vehicles (tanks, halftracks, jeeps, trucks, HQ trucks): `smoke_tank` at 40%, and at 0 debris sized to the vehicle (`light_tank_debris`, `medium_tank_debris` or `heavy_tank_debris`).
   - Aircraft: `airplane_engine_smoke` at 80%, `airplane_engine_fire` at 60%, `plane_disable` at 0.
@@ -42,6 +42,37 @@ The events and when they happen:
 - Animations, dying and portals: [animation-events](#animation-events).
 - `View` `WhenCreated` (lights, flags), `WhenConstructed` (window lights, a ship's flag: [below](#when-constructed)) and `WhenDestroyed` (building collapse).
 '''
+
+[[topic.rule]]
+id = "health-effects-last"
+tags = ["code", "data"]
+text = '''
+What a `WhenHealth` command starts lasts until its thing leaves the map; health coming back doesn't put it out.
+- The game stops nothing that a `WhenHealth` command started, as it does for `WhenEnter` and `WhenConstructed` ones ([game-stopped-effects](#game-stopped-effects)). Only an `FXC_StopVFX` in the data could, and no stock data stops a health effect, nor uses `ABSOLUTE_ABOVE` for anything. Every stock health effect that lasts is `permanent` (`smoke_tank`, `rising_flame`, `smoke_oil`, `smoke_bunker`, `airplane_engine_smoke` and the like); the explosions and debris play once and end by themselves.
+- So healing in supply, repair by engineers or at a building's own rate, and reaching full health all leave it burning, and so does the regiment being resupplied or reinforced: a lost member's replacement is a new unit and starts clean, but a damaged member keeps its smoke. Nor does it time out. It goes only with its thing: when the thing's remains are taken off ([combat](combat.toml#death-ability-and-remains)), or when a building packs or unpacks into a new form. A building unpacked below full health starts its own afresh, though, as if just damaged from full to the share it kept ([buildings](buildings.toml#health-across-packing)): one packed burning unpacks burning.
+- Every downward crossing counts again, however many times health has been through it before, and each makes a new effect beside those already playing: nothing checks for one of the same id. So a tank repaired above 40% and hit back to 40% or below has two `smoke_tank`s, and a third after a second repair and hit. Healing that stays at or below the threshold and damage after it start nothing, since health doesn't cross it on the way down.
+- Buildings work the same way: one burning from its stored damage ([stored-damage-effects](#stored-damage-effects)) keeps burning once repaired to full, and a packable building repaired and burnt again gets a second flame for each of its points it falls through again (80, 60 and 20% health).
+'''
+
+[[topic.rule.example]]
+given = { threshold = 0.4, health = [1.0, 0.3, 1.0] }
+then = { smoke_tank_playing = 1 }
+note = "hit to 30%, then healed to full in supply: the smoke stays"
+
+[[topic.rule.example]]
+given = { threshold = 0.4, health = [1.0, 0.3, 1.0, 0.35] }
+then = { smoke_tank_playing = 2 }
+note = "healed to full, then hit below 40% again"
+
+[[topic.rule.example]]
+given = { threshold = 0.4, health = [1.0, 0.3, 0.4, 0.2] }
+then = { smoke_tank_playing = 1 }
+note = "healed only back to 40%, then hit: no new crossing"
+
+[[topic.rule.example]]
+given = { threshold = 0.4, health = [1.0, 0.3, 0.5, 0.4] }
+then = { smoke_tank_playing = 2 }
+note = "healed to 50%, then hit to exactly 40% crosses again"
 
 [[topic.rule]]
 id = "animation-events"
