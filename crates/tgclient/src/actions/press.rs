@@ -148,7 +148,6 @@ pub struct Presser<'w, 's> {
     log: Option<Res<'w, crate::messages::MessageLog>>,
     words: Res<'w, crate::confirm::Words>,
     confirming: Res<'w, crate::confirm::Confirming>,
-    questions: Query<'w, 's, (), With<crate::confirm::Question>>,
     commands: Commands<'w, 's>,
 }
 
@@ -466,12 +465,9 @@ impl Presser<'_, '_> {
 
     /// Asks the player whether they're sure, unless the options have it
     /// not ask, then gives `command` if it can still be given. What can't be
-    /// given now is refused at once, and a press while a question's up is
-    /// ignored.
+    /// given now is refused at once. Asking takes down any box already up
+    /// ([message-boxes](../../../../docs/spec/message-boxes.toml#one-at-a-time)).
     fn ask(&mut self, slot: usize, player: u32, command: tgsim::Command) {
-        if !self.questions.is_empty() {
-            return;
-        }
         if let Err(e) = self.sim.0.check(player, &command) {
             self.refusal.0 = Some((slot, e));
             return;

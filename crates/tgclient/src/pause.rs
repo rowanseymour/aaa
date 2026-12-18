@@ -558,7 +558,8 @@ pub(crate) const RESIGN_BUTTONS: [&str; 3] = ["resign.resign", "resign.leave", "
 fn offer_resign(side: u32, vote: bool, asks: bool) -> impl Fn(On<Activate>, Commands, Res<Words>) {
     move |_, mut commands, words| {
         commands.run_system_cached(close_menu);
-        let asked = confirm::ask(&mut commands, Screen::Match, "");
+        // A window over the match, not a message box.
+        let asked = confirm::ask(&mut commands, Screen::Match, "").modal(&mut commands);
         commands.entity(asked.root()).insert(Resigning);
         let said = match vote {
             true => words.vote_button.clone(),
@@ -586,8 +587,7 @@ fn offer_resign(side: u32, vote: bool, asks: bool) -> impl Fn(On<Activate>, Comm
         confirm::offer(&mut commands, asked, said, leaves, leaving);
         let said = words.cancel_button.clone();
         let cancel = confirm::offer(&mut commands, asked, said, cancel, confirm::nothing);
-        // Escape cancels.
-        (commands.entity(cancel).entry::<confirm::Answer>()).and_modify(|mut a| a.default = true);
+        confirm::cancels(&mut commands, cancel);
     }
 }
 

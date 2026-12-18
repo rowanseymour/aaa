@@ -234,6 +234,13 @@ fn boxed(
         right: at.left + r.right,
         bottom: at.top + r.bottom,
     };
+    // Clicks on the box are kept off the map, which takes the rest.
+    commands.spawn((
+        Laid::over(at, Vec2::ZERO),
+        Node::default(),
+        crate::ui::Blocks,
+        ChildOf(stage),
+    ));
     if let Some(frame) = &look.frame {
         laid::elements(commands, stage, frame, at, kit);
     }

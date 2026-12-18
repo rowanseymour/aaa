@@ -1,5 +1,7 @@
 //! A question asked over everything else and answered Ok or Cancel, as the
-//! game asks before doing what can't be undone, such as quitting.
+//! game asks before doing what can't be undone, such as quitting. Over the
+//! match it's a [message box](../../../docs/spec/message-boxes.toml#not-modal),
+//! which leaves the rest of the match playable while it's up.
 
 use bevy::ecs::observer::IntoEntityObserver;
 use bevy::input::InputSystems;
@@ -8,6 +10,7 @@ use bevy::ui_widgets::Activate;
 
 use crate::Screen;
 use crate::drawn::{self, Drawn, Picture};
+use crate::keys::Chord;
 use crate::ui::{self, Font, layer};
 
 /// What the dialog's buttons say, and the game's question.
@@ -39,9 +42,61 @@ impl Words {
 words_default!(Words);
 
 /// The scrim a question, or a dialog asked like one, is up on, which
-/// Escape takes down.
+/// Escape takes down unless it has an answer of its own for Escape.
 #[derive(Component)]
 pub(crate) struct Question;
+
+/// A [`Question`] asked over the match, which holds nothing to itself
+/// and goes as soon as another is asked
+/// ([message-boxes](../../../docs/spec/message-boxes.toml#one-at-a-time)).
+#[derive(Component)]
+pub(crate) struct MessageBox;
+
+/// The keys that press a question's accept and cancel answers, as the
+/// hotkey files bind them
+/// ([message-boxes](../../../docs/spec/message-boxes.toml#keys)).
+#[derive(Resource, Clone, Debug, PartialEq)]
+pub struct Keys {
+    accept: Vec<Chord>,
+    cancel: Vec<Chord>,
+}
+
+impl Keys {
+    /// The keys `hotkeys` bind to the box's accept and cancel, Enter and
+    /// Escape where they bind none.
+    pub fn of(hotkeys: &[tgdata::Hotkey]) -> Self {
+        let bound = |action: &str, or: KeyCode| {
+            let chords: Vec<Chord> = (hotkeys.iter())
+                .filter(|h| h.command.is_none() && h.target == action)
+                .filter_map(|h| Chord::parse(&h.chord))
+                .collect();
+            match chords.is_empty() {
+                true => vec![alone(or)],
+                false => chords,
+            }
+        };
+        Keys {
+            accept: bound("MessageBoxAccept", KeyCode::Enter),
+            cancel: bound("MessageBoxCancel", KeyCode::Escape),
+        }
+    }
+}
+
+impl Default for Keys {
+    fn default() -> Self {
+        Keys::of(&[])
+    }
+}
+
+/// `key` pressed with nothing held.
+fn alone(key: KeyCode) -> Chord {
+    Chord {
+        ctrl: false,
+        alt: false,
+        shift: false,
+        key,
+    }
+}
 
 /// What a [`Question`] asks, and what's put in its box with it, such as a
 /// field to type in. Its [`Answers`] are what it can be answered with.
@@ -54,13 +109,15 @@ pub(crate) struct Asking {
 }
 
 /// One of a [`Question`]'s answers: its words, what it's
-/// [`called`](ui::called), and whether it's the one marked as the
-/// default. Pressing it is triggering [`Activate`] on it.
+/// [`called`](ui::called), and whether the accept or cancel key presses
+/// it, the cancel one being marked as the default. Pressing it is
+/// triggering [`Activate`] on it.
 #[derive(Component)]
 pub(crate) struct Answer {
     pub words: String,
     pub id: String,
-    pub default: bool,
+    pub accepts: bool,
+    pub cancels: bool,
 }
 
 /// The [`Question`] an [`Answer`] answers.
@@ -92,9 +149,12 @@ impl Plugin for ConfirmPlugin {
         // cancels a question doesn't also close what it was asked over; but
         // not under the console, whose Escape it is.
         app.init_resource::<Confirming>()
+            .init_resource::<Keys>()
             .add_systems(
                 PreUpdate,
-                cancel.after(InputSystems).run_if(crate::console::closed),
+                answer_keys
+                    .after(InputSystems)
+                    .run_if(crate::console::closed),
             )
             .add_systems(
                 PostUpdate,
@@ -124,7 +184,8 @@ pub fn confirm<M>(
     ok: impl IntoEntityObserver<M>,
 ) {
     let asked = ask(commands, screen, question);
-    offer(commands, asked, words.ok.clone(), "confirm.ok", ok);
+    let ok = offer(commands, asked, words.ok.clone(), "confirm.ok", ok);
+    accepts(commands, ok);
     let cancel = offer(
         commands,
         asked,
@@ -132,11 +193,18 @@ pub fn confirm<M>(
         "confirm.cancel",
         nothing,
     );
-    // Escape answers Cancel, so it's the one marked as the default.
-    commands
-        .entity(cancel)
-        .entry::<Answer>()
-        .and_modify(|mut a| a.default = true);
+    cancels(commands, cancel);
+}
+
+/// Has the accept key press `answer`, as Enter presses a box's Ok.
+pub fn accepts(commands: &mut Commands, answer: Entity) {
+    (commands.entity(answer).entry::<Answer>()).and_modify(|mut a| a.accepts = true);
+}
+
+/// Has the cancel key press `answer`, as Escape presses a box's Cancel,
+/// and marks it as the default.
+pub fn cancels(commands: &mut Commands, answer: Entity) {
+    (commands.entity(answer).entry::<Answer>()).and_modify(|mut a| a.cancels = true);
 }
 
 /// What an answer that only takes its question down does.
@@ -159,14 +227,37 @@ impl Asked {
     pub fn root(&self) -> Entity {
         self.root
     }
+
+    /// Has the question hold the screen to itself, though it's asked over
+    /// the match, as a window asked like one does.
+    pub fn modal(self, commands: &mut Commands) -> Self {
+        commands
+            .entity(self.root)
+            .remove::<(MessageBox, Pickable)>()
+            .insert((ui::Covers, ui::Surface::Scrim));
+        self
+    }
 }
 
 /// Puts `question` up on `screen` with no answers yet: [`offer`] adds
-/// them. Escape or leaving the screen takes it down.
+/// them. Escape or leaving the screen takes it down. Over the match it's
+/// a [`MessageBox`], taking down any other there.
 pub fn ask(commands: &mut Commands, screen: Screen, question: impl Into<String>) -> Asked {
     let root = commands
         .spawn((Question, DespawnOnExit(screen), ui::scrim(layer::QUESTION)))
         .id();
+    if screen == Screen::Match {
+        commands.entity(root).remove::<ui::Covers>().insert((
+            MessageBox,
+            Pickable::IGNORE,
+            ui::Surface::Clear,
+        ));
+        commands.queue(move |world: &mut World| {
+            let mut boxes = world.query_filtered::<Entity, With<MessageBox>>();
+            let up: Vec<Entity> = boxes.iter(world).filter(|&b| b != root).collect();
+            up.into_iter().for_each(|b| _ = world.try_despawn(b));
+        });
+    }
     // What's put in the box goes between the question and the answers.
     let body = commands
         .spawn((
@@ -203,7 +294,8 @@ pub fn offer<M>(
     let answer = Answer {
         words,
         id: id.to_string(),
-        default: false,
+        accepts: false,
+        cancels: false,
     };
     commands
         .spawn((answer, AnswerTo(root)))
@@ -212,18 +304,28 @@ pub fn offer<M>(
         .id()
 }
 
+/// A question not drawn yet: what it asks and is answered with, and
+/// whether it's a [`MessageBox`].
+type Undrawn = (
+    Entity,
+    &'static Asking,
+    Option<&'static Answers>,
+    Has<MessageBox>,
+);
+
 /// Draws in our look each question that's up and not drawn yet: a box
 /// with the question, what's put in with it, and a row of its answers.
 pub(crate) fn draw(
     mut commands: Commands,
-    questions: Query<(Entity, &Asking, Option<&Answers>), Without<Drawn>>,
+    questions: Query<Undrawn, Without<Drawn>>,
     answers: Query<&Answer>,
 ) {
-    for (root, question, offered) in &questions {
+    for (root, question, offered, message_box) in &questions {
         let dialog = commands
             .spawn((
                 ChildOf(root),
                 Picture,
+                ui::Blocks,
                 ui::panel(
                     ui::Surface::Panel,
                     Node {
@@ -258,12 +360,18 @@ pub(crate) fn draw(
             };
             let button = (answer(said.words.clone()), ui::called(&said.id));
             let mut button = commands.spawn((button, ChildOf(row)));
-            if said.default {
+            if said.cancels {
                 button.insert(ui::Chosen(true));
             }
             button.observe(drawn::presses(entity));
         }
-        commands.entity(root).insert((Drawn, ui::Surface::Scrim));
+        // A message box leaves the match behind it undimmed, being
+        // played.
+        let behind = match message_box {
+            true => ui::Surface::Clear,
+            false => ui::Surface::Scrim,
+        };
+        commands.entity(root).insert((Drawn, behind));
     }
 }
 
@@ -286,17 +394,64 @@ fn answer(words: String) -> impl Bundle {
     ui::shaped_button(words, Font::Large, node)
 }
 
-/// Takes the questions down on Escape, as Cancel would.
-fn cancel(
+/// A question that's up, its answers, and whether it's a [`MessageBox`].
+type Up = (Entity, Option<&'static Answers>, Has<MessageBox>);
+
+/// Answers the questions that are up from the keys: the accept key
+/// presses an answer that [`accepts`], and the cancel key one that
+/// [`cancels`]. A message box takes both keys for itself, so neither also
+/// opens the chat line or the game menu, and the cancel key does nothing
+/// to a box that has no answer for it, such as a notice with only Ok
+/// ([message-boxes](../../../docs/spec/message-boxes.toml#keys-go-to-the-box)).
+/// Any other question the cancel key takes down.
+fn answer_keys(
     mut keys: ResMut<ButtonInput<KeyCode>>,
-    questions: Query<Entity, With<Question>>,
+    chords: Res<Keys>,
+    questions: Query<Up, With<Question>>,
+    answers: Query<&Answer>,
     mut commands: Commands,
 ) {
-    if questions.is_empty() || !keys.just_pressed(KeyCode::Escape) {
+    if questions.is_empty() {
         return;
     }
-    keys.clear_just_pressed(KeyCode::Escape);
-    take_down(&mut commands, &questions);
+    let pressed = |chords: &[Chord], keys: &ButtonInput<KeyCode>| {
+        chords.iter().find(|c| c.pressed(keys)).map(|c| c.key)
+    };
+    let accept = pressed(&chords.accept, &keys);
+    let cancel = pressed(&chords.cancel, &keys);
+    if accept.is_none() && cancel.is_none() {
+        return;
+    }
+    let mut used = (false, false);
+    for (question, offered, message_box) in &questions {
+        let answer = |wanted: fn(&Answer) -> bool| {
+            (offered.into_iter().flat_map(Answers::iter))
+                .find(|&a| answers.get(a).is_ok_and(wanted))
+        };
+        if accept.is_some() {
+            if let Some(entity) = answer(|a| a.accepts) {
+                commands.trigger(Activate { entity });
+                used.0 = true;
+            }
+            used.0 |= message_box;
+        }
+        if cancel.is_some() {
+            match answer(|a| a.cancels) {
+                Some(entity) => commands.trigger(Activate { entity }),
+                None if message_box => {}
+                None => {
+                    commands.entity(question).try_despawn();
+                }
+            }
+            used.1 = true;
+        }
+    }
+    if let (Some(key), true) = (accept, used.0) {
+        keys.clear_just_pressed(key);
+    }
+    if let (Some(key), true) = (cancel, used.1) {
+        keys.clear_just_pressed(key);
+    }
 }
 
 /// Takes down every question that's up.
@@ -314,27 +469,60 @@ mod tests {
     struct Answered(bool);
 
     fn app() -> App {
+        app_on(Screen::MainMenu)
+    }
+
+    fn bare() -> App {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, ConfirmPlugin))
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<crate::console::Console>()
             .init_resource::<Answered>();
         app.update();
+        app
+    }
+
+    fn app_on(screen: Screen) -> App {
+        let mut app = bare();
+        put_up(&mut app, screen, |commands, asked| {
+            let ok = |_: On<Activate>, mut a: ResMut<Answered>| a.0 = true;
+            let words = Words::default();
+            let ok = offer(commands, asked, words.ok.clone(), "confirm.ok", ok);
+            accepts(commands, ok);
+            let cancel = offer(commands, asked, words.cancel(), "confirm.cancel", nothing);
+            cancels(commands, cancel);
+        });
+        app
+    }
+
+    /// Asks a question on `screen`, `answers` offering its answers.
+    fn put_up(app: &mut App, screen: Screen, answers: impl FnOnce(&mut Commands, Asked)) {
         let world = app.world_mut();
-        let words = Words::default();
         let mut commands = world.commands();
-        confirm(
-            &mut commands,
-            &words,
-            Screen::MainMenu,
-            "Sure?",
-            |_: On<Activate>, mut a: ResMut<Answered>| {
-                a.0 = true;
-            },
-        );
+        let asked = ask(&mut commands, screen, "Sure?");
+        answers(&mut commands, asked);
         world.flush();
         app.update();
-        app
+    }
+
+    /// Puts up a notice on `screen` whose only answer is Ok.
+    fn notice(app: &mut App, screen: Screen) {
+        put_up(app, screen, |commands, asked| {
+            let ok = |_: On<Activate>, mut a: ResMut<Answered>| a.0 = true;
+            let ok = offer(commands, asked, "Ok".into(), "notice.ok", ok);
+            accepts(commands, ok);
+        });
+    }
+
+    fn key(app: &mut App, key: KeyCode) -> bool {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release_all();
+        keys.clear();
+        keys.press(key);
+        app.update();
+        app.world()
+            .resource::<ButtonInput<KeyCode>>()
+            .just_pressed(key)
     }
 
     fn press(app: &mut App, words: &str) {
@@ -379,6 +567,112 @@ mod tests {
         assert!(!answered(&app) && !asking(&mut app));
         let keys = app.world().resource::<ButtonInput<KeyCode>>();
         assert!(!keys.just_pressed(KeyCode::Escape));
+    }
+
+    #[test]
+    fn enter_accepts_and_is_used_up() {
+        let mut app = app();
+        let left = key(&mut app, KeyCode::Enter);
+        assert!(answered(&app) && !asking(&mut app) && !left);
+    }
+
+    #[test]
+    fn a_confirmation_in_the_match_answers_its_keys_too() {
+        let mut app = app_on(Screen::Match);
+        assert!(!key(&mut app, KeyCode::Escape));
+        assert!(!answered(&app) && !asking(&mut app));
+        let mut app = app_on(Screen::Match);
+        assert!(!key(&mut app, KeyCode::Enter));
+        assert!(answered(&app) && !asking(&mut app));
+    }
+
+    #[test]
+    fn escape_leaves_a_notice_up_and_goes_nowhere_else() {
+        let mut app = bare();
+        notice(&mut app, Screen::Match);
+        assert!(!key(&mut app, KeyCode::Escape), "used up");
+        assert!(asking(&mut app) && !answered(&app));
+        assert!(!key(&mut app, KeyCode::Enter));
+        assert!(answered(&app) && !asking(&mut app));
+    }
+
+    #[test]
+    fn a_box_over_the_match_holds_nothing_to_itself() {
+        let mut app = app_on(Screen::Match);
+        let world = app.world_mut();
+        let mut boxes = world.query_filtered::<
+            (Has<ui::Covers>, &Pickable, &ui::Surface),
+            (With<MessageBox>, With<Drawn>),
+        >();
+        let (covers, pickable, surface) = boxes.single(world).unwrap();
+        assert!(!covers && *pickable == Pickable::IGNORE && *surface == ui::Surface::Clear);
+        // Its box keeps the clicks on it off the map.
+        let mut blocking = world.query_filtered::<(), (With<Picture>, With<ui::Blocks>)>();
+        assert_eq!(blocking.iter(world).count(), 1);
+    }
+
+    #[test]
+    fn a_box_elsewhere_still_covers_the_screen() {
+        let mut app = app();
+        let world = app.world_mut();
+        let mut covering = world.query_filtered::<(), (With<Question>, With<ui::Covers>)>();
+        assert_eq!(covering.iter(world).count(), 1);
+    }
+
+    #[test]
+    fn a_window_asked_over_the_match_can_still_hold_the_screen() {
+        let mut app = bare();
+        put_up(&mut app, Screen::Match, |commands, asked| {
+            asked.modal(commands);
+        });
+        let world = app.world_mut();
+        let mut held = world.query_filtered::<(), (With<ui::Covers>, Without<MessageBox>)>();
+        assert_eq!(held.iter(world).count(), 1);
+    }
+
+    #[test]
+    fn a_box_over_the_match_takes_down_the_one_already_up() {
+        let mut app = app_on(Screen::Match);
+        let world = app.world_mut();
+        let first = world
+            .query_filtered::<Entity, With<MessageBox>>()
+            .single(world)
+            .unwrap();
+        notice(&mut app, Screen::Match);
+        let world = app.world_mut();
+        assert!(world.get_entity(first).is_err());
+        assert_eq!(world.query::<&MessageBox>().iter(world).count(), 1);
+    }
+
+    #[test]
+    fn escape_takes_down_a_dialog_with_no_answer_for_it() {
+        let mut app = bare();
+        put_up(&mut app, Screen::MainMenu, |commands, asked| {
+            offer(commands, asked, "Join".into(), "join", nothing);
+        });
+        assert!(!key(&mut app, KeyCode::Escape));
+        assert!(!asking(&mut app));
+        // Nor does Enter answer it, for a field in it to have.
+        put_up(&mut app, Screen::MainMenu, |commands, asked| {
+            offer(commands, asked, "Join".into(), "join", nothing);
+        });
+        assert!(key(&mut app, KeyCode::Enter) && asking(&mut app));
+    }
+
+    #[test]
+    fn the_keys_are_the_hotkey_files_own() {
+        let bound = |chord: &str, target: &str| tgdata::Hotkey {
+            chord: chord.into(),
+            target: target.into(),
+            command: None,
+        };
+        let keys = Keys::of(&[bound("space", "MessageBoxAccept")]);
+        assert_eq!(keys.accept, [alone(KeyCode::Space)]);
+        assert_eq!(
+            keys.cancel,
+            [alone(KeyCode::Escape)],
+            "Escape where none is bound"
+        );
     }
 
     #[test]

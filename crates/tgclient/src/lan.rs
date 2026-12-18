@@ -1141,13 +1141,14 @@ pub(crate) fn notice_on(
     words: String,
 ) {
     let asked = confirm::ask(commands, screen, words);
-    confirm::offer(
+    let ok = confirm::offer(
         commands,
         asked,
         confirm.ok.clone(),
         "notice.ok",
         confirm::nothing,
     );
+    confirm::accepts(commands, ok);
 }
 
 /// Starts joining the game at `at`, called `name`, with `password`.
