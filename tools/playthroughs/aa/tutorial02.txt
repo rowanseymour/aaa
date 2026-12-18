@@ -3,150 +3,107 @@ map tutorial02
 
 # Deploy a supply depot truck from the corps HQ and unpack it between the
 # corps HQ and the stranded infantry division HQ.
-until 60 trigger 29
-until 30 trigger 30
-until 10 still camera         # it pans to the corps HQ
-lookat 4097
-pointer 4097
-mouse left
-until 10 trigger 32
+wait trigger @29 within 60
+wait trigger @30
+wait still camera             # it pans to the corps HQ
+mouse left @4097
+wait trigger @32
 click action.1                # Deploy
-until 5 trigger 33
+wait trigger @33
 click action.9                # Supply depot truck
-until 5 trigger 36
-until 60 exists usa_truck_supply kingdom_0
-until 30 still usa_truck_supply   # out of the corps HQ
-lookat usa_truck_supply
-pointer usa_truck_supply
-mouse left
+wait trigger @36
+wait exists usa_truck_supply kingdom_0 within 60
+wait still usa_truck_supply       # out of the corps HQ
+mouse left usa_truck_supply
 click action.10               # Unpack
-pointer 182 60
-mouse left
-until 120 trigger 37
+mouse left 182 60
+wait trigger @37 within 120
 
 # Send a plane from the airfield to recon the city, then an air strike on
 # the bunker it finds.
-until 60 trigger 41
-until 20 still camera         # it pans for 10 real seconds
-lookat 7742
-pointer 7742
-mouse left
-until 20 trigger 42
+wait trigger @41 within 60
+wait still camera             # it pans for 10 real seconds
+mouse left @7742
+wait trigger @42
 click action.6                # Air recon
-until 5 trigger 45
-lookat 77 138
-pointer 77 138
-mouse left
-until 120 trigger 46
-until 10 still camera         # it pans to the bunker
-lookat 7742
-pointer 7742
-mouse left
-until 20 trigger 47
+wait trigger @45
+mouse left 77 138
+wait trigger @46 within 120
+wait still camera             # it pans to the bunker
+mouse left @7742
+wait trigger @47
 click action.5                # Air attack
-until 5 trigger 49
-lookat 4349
-pointer 4349
-mouse left
-until 180 trigger 50
+wait trigger @49
+mouse left @4349
+wait trigger @50 within 180
 
 # Drop paratroopers from the airborne HQ to take the city.
-until 20 trigger 111
-lookat 8131
-pointer 8131
-mouse left
-until 10 trigger 52
+wait trigger @111
+mouse left @8131
+wait trigger @52
 click action.2                # Deploy to location
-until 5 trigger 54
+wait trigger @54
 click action.1                # Airborne infantry regiment
-until 5 trigger 95
+wait trigger @95
 lookat 108 138
-pointer 120 126               # where the bunker stood: there's no room between the blocks
-mouse left
-until 120 trigger 55
+mouse left 120 126            # where the bunker stood: there's no room between the blocks
+wait trigger @55 within 120
 
 # Have the engineers build a bunker, then repair the supply depot.
-until 30 trigger 107
-lookat regiment_usa_engineer
-pointer regiment_usa_engineer
-mouse left
-until 5 trigger 60
+wait trigger @107
+mouse left regiment_usa_engineer
+wait trigger @60
 click action.5                # Build
-until 5 trigger 62
+wait trigger @62
 click action.1                # Machine gun bunker
-until 5 trigger 63
+wait trigger @63
 lookat 139 170
-pointer 137 178               # on open ground, clear of the trees
-mouse left
-until 240 trigger 66
-until 20 trigger 109
-lookat regiment_usa_engineer
-pointer regiment_usa_engineer
-mouse left
+mouse left 137 178            # on open ground, clear of the trees
+wait trigger @66 within 240
+wait trigger @109
+mouse left regiment_usa_engineer
 click action.6                # Repair
-lookat 4361
-pointer 4361
-mouse left
-until 240 trigger 69
+mouse left @4361
+wait trigger @69 within 240
 
 # Have the battleship bombard a coastal bunker and land infantry on the beach.
-until 30 trigger 72
-lookat 4397
-pointer 4397
-mouse left
-until 20 trigger 73
-until 10 still camera         # it pans to the shore
+wait trigger @72
+mouse left @4397
+wait trigger @73
+wait still camera             # it pans to the shore
 click action.10               # Bombard
-until 5 trigger 75
-lookat 8140
-pointer 8140
-mouse left
-until 240 trigger 77
-lookat 4397
-pointer 4397
-mouse left
-until 10 trigger 78
+wait trigger @75
+mouse left @8140
+wait trigger @77 within 240
+mouse left @4397
+wait trigger @78
 click action.2                # Deploy to location
-until 5 trigger 80
+wait trigger @80
 click action.1                # Infantry regiment
-until 5 trigger 82
-lookat 145 215
-pointer 145 215
-mouse left
-until 180 trigger 83
+wait trigger @82
+mouse left 145 215
+wait trigger @83 within 180
 
 # Bombard the bunker covering the beachhead, which would destroy the truck,
 # then land a corps HQ truck there and unpack it.
-lookat 4397
-pointer 4397
-mouse left
-until 10 trigger 84
+mouse left @4397
+wait trigger @84
 click action.10               # Bombard
-lookat 8141
-pointer 8141
-mouse left
-until 120 gone ger_bunker
-lookat 4397
-pointer 4397
-mouse left
+mouse left 153 238             # where the bunker stands, out of sight
+wait gone ger_bunker within 120
+mouse left @4397
 click action.2                # Deploy to location
-until 5 trigger 85
+wait trigger @85
 click action.2                # Corps HQ
-until 5 trigger 87
-lookat 142 242
-pointer 142 242
-mouse left
-until 30 trigger 104
-until 60 exists usa_truck_corps_amphibious kingdom_0
-until 30 still usa_truck_corps_amphibious   # off the boat
-lookat usa_truck_corps_amphibious
-pointer usa_truck_corps_amphibious
-mouse left
+wait trigger @87
+mouse left 142 242
+wait trigger @104
+wait exists usa_truck_corps_amphibious kingdom_0 within 60
+wait still usa_truck_corps_amphibious       # off the boat
+mouse left usa_truck_corps_amphibious
 click action.10               # Unpack
-pointer 142 242
-mouse left
-until 120 trigger 88
-until 30 objective objective_15 completed
+mouse left 142 242
+wait trigger @88 within 120
+wait objective objective_15 completed
 
-until 30 over
-expect kingdom_0 won
+wait end winner kingdom_0

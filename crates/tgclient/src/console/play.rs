@@ -13,7 +13,7 @@ use tgsim::Action;
 
 use super::Console;
 use super::camera::place;
-use super::verbs::{Reply, no_args, number, usage};
+use super::verbs::{Ref, Reply, no_args, number, read_id, usage};
 
 /// Turns the sun's colours to the preset `args` names at once, as a
 /// trigger would, or lists the presets.
@@ -72,7 +72,7 @@ pub(crate) fn kingdom(sim: &tgsim::World, word: &str) -> Result<u32, String> {
     let players = &sim.sides.players;
     players
         .iter()
-        .find(|p| p.name.eq_ignore_ascii_case(word) || p.id.to_string() == word)
+        .find(|p| p.name.eq_ignore_ascii_case(word) || read_id(word) == Ok(p.id))
         .map(|p| p.id)
         .ok_or_else(|| format!("no kingdom {word:?}; {}", kingdoms(sim, None)))
 }
@@ -85,7 +85,7 @@ pub(super) fn kingdoms(sim: &tgsim::World, current: Option<u32>) -> String {
         .iter()
         .map(|p| {
             let mark = if Some(p.id) == current { "*" } else { "" };
-            format!("{mark}\"{}\" ({})", p.name, p.id)
+            format!("{mark}\"{}\" ({})", p.name, Ref(p.id))
         })
         .collect();
     format!("kingdoms: {}", names.join(", "))
@@ -99,7 +99,7 @@ pub(crate) fn outcome(sim: &tgsim::World) -> String {
             tgsim::Outcome::Won => "won",
             tgsim::Outcome::Lost => "lost",
         };
-        format!("\"{}\" ({}) {outcome}", p.name, p.id)
+        format!("\"{}\" ({}) {outcome}", p.name, Ref(p.id))
     });
     let sides: Vec<String> = sides.collect();
     let state = if sim.over { "over" } else { "running" };
@@ -118,7 +118,7 @@ pub(crate) fn heroes(world: &World, args: &[&str]) -> Reply {
             let status = match h.unit {
                 Some(u) => {
                     let r = sim.units[u].organization;
-                    format!("leading {}", sim.organizations[r].id)
+                    format!("leading {}", Ref(sim.organizations[r].id))
                 }
                 None if h.fallen => "fallen".into(),
                 None => format!("at {:.0}% health", h.health * 100.0),
@@ -206,11 +206,15 @@ pub(super) fn settlements(sim: &tgsim::World) -> String {
             Some(b) => {
                 let b = &sim.buildings[b];
                 let [x, y] = b.position;
-                format!("centre {} {} at {x:.0} {y:.0}", b.template, b.id)
+                format!("centre {} {} at {x:.0} {y:.0}", b.template, Ref(b.id))
             }
             None => "no centre".into(),
         };
-        let (template, id, owner) = (&settlement.template, settlement.id, settlement.owner);
+        let (template, id, owner) = (
+            &settlement.template,
+            Ref(settlement.id),
+            Ref(settlement.owner),
+        );
         format!("{template} {id} of kingdom {owner}: {centre}")
     });
     let lines: Vec<String> = lines.collect();
@@ -236,7 +240,7 @@ pub(crate) fn triggers(sim: &tgsim::World, args: &[&str]) -> Result<String, Stri
                 n => format!("ran {n} times, last at {at:.1}"),
             });
         }
-        format!("{} {}: {}", trigger.id, trigger.name, flags.join(", "))
+        format!("{} {}: {}", Ref(trigger.id), trigger.name, flags.join(", "))
     };
     match args {
         [] if triggers.list().is_empty() => Ok("the map has no triggers".into()),
@@ -245,17 +249,17 @@ pub(crate) fn triggers(sim: &tgsim::World, args: &[&str]) -> Result<String, Stri
             .collect::<Vec<_>>()
             .join("\n")),
         [id] => {
-            let id: u32 = id.parse().map_err(|_| format!("no trigger {id}"))?;
+            let id = read_id(id)?;
             let t = (triggers.list().iter())
                 .position(|t| t.id == id)
-                .ok_or_else(|| format!("no trigger {id}"))?;
+                .ok_or_else(|| format!("no trigger {}", Ref(id)))?;
             let body = triggers.list()[t].lines().map(|l| format!("  {l}"));
             Ok(std::iter::once(line(t))
                 .chain(body)
                 .collect::<Vec<_>>()
                 .join("\n"))
         }
-        _ => Err("triggers [id]".into()),
+        _ => Err("triggers [@id]".into()),
     }
 }
 
@@ -304,7 +308,7 @@ pub(crate) fn first_named(
     player: Option<u32>,
     word: &str,
 ) -> Option<tgsim::Piece> {
-    let id: Option<u32> = word.parse().ok();
+    let id: Option<u32> = read_id(word).ok();
     let named = |thing_id: u32, template: &str| match id {
         Some(id) => thing_id == id,
         None => template.eq_ignore_ascii_case(word),
@@ -341,7 +345,11 @@ fn listed(sim: &tgsim::World, args: &[&str]) -> Vec<String> {
             && (templates.is_empty() || templates.contains(&template.to_ascii_lowercase()))
     };
     let line = |kind: &str, template: &str, id: u32, owner: u32, [x, y]: [f32; 2]| {
-        format!("{kind} {template} {id} of kingdom {owner} at {x:.0} {y:.0}")
+        format!(
+            "{kind} {template} {} of kingdom {} at {x:.0} {y:.0}",
+            Ref(id),
+            Ref(owner)
+        )
     };
     let buildings = (sim.buildings.iter())
         .filter(|b| !b.gone() && wanted(b.owner, b.template.as_str()))
@@ -398,8 +406,11 @@ pub(crate) fn stranded(sim: &tgsim::World) -> String {
             let [x, y] = unit.position;
             let (template, id) = (unit.template.as_str(), unit.id);
             Some(format!(
-                "unit {template} {id} of organization {} at {x:.1} {y:.1}: ground at tile {} {}",
-                o.id, t.x, t.y
+                "unit {template} {} of organization {} at {x:.1} {y:.1}: ground at tile {} {}",
+                Ref(id),
+                Ref(o.id),
+                t.x,
+                t.y
             ))
         })
         .collect();
@@ -501,7 +512,7 @@ pub(crate) fn create(world: &mut World, args: &[&str]) -> Reply {
     Ok(format!(
         "{} {} of {} units at {:.1} {:.1}",
         organization.template,
-        organization.id,
+        Ref(organization.id),
         organization.units.len(),
         position[0],
         position[1]
@@ -571,7 +582,7 @@ pub(crate) fn after(world: &mut World, id: &str, enemy: &str, aim: Aim) -> Reply
     let find = |id: &str| {
         sim.organizations
             .iter()
-            .position(|r| r.id.to_string() == id)
+            .position(|r| read_id(id) == Ok(r.id))
             .ok_or_else(|| format!("no organization {id}"))
     };
     let (r, e) = (find(id)?, find(enemy)?);
@@ -616,10 +627,10 @@ fn selecting(world: &mut World, args: &[&str]) -> Reply {
         let ids: Vec<String> = match *world.resource::<Selection>() {
             Selection::Nothing => return Ok("nothing selected".into()),
             Selection::Organizations(ref rs) => (rs.iter())
-                .map(|&r| sim.organizations[r].id.to_string())
+                .map(|&r| Ref(sim.organizations[r].id).to_string())
                 .collect(),
-            Selection::Building(b) => vec![sim.buildings[b].id.to_string()],
-            Selection::Flare(id) => vec![id.to_string()],
+            Selection::Building(b) => vec![Ref(sim.buildings[b].id).to_string()],
+            Selection::Flare(id) => vec![Ref(id).to_string()],
         };
         return Ok(ids.join(" "));
     }
@@ -636,7 +647,7 @@ fn selecting(world: &mut World, args: &[&str]) -> Reply {
         && let Some(b) = sim
             .buildings
             .iter()
-            .position(|b| !b.gone() && b.id.to_string() == *id)
+            .position(|b| !b.gone() && read_id(id) == Ok(b.id))
     {
         if !sim.buildings[b].standing() || !seen_building(b) {
             return Err(format!("building {id} isn't standing in sight"));
@@ -645,7 +656,7 @@ fn selecting(world: &mut World, args: &[&str]) -> Reply {
         return Ok(String::new());
     }
     if let [id] = args
-        && let Some(flare) = sim.flares.iter().find(|f| f.id.to_string() == *id)
+        && let Some(flare) = sim.flares.iter().find(|f| read_id(id) == Ok(f.id))
     {
         if local.is_some_and(|p| !sim.sees_flare(p, flare)) {
             return Err(format!("flare {id} isn't in sight"));
@@ -1018,7 +1029,7 @@ pub(super) fn tell_ability(world: &mut World, args: &[&str]) -> Reply {
     let [thing, ability, target] = args else {
         return Err(usage("ability"));
     };
-    let (Ok(thing), Ok(target)) = (thing.parse(), target.parse()) else {
+    let (Ok(thing), Ok(target)) = (read_id(thing), read_id(target)) else {
         return Err(usage("ability"));
     };
     let player = playing(world)?;
@@ -1051,7 +1062,7 @@ pub(super) fn scripting(world: &World) -> Result<(), String> {
 /// The organization with object id `id`, by index.
 fn organization_by_id(sim: &tgsim::World, id: &str) -> Result<usize, String> {
     (sim.organizations.iter())
-        .position(|r| r.id.to_string() == id)
+        .position(|r| read_id(id) == Ok(r.id))
         .ok_or_else(|| format!("no organization {id}"))
 }
 
@@ -1064,7 +1075,7 @@ fn owned_organization(sim: &tgsim::World, id: &str) -> Result<(usize, u32), Stri
 
 /// The standing building with object id `id`, by index.
 fn building_by_id(sim: &tgsim::World, id: &str) -> Option<usize> {
-    (sim.buildings.iter()).position(|b| !b.gone() && b.id.to_string() == id)
+    (sim.buildings.iter()).position(|b| !b.gone() && read_id(id) == Ok(b.id))
 }
 
 /// The side the console plays.
@@ -1245,13 +1256,14 @@ mod tests {
         sim.triggers.switches[0].last_ran = Some(0.0625);
         assert_eq!(
             triggers(&sim, &[]).unwrap(),
-            "7 Start: inactive, ran once at 0.1\n8 Later: active"
+            "@7 Start: inactive, ran once at 0.1\n@8 Later: active"
         );
         assert_eq!(
-            triggers(&sim, &["7"]).unwrap(),
-            "7 Start: inactive, ran once at 0.1\n  effect map_init()"
+            triggers(&sim, &["@7"]).unwrap(),
+            "@7 Start: inactive, ran once at 0.1\n  effect map_init()"
         );
-        assert_eq!(triggers(&sim, &["6"]).unwrap_err(), "no trigger 6");
+        assert_eq!(triggers(&sim, &["@6"]).unwrap_err(), "no trigger @6");
+        assert!(triggers(&sim, &["7"]).is_err());
     }
 
     /// A match of [`crate::orders::testing::fresh`] played as player 1, with
@@ -1342,7 +1354,7 @@ mod tests {
             objectives(&world, &[]).unwrap(),
             "land completed: 8. Land Infantry on the beach.\nextra active, secondary: Bonus"
         );
-        assert_eq!(objectives(&world, &["2"]).unwrap(), "no objectives");
+        assert_eq!(objectives(&world, &["@2"]).unwrap(), "no objectives");
     }
 
     #[test]
@@ -1350,7 +1362,7 @@ mod tests {
         let mut world = playing_on();
         world.resource_mut::<Sim>().0.set_stockpile(1, 618.4);
         assert!(resources(&world, &[]).unwrap().starts_with("money 618"));
-        assert!(resources(&world, &["2"]).unwrap().starts_with("money 0"));
+        assert!(resources(&world, &["@2"]).unwrap().starts_with("money 0"));
         // What a hovered button buys is previewed for the side played.
         let build = crate::resource_bar::Previewed::Build("depot".into());
         world.insert_resource(crate::resource_bar::Preview(Some(build)));
@@ -1359,7 +1371,7 @@ mod tests {
                 .unwrap()
                 .contains("\nafter money 618")
         );
-        assert!(!resources(&world, &["2"]).unwrap().contains("after"));
+        assert!(!resources(&world, &["@2"]).unwrap().contains("after"));
     }
 
     #[test]
@@ -1368,11 +1380,11 @@ mod tests {
         let all = objects(&sim, &[]);
         assert_eq!(
             all,
-            "organization squad 1 of kingdom 1 at 10 10\norganization squad 3 of kingdom 2 at 10 20"
+            "organization squad @1 of kingdom @1 at 10 10\norganization squad @3 of kingdom @2 at 10 20"
         );
         assert_eq!(
-            objects(&sim, &["2"]),
-            "organization squad 3 of kingdom 2 at 10 20"
+            objects(&sim, &["@2"]),
+            "organization squad @3 of kingdom @2 at 10 20"
         );
         assert_eq!(objects(&sim, &["SQUAD"]), all);
         assert_eq!(objects(&sim, &["3"]), "nothing on the map");
@@ -1391,17 +1403,18 @@ mod tests {
             sim.tick();
         }
         assert_eq!(
-            objects(&sim, &["1"]).split(" at ").next(),
-            Some("organization squad 1 of kingdom 1")
+            objects(&sim, &["@1"]).split(" at ").next(),
+            Some("organization squad @1 of kingdom @1")
         );
-        assert!(objects(&sim, &["1"]).ends_with(", moving"));
-        assert!(!objects(&sim, &["2"]).ends_with(", moving"));
+        assert!(objects(&sim, &["@1"]).ends_with(", moving"));
+        assert!(!objects(&sim, &["@2"]).ends_with(", moving"));
     }
 
     #[test]
     fn thing_at_finds_a_member_by_id_or_template_preferring_the_players() {
         let sim = crate::orders::testing::fresh();
-        assert_eq!(thing_at(&sim, None, "3"), Ok([10.0, 20.0]));
+        assert_eq!(thing_at(&sim, None, "@3"), Ok([10.0, 20.0]));
+        assert!(thing_at(&sim, None, "3").is_err());
         assert_eq!(thing_at(&sim, Some(2), "squad"), Ok([10.0, 20.0]));
         assert_eq!(thing_at(&sim, Some(1), "SQUAD"), Ok([10.0, 10.0]));
         assert!(thing_at(&sim, None, "tank").is_err());

@@ -2,124 +2,102 @@
 map tutorial01
 
 # Open the message log when it flashes.
-until 30 trigger 151
+wait trigger @151
 click panel.messages
 press esc
 
 # Select the infantry regiment and move it to the marker.
-pointer 3868
-mouse left
-until 30 trigger 23
-until 30 trigger 115
-until 5 trigger 116          # the camera pans to it
+mouse left @3868
+wait trigger @23
+wait trigger @115
+wait trigger @116            # the camera pans to it
 lookat 212 200                # the regiment and the marker
-pointer 3868
-mouse left
-pointer 203 185
-mouse right
-until 60 objective objective_2 completed
+mouse left @3868
+mouse right 203 185
+wait objective objective_2 completed within 60
 
 # Select the regiment again and attack the German recon regiment.
-until 30 trigger 118
-lookat 3868
-pointer 3868
-mouse left
-until 10 trigger 34
-lookat 2092
-pointer 2092
-mouse right
-until 60 trigger 38          # the recon regiment fights back
-until 60 trigger 36          # so do the Germans' infantry; help arrives
-until 180 trigger 166        # both German regiments gone
+wait trigger @118
+mouse left @3868
+wait trigger @34
+mouse right @2092
+wait trigger @38 within 60   # the recon regiment fights back
+wait trigger @36 within 60   # so do the Germans' infantry; help arrives
+wait trigger @166 within 180 # both German regiments gone
 
 # Take the regiment on to the corps HQ.
-until 30 trigger 45
+wait trigger @45
 lookat 200 155
-pointer 3868
-mouse left
-pointer 5717                  # the help that came
-mouse shift-left
+mouse left @3868
+mouse shift-left @5717        # the help that came
 lookat 170 130
-pointer 160 120
-mouse right
-until 90 objective objective_0 completed
+mouse right 160 120
+wait objective objective_0 completed within 90
 
 # Select the corps HQ and deploy an infantry division HQ from it.
-until 30 trigger 44
-lookat 1220
-pointer 1220
-mouse left
-until 30 trigger 47
+wait trigger @44
+mouse left @1220
+wait trigger @47
 click action.1                # Deploy
-until 5 trigger 141
+wait trigger @141
 click action.1                # Infantry Division HQ
-until 5 trigger 156
-until 120 trigger 154         # deployed
-until 30 still regiment_rus_hq_infantry   # out of the corps HQ
-pointer regiment_rus_hq_infantry
-mouse left
-until 30 trigger 155
+wait trigger @156
+wait trigger @154 within 120  # deployed
+wait still regiment_rus_hq_infantry       # out of the corps HQ
+mouse left regiment_rus_hq_infantry
+wait trigger @155
 click action.10               # Unpack
-until 5 trigger 160
-pointer 178 112
-mouse left
-until 120 objective objective_1 completed
+wait trigger @160
+mouse left 178 112
+wait objective objective_1 completed within 120
 
 # Deploy an ammo truck from the corps HQ and unpack it as a depot.
-until 30 trigger 67
-pointer 1220
-mouse left
-until 30 trigger 68
+wait trigger @67
+mouse left @1220
+wait trigger @68
 click action.1                # Deploy
-until 5 trigger 129
+wait trigger @129
 click action.10               # Ammo depot truck
-until 5 trigger 164
-until 120 trigger 163         # deployed
-until 30 still rus_truck_ammo   # out of the corps HQ
-pointer rus_truck_ammo
-mouse left
-until 10 trigger 183
+wait trigger @164
+wait trigger @163 within 120  # deployed
+wait still rus_truck_ammo       # out of the corps HQ
+mouse left rus_truck_ammo
+wait trigger @183
 click action.10               # Unpack
-until 5 trigger 185
-pointer 142 128
-mouse left
-until 120 objective objective_6 completed
+wait trigger @185
+mouse left 142 128
+wait objective objective_6 completed within 120
 
 # Deploy an infantry regiment from the division HQ.
-until 30 trigger 74
-lookat rus_hq_infantry
-pointer rus_hq_infantry
-mouse left
-until 10 trigger 130
+wait trigger @74
+mouse left rus_hq_infantry
+wait trigger @130
 click action.1                # Deploy
-until 5 trigger 132
+wait trigger @132
 click action.2                # Infantry regiment
-until 5 trigger 182
-until 120 objective objective_9 completed
+wait trigger @182
+wait objective objective_9 completed within 120
 
 # Attach the reinforcements to the division HQ.
-until 60 trigger 169
+wait trigger @169 within 60
 lookat 165 120
-pointer 163 124
-mouse left
-until 10 trigger 171
+mouse left 163 124
+wait trigger @171
 click action.11               # Attach
-until 5 trigger 178
-until 60 objective objective_10 completed
+wait trigger @178
+wait objective objective_10 completed within 60
 
 # Change the regiment's formation.
-until 30 trigger 87
+wait trigger @87
 click formation.picker
 click formation.1
-until 5 trigger 94
+wait trigger @94
 
 # Drop supplies on the stranded regiment with the special operation.
-until 60 trigger 179
+wait trigger @179 within 60
 click special_op.1            # Supply drop
 lookat 48 176
-pointer 46 167                # on the ground beside it: a drop can't be put on a regiment
-mouse left
-until 60 objective objective_5 completed
+mouse left 46 167             # on the ground beside it: a drop can't be put on a regiment
+wait objective objective_5 completed within 60
 
-until 60 over
-expect kingdom_0 won
+wait end winner kingdom_0 within 60

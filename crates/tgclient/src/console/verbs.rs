@@ -163,8 +163,8 @@ pub(crate) const VERBS: &[Verb] = &[
     .in_match(),
     verb(
         "mouse",
-        "[shift-|ctrl-|alt-]left | right",
-        "clicks a mouse button where the cursor is, with those keys held",
+        "[shift-|ctrl-|alt-]left | right [x y | thing]",
+        "clicks a mouse button, with those keys held, where the cursor is or on the map at x y or a thing, by id or template, looking at it if it's out of view; refuses a thing something else is over",
         |world, args, _| mouse(world, args),
     ),
     verb(
@@ -384,7 +384,7 @@ pub(crate) const VERBS: &[Verb] = &[
     .in_match(),
     verb(
         "triggers",
-        "[id]",
+        "[@id]",
         "lists the map's triggers, each with its id, its name, whether it's active or repeats and when it last ran; given an id, that one with its events, conditions and effects",
         |world, args, _| triggers(&world.resource::<Sim>().0, args),
     )
@@ -407,7 +407,7 @@ pub(crate) const VERBS: &[Verb] = &[
     .in_match(),
     verb(
         "select",
-        "[id ...]",
+        "[@id ...]",
         "selects organizations, or one building or flare, of any side by their ids; without any, says what's selected",
         |world, args, _| select(world, args),
     )
@@ -447,7 +447,7 @@ pub(crate) const VERBS: &[Verb] = &[
     .in_match(),
     verb(
         "airattack",
-        "(x y | id)",
+        "(x y | @id)",
         "sends the selected airfield's or carrier's air attack at x y, or on a building or organization by its id",
         |world, args, _| air_attack(world, args),
     )
@@ -542,7 +542,7 @@ pub(crate) const VERBS: &[Verb] = &[
     .in_match(),
     verb(
         "trace",
-        "[id | off]",
+        "[@id | off]",
         "logs a line each tick on a unit, by its id, or on each member of an organization, by its id: where it is, whether it's moving or why not, its route and what it's driving through; off stops; without, says what's traced",
         |world, args, _| trace(world, args),
     )
@@ -550,7 +550,7 @@ pub(crate) const VERBS: &[Verb] = &[
     .in_match(),
     verb(
         "stuck",
-        "[id]",
+        "[@id]",
         "lists the units that have had a route for a while without leaving where they stand, each logged as a warning as it's found, with why; given a unit's or an organization's id, says how its move, or each member's, stands",
         |world, args, _| stuck(world, args),
     )
@@ -729,6 +729,23 @@ pub(super) fn no_args(args: &[&str]) -> Result<(), String> {
     match args {
         [] => Ok(()),
         _ => Err("takes no words".into()),
+    }
+}
+
+/// The id `word` names: `@` and its number, as the console writes one, so
+/// an id is never taken for an amount or a place.
+pub(crate) fn read_id(word: &str) -> Result<u32, String> {
+    (word.strip_prefix('@').and_then(|n| n.parse().ok()))
+        .ok_or_else(|| format!("{word:?} isn't an id, which is @ and a number"))
+}
+
+/// An id as the console writes it, which [`read_id`] reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Ref(pub u32);
+
+impl std::fmt::Display for Ref {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "@{}", self.0)
     }
 }
 

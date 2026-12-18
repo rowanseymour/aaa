@@ -62,7 +62,7 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
   are heard as a player's presses. Verbs that give an order directly, such as `commission`, are
   not, so a trigger waiting on the button won't run. They also skip the interface itself, so
   playtesting a mission means pressing every step as a player would: `click` the buttons, then
-  `pointer` and `mouse` for where on the map, once `lookat` has it in view.
+  `mouse` on what's on the map or a place there.
 - **Shortcuts**: developing verbs such as `create` and `playerkingdom` make things and change who
   plays whom, which gets to a situation quickly but skips whatever a mission's triggers would have
   done on the way there. Use them to test a game rule, not a mission's flow.
@@ -80,11 +80,14 @@ own help says how they're written.
 
 A file can start from a match played by hand: the game's `--record` option writes what's pressed
 as the lines that press it again, each button by its id and each click on the map by what it was
-on, with a wait for the game time between. A box dragged to select comes back as a click where
-it began. Runs differ, so a recording plays back as it was only so far; going over it makes it
-play surely. A wait that stood for something to come about, such as a regiment coming out, wants
-to wait on that instead (money needn't, as a click that buys waits for it), and a thing made in
-play is named by id only when nothing else finds it, which another run gives another id.
+on. Before each press it waits on what came about since the one before, as far as it saw:
+the last trigger to run, what the player came to have, the map's script letting go of the
+view; then a plain wait for the rest of the time. A box dragged to select comes back as a click
+where it began. Runs differ, so a recording plays back as it was only so far; going over it
+makes it play surely. A plain wait that stood for something the recorder doesn't see, such as a
+fight ending, wants to wait on that instead (money needn't, as a click that buys waits for it),
+and a thing made in play is named by id only when nothing else finds it, which another run
+gives another id.
 
 ### When one fails
 

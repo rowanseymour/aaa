@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bevy::prelude::*;
 use tgsim::{Blocker, Halted};
 
-use super::verbs::{Reply, usage};
+use super::verbs::{Ref, Reply, read_id, usage};
 use crate::Sim;
 
 /// Game seconds a unit with a route stands in one spot before it counts as
@@ -94,7 +94,7 @@ pub(super) fn look(sim: Res<Sim>, dev: Option<Res<crate::Dev>>, mut watch: ResMu
 /// The surviving units `word` names: an organization's, by its id, or one
 /// by its own.
 fn named(sim: &tgsim::World, word: &str) -> Result<Vec<usize>, String> {
-    let id: u32 = word.parse().map_err(|_| format!("{word:?} isn't an id"))?;
+    let id = read_id(word)?;
     let organization =
         (0..sim.organizations.len()).find(|&r| sim.organizations[r].id == id && !sim.destroyed(r));
     let units: Vec<usize> = match organization {
@@ -105,7 +105,7 @@ fn named(sim: &tgsim::World, word: &str) -> Result<Vec<usize>, String> {
             .collect(),
     };
     match units.is_empty() {
-        true => Err(format!("no unit or organization on the map is {id}")),
+        true => Err(format!("no unit or organization on the map is {}", Ref(id))),
         false => Ok(units),
     }
 }
@@ -114,7 +114,7 @@ pub(super) fn trace(world: &mut World, args: &[&str]) -> Reply {
     match args {
         [] => {
             let traced = &world.resource::<Watch>().traced;
-            let ids: Vec<String> = traced.iter().map(u32::to_string).collect();
+            let ids: Vec<String> = traced.iter().map(|&id| Ref(id).to_string()).collect();
             Ok(match ids.is_empty() {
                 true => "tracing nothing".into(),
                 false => format!("tracing {}", ids.join(" ")),
@@ -155,14 +155,14 @@ pub(super) fn stuck(world: &World, args: &[&str]) -> Reply {
 fn told(sim: &tgsim::World, u: usize) -> String {
     let unit = &sim.units[u];
     let motion = sim.motion(u);
-    let (template, id) = (unit.template.as_str(), unit.id);
-    let organization = sim.organizations[unit.organization].id;
+    let (template, id) = (unit.template.as_str(), Ref(unit.id));
+    let organization = Ref(sim.organizations[unit.organization].id);
     let [x, y] = unit.position;
     let blocker = |b: Blocker| match b {
         Blocker::Ground(t) => format!("the ground at tile {} {}", t.x, t.y),
         Blocker::Building(b) => {
             let b = &sim.buildings[b];
-            format!("building {} {}", b.template.as_str(), b.id)
+            format!("building {} {}", b.template.as_str(), Ref(b.id))
         }
         Blocker::Scenery(s) => {
             let [x, y] = sim.scenery[s].position;
@@ -170,7 +170,7 @@ fn told(sim: &tgsim::World, u: usize) -> String {
         }
         Blocker::Unit(v) => {
             let v = &sim.units[v];
-            format!("unit {} {}", v.template.as_str(), v.id)
+            format!("unit {} {}", v.template.as_str(), Ref(v.id))
         }
     };
     let state = match (motion.halted, motion.blocked) {
@@ -199,7 +199,7 @@ fn told(sim: &tgsim::World, u: usize) -> String {
         said += &format!("; to stop at {x:.1} {y:.1}");
     }
     for (id, till) in motion.through {
-        said += &format!("; driving through unit {id} till {till:.1}");
+        said += &format!("; driving through unit {} till {till:.1}", Ref(id));
     }
     said
 }
@@ -234,11 +234,11 @@ mod tests {
     #[test]
     fn a_line_says_where_a_unit_is_and_how_its_move_stands() {
         let sim = crate::orders::testing::fresh();
-        let id = sim.units[0].id;
+        let id = Ref(sim.units[0].id);
         let line = told(&sim, 0);
         assert_eq!(
             line,
-            format!("unit soldier {id} of organization 1 at 10.00 10.00: no route")
+            format!("unit soldier {id} of organization @1 at 10.00 10.00: no route")
         );
         let sim = sent();
         let line = told(&sim, 0);
@@ -251,12 +251,13 @@ mod tests {
         let world = watching(sent());
         assert_eq!(stuck(&world, &[]).unwrap(), "nothing stuck");
         let sim = &world.resource::<Sim>().0;
-        let (unit, organization) = (sim.units[0].id, sim.organizations[0].id);
+        let (unit, organization) = (Ref(sim.units[0].id), Ref(sim.organizations[0].id));
         let by_unit = stuck(&world, &[&unit.to_string()]).unwrap();
         assert!(by_unit.starts_with(&format!("unit soldier {unit} ")));
         let by_organization = stuck(&world, &[&organization.to_string()]).unwrap();
         assert!(by_organization.lines().any(|l| l == by_unit));
-        assert!(stuck(&world, &["999"]).is_err());
+        assert!(stuck(&world, &["@999"]).is_err());
+        assert!(stuck(&world, &[&sim.units[0].id.to_string()]).is_err());
         assert!(stuck(&world, &["squad"]).is_err());
     }
 
@@ -290,14 +291,14 @@ mod tests {
         let mut world = watching(sent());
         assert_eq!(trace(&mut world, &[]).unwrap(), "tracing nothing");
         let sim = &world.resource::<Sim>().0;
-        let organization = sim.organizations[0].id.to_string();
+        let organization = Ref(sim.organizations[0].id).to_string();
         let members: Vec<String> = (sim.survivors(0))
-            .map(|u| sim.units[u].id.to_string())
+            .map(|u| Ref(sim.units[u].id).to_string())
             .collect();
         trace(&mut world, &[&organization]).unwrap();
         let tracing = format!("tracing {}", members.join(" "));
         assert_eq!(trace(&mut world, &[]).unwrap(), tracing);
-        assert!(trace(&mut world, &["999"]).is_err());
+        assert!(trace(&mut world, &["@999"]).is_err());
         trace(&mut world, &["off"]).unwrap();
         assert_eq!(trace(&mut world, &[]).unwrap(), "tracing nothing");
     }

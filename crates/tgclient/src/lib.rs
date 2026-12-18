@@ -806,6 +806,9 @@ fn records(app: &mut App, recording: recording::Recording) {
                     .run_if(not(recording::begun))
                     .run_if(resource_exists::<Sim>),
                 (
+                    recording::watch
+                        .before(recording::map_clicks)
+                        .before(recording::keys_pressed),
                     recording::map_clicks.after(focus).run_if(takes_input),
                     recording::keys_pressed.run_if(keys_free).run_if(keys_heard),
                 )
