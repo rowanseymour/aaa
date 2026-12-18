@@ -89,7 +89,7 @@ wait trigger @83 within 180
 mouse left @4397
 wait trigger @84
 click action.10               # Bombard
-mouse left @8141
+mouse left 153 238             # where the bunker stands, out of sight
 wait gone ger_bunker within 120
 mouse left @4397
 click action.2                # Deploy to location
