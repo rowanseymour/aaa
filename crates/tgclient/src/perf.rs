@@ -54,13 +54,13 @@ fn keep(
     mut commands: Commands,
     mut recording: ResMut<Recording>,
     mut sim: ResMut<Sim>,
-    orders: Option<ResMut<Orders>>,
+    mut orders: Option<ResMut<Orders>>,
     real: Res<Time<Real>>,
 ) {
-    let game = sim.bypass_change_detection().0.timings.take();
-    let host = (orders.and_then(|o| o.into_inner().host_timings()))
-        .map(|t| t.take())
-        .unwrap_or_default();
+    let sim = &mut sim.bypass_change_detection().0;
+    let mut host = (orders.as_mut()).and_then(|o| o.bypass_change_detection().host_timings());
+    let game = sim.timings.take();
+    let hosted = host.as_mut().map(|t| t.take()).unwrap_or_default();
     let recording = &mut *recording;
     recording.frames += 1;
     let frame = Frame {
@@ -69,17 +69,25 @@ fn keep(
         ticks: game.len(),
     };
     let file = &mut recording.file;
-    let kept = match game.is_empty() && host.is_empty() {
+    match game.is_empty() && hosted.is_empty() {
         true => file.frame(&frame),
-        false => (file.ticks("game", Some(&frame), &game))
-            .and_then(|()| file.ticks("host", Some(&frame), &host)),
-    };
-    if let Err(e) = kept.and_then(|()| file.now_and_then()) {
+        false => {
+            file.ticks("game", Some(&frame), &game);
+            file.ticks("host", Some(&frame), &hosted);
+        }
+    }
+    if let Err(e) = file.now_and_then() {
         error!("couldn't keep the perf file: {e}");
         commands.remove_resource::<Recording>();
+        // With nothing to take them, ticks kept would only pile up.
+        sim.timings.recording = false;
+        if let Some(host) = host {
+            host.recording = false;
+        }
     }
 }
 
+/// Writes out what's been kept, between matches.
 fn flush(mut commands: Commands, mut recording: ResMut<Recording>) {
     if let Err(e) = recording.file.flush() {
         error!("couldn't keep the perf file: {e}");

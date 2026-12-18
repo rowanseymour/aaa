@@ -21,7 +21,7 @@
 
 use std::fmt::Write as _;
 use std::fs::File;
-use std::io::{self, BufWriter, Write};
+use std::io::{self, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -120,15 +120,19 @@ pub struct Frame {
 }
 
 /// Where what's measured is kept, as the [module](self) says.
-pub struct PerfFile<W: Write = BufWriter<File>> {
+///
+/// Lines are written out whole, now and then and when it's dropped, so a
+/// run that ends with no warning leaves no line half written.
+pub struct PerfFile<W: Write = File> {
     out: W,
     flushed: Instant,
-    line: String,
+    /// Whole lines not yet written out.
+    pending: String,
 }
 
 impl PerfFile {
     pub fn create(path: &Path) -> io::Result<Self> {
-        Ok(PerfFile::new(BufWriter::new(File::create(path)?)))
+        Ok(PerfFile::new(File::create(path)?))
     }
 }
 
@@ -137,16 +141,16 @@ impl<W: Write> PerfFile<W> {
         PerfFile {
             out,
             flushed: Instant::now(),
-            line: String::new(),
+            pending: String::new(),
         }
     }
 
     /// Keeps the ticks a copy of the match played, in `frame` if there's
     /// one.
-    pub fn ticks(&mut self, copy: &str, frame: Option<&Frame>, ticks: &[Tick]) -> io::Result<()> {
+    pub fn ticks(&mut self, copy: &str, frame: Option<&Frame>, ticks: &[Tick]) {
         for tick in ticks {
-            let line = &mut self.line;
-            line.clear();
+            let line = &mut self.pending;
+            line.push('{');
             if let Some(frame) = frame {
                 frame_fields(line, frame);
                 line.push(',');
@@ -162,17 +166,15 @@ impl<W: Write> PerfFile<W> {
                 let comma = if i == 0 { "" } else { "," };
                 _ = write!(line, r#"{comma}"{name}":{}"#, ms(*took));
             }
-            line.push('}');
-            self.write_line()?;
+            line.push_str("}}\n");
         }
-        Ok(())
     }
 
     /// Keeps a frame in which no copy of the match played a tick.
-    pub fn frame(&mut self, frame: &Frame) -> io::Result<()> {
-        self.line.clear();
-        frame_fields(&mut self.line, frame);
-        self.write_line()
+    pub fn frame(&mut self, frame: &Frame) {
+        self.pending.push('{');
+        frame_fields(&mut self.pending, frame);
+        self.pending.push_str("}\n");
     }
 
     /// Writes out what it's been given, if it's been a while.
@@ -185,13 +187,15 @@ impl<W: Write> PerfFile<W> {
 
     pub fn flush(&mut self) -> io::Result<()> {
         self.flushed = Instant::now();
-        self.out.flush()
+        let written = self.out.write_all(self.pending.as_bytes());
+        self.pending.clear();
+        written.and_then(|()| self.out.flush())
     }
+}
 
-    fn write_line(&mut self) -> io::Result<()> {
-        self.out.write_all(b"{")?;
-        self.out.write_all(self.line.as_bytes())?;
-        self.out.write_all(b"}\n")
+impl<W: Write> Drop for PerfFile<W> {
+    fn drop(&mut self) {
+        _ = self.flush();
     }
 }
 
@@ -285,12 +289,13 @@ mod tests {
             took: Duration::from_millis(16),
             ticks: 1,
         };
-        let mut file = PerfFile::new(Vec::new());
-        file.ticks("host", Some(&frame), std::slice::from_ref(&tick))
-            .unwrap();
-        file.ticks("game", None, &[tick]).unwrap();
-        file.frame(&Frame { ticks: 0, ..frame }).unwrap();
-        let written = String::from_utf8(file.out).unwrap();
+        let mut out = Vec::new();
+        let mut file = PerfFile::new(&mut out);
+        file.ticks("host", Some(&frame), std::slice::from_ref(&tick));
+        file.ticks("game", None, &[tick]);
+        file.frame(&Frame { ticks: 0, ..frame });
+        drop(file);
+        let written = String::from_utf8(out).unwrap();
         let lines: Vec<_> = written.lines().collect();
         assert_eq!(
             lines,

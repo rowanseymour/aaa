@@ -114,23 +114,30 @@ struct Perf(Option<PerfFile>);
 
 impl Perf {
     /// Keeps the ticks a copy of the match played since it was last
-    /// asked, and has it record those to come.
-    fn keep(&mut self, copy: &str, timings: &mut Timings) -> Result<(), String> {
+    /// asked, and has it record those to come. Should the file fail, the
+    /// match plays on without it.
+    fn keep(&mut self, copy: &str, timings: &mut Timings) {
+        // With nothing to take them, ticks kept would only pile up.
+        timings.recording = self.0.is_some();
         let Some(file) = &mut self.0 else {
-            return Ok(());
+            return;
         };
-        timings.recording = true;
-        let ticks = timings.take();
-        (file.ticks(copy, None, &ticks))
-            .and_then(|()| file.now_and_then())
-            .map_err(|e| format!("couldn't keep the perf file: {e}"))
+        file.ticks(copy, None, &timings.take());
+        if let Err(e) = file.now_and_then() {
+            self.failed(e);
+            timings.recording = false;
+        }
     }
 
-    fn flush(&mut self) -> Result<(), String> {
-        match &mut self.0 {
-            Some(file) => (file.flush()).map_err(|e| format!("couldn't keep the perf file: {e}")),
-            None => Ok(()),
+    fn flush(&mut self) {
+        if let Some(Err(e)) = self.0.as_mut().map(|f| f.flush()) {
+            self.failed(e);
         }
+    }
+
+    fn failed(&mut self, e: std::io::Error) {
+        eprintln!("couldn't keep the perf file: {e}");
+        self.0 = None;
     }
 }
 
@@ -228,7 +235,7 @@ fn host(
         host.speed(speed);
     }
     host.want(hosting.clients);
-    perf.keep("host", host.timings())?;
+    perf.keep("host", host.timings());
     let mut greet = |host: &mut Host<quic::Remote>| {
         while let Some(link) = listener.accept() {
             host.greet(link);
@@ -261,7 +268,7 @@ fn host(
     let (mut began, mut due) = (Instant::now(), Duration::ZERO);
     while host.world().time < seconds && host.clients() > 0 {
         host.turn().into_iter().for_each(said);
-        perf.keep("host", host.timings())?;
+        perf.keep("host", host.timings());
         // With no message log of its own, it says them here.
         host.warnings().iter().for_each(|w| eprintln!("{w}"));
         // Only to tell those that come now that they're too late.
@@ -316,10 +323,10 @@ fn run(dir: &str, asked: Asked, perf: &mut Perf) -> Result<(World, u64), String>
                 }
                 None => {
                     let (mut world, mut schedule) = (started.world, Schedule::default());
-                    perf.keep("game", &mut world.timings)?;
+                    perf.keep("game", &mut world.timings);
                     while world.time < seconds {
                         schedule.step(&mut world);
-                        perf.keep("game", &mut world.timings)?;
+                        perf.keep("game", &mut world.timings);
                     }
                     (world, schedule.record().clone())
                 }
@@ -422,14 +429,14 @@ fn join(
     let started = started?;
     let naming = Naming::of(&game.strings(), &started.factions);
     let (mut world, profiles) = (started.world, started.profiles);
-    perf.keep("game", &mut world.timings)?;
+    perf.keep("game", &mut world.timings);
     client.ready().map_err(gone)?;
     let mut host: Option<Host<Line>> = None;
     let mut succession: Option<Succession<Line>> = None;
     let (mut began, mut due) = (Instant::now(), Duration::ZERO);
     loop {
         let played = client.advance(&mut world, usize::MAX);
-        perf.keep("game", &mut world.timings)?;
+        perf.keep("game", &mut world.timings);
         for gone in client.take_left() {
             let (id, players) = (gone.client, gone.players);
             let how = if gone.kicked { "was kicked" } else { "left" };
@@ -456,7 +463,7 @@ fn join(
             let mut taken = Host::take_charge(charge, Box::new(ours) as Line);
             taken.name_by(naming.clone());
             taken.computers_from(profiles.clone());
-            perf.keep("host", taken.timings())?;
+            perf.keep("host", taken.timings());
             client.follow(Box::new(theirs), received);
             host = Some(taken);
             succession = Some(Succession::begin(me, &client, Instant::now()));
@@ -487,7 +494,7 @@ fn join(
             }
             false => hosting.relay(),
         };
-        perf.keep("host", hosting.timings())?;
+        perf.keep("host", hosting.timings());
         for event in events {
             match event {
                 Event::Left(client) => eprintln!("client {client} left"),
@@ -556,7 +563,9 @@ fn main() -> ExitCode {
     if log::set_logger(&Warnings).is_ok() {
         log::set_max_level(log::LevelFilter::Warn);
     }
-    let (world, seed) = match run(&dir, asked, &mut perf).and_then(|r| perf.flush().map(|()| r)) {
+    let played = run(&dir, asked, &mut perf);
+    perf.flush();
+    let (world, seed) = match played {
         Ok(played) => played,
         Err(e) => {
             eprintln!("tgserver: {e}");
