@@ -31,7 +31,7 @@ pub(crate) use layout::{air_bases, allied, allies, builder, builds, contents, li
 pub(crate) use looks::{Looks, Quantity, setup};
 pub(crate) use press::{act, widget};
 pub(crate) use tips::whys;
-pub(crate) use tips::{Said, Tip, fill, hover, tell};
+pub(crate) use tips::{Row, Said, Tip, fill, hover, tell};
 
 use bevy::prelude::*;
 use tgdata::CommandId;
