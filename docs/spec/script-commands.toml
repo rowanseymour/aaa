@@ -107,12 +107,55 @@ Each also has a long name (`fog`, `money`, `win`, `lose`, `experience`, `nowait`
 [[topic.rule]]
 id = "cheats-allowed"
 tags = ["code", "game", "data"]
-text = '''A cheat runs only when the `AllowCheats` world rule is on (`Game/SVars.tgi`, true) and the match isn't multiplayer. In a multiplayer match every cheat word is refused for every player, the host included, as if it didn't exist ([above](#refused-silently)). In a single-player match they need no setting: `swissbank 500` and `enigma` run in an AA skirmish as shipped.'''
+text = '''Every cheat, the fog cheat included, runs only when the `AllowCheats` world rule is on (`Game/SVars.tgi`, true) and the match isn't multiplayer. In a multiplayer match every cheat word is refused for every player, the host included, as if it didn't exist ([above](#refused-silently)). In a single-player match they need no setting: `swissbank 500` and `enigma` run in an AA skirmish as shipped.'''
 
 [[topic.rule]]
 id = "chat-runs-cheats"
 tags = ["code", "game"]
 text = '''In a match, each line sent from the chat box is first tried as a command, against the cheats alone: when its first word is a cheat word usable now, that cheat runs. Nothing else runs from chat (`echo`, `help`, `GamePause` and `move` typed there are unknown). The line is then sent as chat as usual, so the others see it, unless it begins with `/`: such a line is never sent, and it runs nothing, since no command's name starts with `/`.'''
+
+[[topic]]
+title = "What the cheats do"
+
+[[topic.rule]]
+id = "cheat-kingdom-argument"
+tags = ["code"]
+text = '''
+The `kingdom` argument of the money, experience, win and lose cheats is the name of a thing on the map, matched ignoring case, as triggers name sides (`kingdom_1`); a number isn't taken as one. Arguments go by position, so for the money and experience cheats the amount comes first: `swissbank kingdom_1` reads `kingdom_1` as the amount and is refused as an argument of the wrong type ([above](#refused-silently)). The cheat does nothing, and only logs a line, when:
+- the name matches nothing on the map;
+- it names a thing that isn't a side;
+- it names an independent side ([outcome](outcome.toml#independent-sides));
+- the argument is left out and the player has no side of their own.
+
+Otherwise the cheat acts on the player's own side, whichever side the argument named: `swissbank 500 kingdom_1` played as `kingdom_0` gives `kingdom_0` the money.
+'''
+quirk = '''The named side is checked and then dropped: the cheat is always sent as the player's own order and lands on the sender's side. The argument was evidently meant to pick the side the cheat acts on.'''
+
+[[topic.rule]]
+id = "money-cheat"
+tags = ["code", "data"]
+text = '''The money cheat adds its amount (100 if not given; fractions and negative amounts are taken as given) to the side's stockpile of every resource at once, each kept within 0 and `EconomyStockpileResourceMax` (99999 in `Game/SVars.tgi`). Only purchase resources' stockpiles are ever used ([economy](economy.toml#only-money-stockpiled)), so in AA it's money: `swissbank` gives 100 money, `swissbank -500` takes 500 away, down to no less than 0. Kohan II is the same, for its own resources.'''
+
+[[topic.rule]]
+id = "experience-cheat"
+tags = ["code", "data"]
+text = '''The experience cheat adds its amount (100 if not given) to the side's general's experience at once, the experience special operations are paid with ([special operations](special-ops.toml#operation-ready)), times `ExperienceFactionGainMultiplier` (1 in `Game/SVars.tgi`) and kept within 0 and the general's `experience_max` ([experience-range](special-ops.toml#experience-range)). A negative amount takes experience away. A positive amount counts as a gain in the scoring's `EXPERIENCE_GAINED`. No regiment gains anything, and a side without a general gets nothing. Kohan II is the same, though its data has no special operations to spend it on.'''
+
+[[topic.rule]]
+id = "no-wait-cheat"
+tags = ["code"]
+text = '''
+The no-waiting cheat switches off and on, like the fog cheat, and while it's on it acts for every side, the computer's included:
+- Each item that comes to the front of a queue (a regiment, truck or research at a building or battleship) takes 1/32 of a second, so it's done straight away. An item's time is fixed when it reaches the front: one already under way when the cheat goes on keeps its time, and one started while it was on stays quick after it's off.
+- Special operations never need to recharge: each is ready whenever the side has the experience ([special operations](special-ops.toml#operation-ready)). Switching the cheat off brings back whatever recharge each has left, counted from when it was last used.
+
+No other wait is shortened: packing and unpacking, healing and resupply, and units' own abilities take their usual time.
+'''
+
+[[topic.rule]]
+id = "win-lose-cheats"
+tags = ["code"]
+text = '''The win cheat decides the player's side as won and the lose cheat decides it as lost, at once, just as the trigger effects `kingdom_mission_won` and `kingdom_mission_lost` do: the outcome spreads to the other sides as those do, and on a side whose outcome is already decided the cheat does nothing ([outcome](outcome.toml#kingdom-mission-won-lost)).'''
 
 [[topic]]
 title = "In a multiplayer match"
@@ -123,6 +166,6 @@ tags = ["code"]
 text = '''Of the commands [listed above](#listed-commands), none is refused for being in a multiplayer match apart from the cheats ([above](#cheats-allowed)) and the developer commands, which never run anyway. Other commands' own limits in a multiplayer match belong to their subjects' specs. Some act differently there: `GameSpeed`, like the speed keys, changes speed only on the host's machine ([multiplayer](multiplayer.toml#speed-host-only)), and `GamePause` pauses for every player, with votes to unpause ([multiplayer](multiplayer.toml#multiplayer-pause)). Commands that give orders (`ActorCommand`, `UseFactionAbility`) go out like the buttons that run them; the rest (the camera's, `set`, `ToggleUVar`, `ScreenShot`) act only on the machine that runs them.'''
 
 [[open]]
-q = '''What exactly do the money, experience and no-waiting cheats give: which resources the amount goes to, what experience is (commander experience or regiments'), and which waits `rosieriveter` removes? And do the win and lose cheats end the match at once?'''
+q = '''Do the fog and no-waiting cheats stay switched on into the next match, or into a game loaded while they're on?'''
 by = "analysis"
 asked = 2026-12-18

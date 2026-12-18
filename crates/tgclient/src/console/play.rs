@@ -10,9 +10,7 @@ use crate::{Loaded, Local, Orders, Raising, Selection, Sim};
 use tgdata::Id;
 use tgsim::Action;
 
-use super::Console;
-use super::camera::place;
-use super::verbs::{Reply, no_args, read_id, usage};
+use super::verbs::{Reply, no_args, number, read_id, usage};
 
 /// Turns the sun's colours to the preset `args` names at once, as a
 /// trigger would, or lists the presets.
@@ -382,23 +380,6 @@ pub(crate) fn decide(world: &mut World, kingdom: u32, won: bool) -> Result<Outco
     Ok(Outcome::of(&world.resource::<Sim>().0))
 }
 
-pub(super) fn placement_kingdom(world: &mut World, args: &[&str]) -> Reply {
-    let sim = &world.resource::<Sim>().0;
-    let current = world
-        .resource::<Console>()
-        .placement
-        .or(world.resource::<Local>().0);
-    match args {
-        [] => Ok(kingdoms(sim, current)),
-        [word] => {
-            let id = kingdom(sim, word)?;
-            world.resource_mut::<Console>().placement = Some(id);
-            Ok(String::new())
-        }
-        _ => Err(usage("placementkingdom")),
-    }
-}
-
 pub(super) fn player_kingdom(world: &mut World, args: &[&str]) -> Reply {
     let sim = &world.resource::<Sim>().0;
     match args {
@@ -422,16 +403,6 @@ pub(crate) fn play_as(world: &mut World, kingdom: u32) {
     (world.resource_mut::<Selection>()).retain_organizations(|_| false);
 }
 
-pub(crate) fn create(world: &mut World, args: &[&str]) -> Reply {
-    let (template, at) = match args {
-        [template] => (template, None),
-        [template, x, y] => (template, Some(map_place(world, x, y)?)),
-        _ => return Err(usage("create")),
-    };
-    let owner = world.resource::<Console>().placement;
-    Ok(raise(world, template, at, owner)?.text())
-}
-
 /// An organization [`raise`] raised.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub(crate) struct Raised {
@@ -439,16 +410,6 @@ pub(crate) struct Raised {
     pub(crate) id: u32,
     pub(crate) units: usize,
     pub(crate) at: [f32; 2],
-}
-
-impl Raised {
-    fn text(&self) -> String {
-        let [x, y] = self.at;
-        format!(
-            "{} {} of {} units at {x:.1} {y:.1}",
-            self.template, self.id, self.units
-        )
-    }
 }
 
 /// Raises an organization of `template` at `at`, or where the camera
@@ -499,7 +460,6 @@ pub(crate) fn raise(
 /// once, as a map's script can. Whether it can is the match's to judge,
 /// as for the script's command, so it's sent whatever the ids name.
 pub(super) fn tell_ability(world: &mut World, args: &[&str]) -> Reply {
-    scripting(world)?;
     let [thing, ability, target] = args else {
         return Err(usage("ability"));
     };
@@ -516,31 +476,9 @@ pub(super) fn tell_ability(world: &mut World, args: &[&str]) -> Reply {
     Ok(String::new())
 }
 
-/// Why a developer's script command can't be given here, if it can't: as
-/// the original's, only with the `DevMode` setting on, and in a match
-/// another machine shares only by a player whose name starts with `%`.
-pub(super) fn scripting(world: &World) -> Result<(), String> {
-    if !world.get_resource::<crate::DevMode>().is_some_and(|d| d.0) {
-        return Err("only with DevMode on".into());
-    }
-    let shared = world
-        .get_resource::<Orders>()
-        .is_some_and(Orders::multiplayer);
-    let name = world.get_resource::<crate::Nickname>();
-    if shared && !name.is_some_and(|n| n.0.starts_with('%')) {
-        return Err("only for a player whose name starts with % in a match others share".into());
-    }
-    Ok(())
-}
-
 /// The side the console plays.
 fn playing(world: &World) -> Result<u32, String> {
     (world.resource::<Local>().0).ok_or_else(|| "nobody to play".into())
-}
-
-/// The place on the map at `x`, `y` as typed.
-fn map_place(world: &World, x: &str, y: &str) -> Result<[f32; 2], String> {
-    place(&world.resource::<Loaded>().map.ground, x, y)
 }
 
 /// What's said of a cheat tried in a match hosted elsewhere.
@@ -588,6 +526,42 @@ pub(crate) fn give(world: &mut World, player: u32, command: tgsim::Command) -> R
         orders.act(action);
         Ok(())
     })
+}
+
+/// Gives the cheat `cheat` makes of its amount, the first of `args` (100
+/// if not given) where `amount` says it takes one, as the player's own
+/// order, after checking the kingdom the rest names:
+/// script-commands#cheat-kingdom-argument.
+pub(super) fn cheat(
+    world: &mut World,
+    name: &str,
+    args: &[&str],
+    amount: bool,
+    cheat: fn(f32) -> tgsim::Cheat,
+) -> Reply {
+    let (given, rest) = match (amount, args) {
+        (true, [amount, rest @ ..]) => (number(amount)?, rest),
+        (true, []) => (100.0, args),
+        (false, _) => (0.0, args),
+    };
+    let named = match rest {
+        [] => None,
+        [kingdom] => Some(*kingdom),
+        _ => return Err(usage(name)),
+    };
+    let player = playing(world)?;
+    if let Some(word) = named {
+        let sim = &world.resource::<Sim>().0;
+        let side = (sim.sides.players.iter())
+            .find(|p| p.name.eq_ignore_ascii_case(word))
+            .ok_or_else(|| format!("no kingdom {word:?}"))?;
+        if side.independent {
+            return Err(format!("{word} is independent"));
+        }
+    }
+    // The kingdom named is only checked: the cheat is always the player's.
+    give(world, player, tgsim::Command::Cheat(cheat(given)))?;
+    Ok(String::new())
 }
 
 /// Plays the game on at once for `seconds` of game time, however far the
@@ -750,6 +724,58 @@ mod tests {
         world
     }
 
+    /// The cheats given in a match played as `kingdom_1`, of
+    /// `kingdom_1` and `kingdom_2` and an independent `kingdom_9`.
+    fn cheated(args: &[&str], amount: bool) -> Result<Vec<Action>, String> {
+        let mut world = playing_on();
+        let orders = Orders::hosting(
+            Default::default(),
+            world.resource::<Sim>().0.clone(),
+            Some(1),
+            "Player",
+        );
+        world.insert_resource(orders);
+        let sim = &mut world.resource_mut::<Sim>().0;
+        for (i, p) in sim.sides.players.iter_mut().enumerate() {
+            p.name = format!("kingdom_{}", i + 1);
+        }
+        let mut independent = sim.sides.players[0].clone();
+        (independent.id, independent.independent) = (9, true);
+        independent.name = "kingdom_9".into();
+        sim.sides.players.push(independent);
+        cheat(&mut world, "money", args, amount, tgsim::Cheat::Money)?;
+        let mut sim = world.remove_resource::<Sim>().unwrap();
+        world.resource_mut::<Orders>().carry_out(&mut sim.0);
+        Ok(crate::orders::testing::asked(
+            world.resource::<Orders>().record(),
+        ))
+    }
+
+    #[test]
+    fn a_cheat_reads_its_amount_then_checks_the_kingdom_and_is_the_players() {
+        let money = |amount| Action::Order {
+            player: 1,
+            command: tgsim::Command::Cheat(tgsim::Cheat::Money(amount)),
+        };
+        assert_eq!(cheated(&[], true), Ok(vec![money(100.0)]));
+        assert_eq!(cheated(&["-2.5"], true), Ok(vec![money(-2.5)]));
+        assert_eq!(cheated(&["500", "KINGDOM_2"], true), Ok(vec![money(500.0)]));
+        assert_eq!(cheated(&["kingdom_2"], false), Ok(vec![money(0.0)]));
+        assert!(
+            cheated(&["kingdom_1"], true).is_err(),
+            "the amount comes first"
+        );
+        assert!(
+            cheated(&["5", "2"], true).is_err(),
+            "a number names no kingdom"
+        );
+        assert!(
+            cheated(&["5", "kingdom_9"], true).is_err(),
+            "nor an independent one"
+        );
+        assert!(cheated(&["5", "kingdom_1", "x"], true).is_err());
+    }
+
     #[test]
     fn advance_plays_on_and_says_when_it_has_got_to() {
         let mut world = playing_on();
@@ -817,22 +843,5 @@ mod tests {
             line.starts_with("unit ") && line.contains(": ground at tile 5 5"),
             "{line}"
         );
-    }
-
-    #[test]
-    fn the_ability_command_needs_dev_mode_and_in_a_shared_match_a_percent_name() {
-        let mut world = World::new();
-        world.insert_resource(crate::Nickname("%Rowan".into()));
-        assert!(scripting(&world).is_err());
-        // The --dev flag isn't what lets it.
-        world.insert_resource(crate::Dev(true));
-        assert!(scripting(&world).is_err());
-        world.insert_resource(crate::DevMode(true));
-        assert_eq!(scripting(&world), Ok(()));
-        let (_host, joined, _) = crate::orders::testing::joined(&[1]);
-        world.insert_resource(joined);
-        assert_eq!(scripting(&world), Ok(()));
-        world.insert_resource(crate::Nickname("Rowan".into()));
-        assert!(scripting(&world).is_err());
     }
 }

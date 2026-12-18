@@ -2787,13 +2787,14 @@ mod tests {
     }
 
     #[test]
-    fn settings_read_whether_objectives_sort_and_teams_win_together() {
+    fn settings_read_whether_objectives_sort_teams_win_together_and_cheats_run() {
         let svars: defs::SVars = crate::tests::read(
-            "[SVars]\n{\n\tbool SortObjectives = false\n\tflag TeamVictory = false\n}\n",
+            "[SVars]\n{\n\tbool SortObjectives = false\n\tflag TeamVictory = false\n\tflag AllowCheats = true\n}\n",
             "SVars",
         );
         assert_eq!(svars.sort_objectives, Some(false));
         assert_eq!(svars.team_victory, Some(false));
+        assert_eq!(svars.allow_cheats, Some(true));
     }
 
     #[test]

@@ -257,6 +257,7 @@ impl World {
             commanders: BTreeMap::new(),
             operated: Vec::new(),
             reveals: BTreeMap::new(),
+            no_wait: false,
             incoming: Vec::new(),
             watches: Vec::new(),
             summoned: Vec::new(),

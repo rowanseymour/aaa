@@ -1788,6 +1788,8 @@ pub struct SVars {
     pub disable_sai_when_game_lost: Option<bool>,
     /// Whether the sides of a team win and lose together.
     pub team_victory: Option<bool>,
+    /// Whether a single-player match takes cheats.
+    pub allow_cheats: Option<bool>,
     /// How far up its target a projectile flying straight aims.
     pub projectile_target_height_ratio: Option<f32>,
     /// Metres between the centres of characters in a row of damage

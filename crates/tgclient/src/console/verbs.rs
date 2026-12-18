@@ -7,8 +7,9 @@ use crate::{Orders, Screen};
 use super::camera::{camera, look_at, pitch, with_camera, yaw, zoom};
 use super::interface::{game_pause, game_speed, screenshot, set, toggle_uvar, wait};
 use super::parse::commands;
-use super::play::{create, destroy_selected, placement_kingdom, player_kingdom, tell_ability};
-use super::{Console, MAX_DEPTH, Step};
+use super::play::{cheat, player_kingdom, tell_ability};
+use super::{Cheats, Console, MAX_DEPTH, Step};
+use tgsim::Cheat;
 
 /// A verb, the words it takes and what it does.
 pub(crate) struct Verb {
@@ -21,6 +22,9 @@ pub(crate) struct Verb {
     pub(crate) dev: bool,
     /// It runs only during a match.
     pub(crate) in_match: bool,
+    /// It's a cheat's long name, so also runs only where [`cheating`] lets
+    /// it, and runs by the game's word for the cheat too.
+    pub(crate) cheat: bool,
 }
 
 pub(super) const fn verb(
@@ -36,6 +40,7 @@ pub(super) const fn verb(
         run,
         dev: false,
         in_match: false,
+        cheat: false,
     }
 }
 
@@ -50,6 +55,13 @@ impl Verb {
             ..self
         }
     }
+
+    const fn cheat(self) -> Verb {
+        Verb {
+            cheat: true,
+            ..self
+        }
+    }
 }
 
 pub(crate) const VERBS: &[Verb] = &[
@@ -57,7 +69,7 @@ pub(crate) const VERBS: &[Verb] = &[
         "help",
         "[verb]",
         "lists the verbs, or says how to use one; also ?",
-        |_, args, _| help(args),
+        |world, args, _| help(world, args),
     ),
     verb(
         "echo",
@@ -140,22 +152,6 @@ pub(crate) const VERBS: &[Verb] = &[
     )
     .in_match(),
     verb(
-        "create",
-        "template [x y]",
-        "raises an organization for the placement kingdom where the camera points, or at x y, and says its id",
-        |world, args, _| create(world, args),
-    )
-    .dev()
-    .in_match(),
-    verb(
-        "placementkingdom",
-        "[kingdom]",
-        "sets, by name or id, who owns what create raises; without one, lists the kingdoms",
-        |world, args, _| placement_kingdom(world, args),
-    )
-    .dev()
-    .in_match(),
-    verb(
         "playerkingdom",
         "[kingdom]",
         "plays as a kingdom, by name or id; without one, lists them",
@@ -166,15 +162,8 @@ pub(crate) const VERBS: &[Verb] = &[
     verb(
         "ability",
         "thing ability target",
-        "has a building or unit, by its id, or a lone unit's by its organization's, use an ability of its performer, by its definition's id, once on another thing, by its id, as a map's script can; refused silently where it couldn't fire on it now; only with the game's DevMode setting on, and in a multiplayer match only for a player whose name starts with %",
+        "has a building or unit, by its id, or a lone unit's by its organization's, use an ability of its performer, by its definition's id, once on another thing, by its id, as a map's script can; refused silently where it couldn't fire on it now",
         |world, args, _| tell_ability(world, args),
-    )
-    .in_match(),
-    verb(
-        "destroyselected",
-        "",
-        "destroys the selected organizations",
-        |world, args, _| destroy_selected(world, args),
     )
     .dev()
     .in_match(),
@@ -189,7 +178,56 @@ pub(crate) const VERBS: &[Verb] = &[
         }),
     )
     .dev()
-    .in_match(),
+    .in_match()
+    .cheat(),
+    verb(
+        "money",
+        "[amount=100] [kingdom=user]",
+        "adds the amount to the player's stockpile; a kingdom named, by name, is only checked",
+        |world, args, _| cheat(world, "money", args, true, Cheat::Money),
+    )
+    .dev()
+    .in_match()
+    .cheat(),
+    verb(
+        "experience",
+        "[amount=100] [kingdom=user]",
+        "adds the amount to the player's general's experience; a kingdom named, by name, is only checked",
+        |world, args, _| cheat(world, "experience", args, true, Cheat::Experience),
+    )
+    .dev()
+    .in_match()
+    .cheat(),
+    verb(
+        "win",
+        "[kingdom=user]",
+        "has the player's side win; a kingdom named, by name, is only checked",
+        |world, args, _| cheat(world, "win", args, false, |_| Cheat::Decide { won: true }),
+    )
+    .dev()
+    .in_match()
+    .cheat(),
+    verb(
+        "lose",
+        "[kingdom=user]",
+        "has the player's side lose; a kingdom named, by name, is only checked",
+        |world, args, _| cheat(world, "lose", args, false, |_| Cheat::Decide { won: false }),
+    )
+    .dev()
+    .in_match()
+    .cheat(),
+    verb(
+        "nowait",
+        "",
+        "switches whether every side's queues and special operations go without waiting",
+        |world, args, _| {
+            no_args(args)?;
+            cheat(world, "nowait", args, false, |_| Cheat::NoWait)
+        },
+    )
+    .dev()
+    .in_match()
+    .cheat(),
     verb(
         "gamespeed",
         "[speed]",
@@ -226,36 +264,67 @@ pub(crate) const VERBS: &[Verb] = &[
     ),
 ];
 
+/// The verb called `name`, whether or not it's available now.
 pub(crate) fn find(name: &str) -> Option<&'static Verb> {
     let name = if name == "?" { "help" } else { name };
     VERBS.iter().find(|v| v.name.eq_ignore_ascii_case(name))
 }
 
-/// Runs a command, saying what it answers.
+/// The verb `name` runs here and now, by its own name or by the game's
+/// word for a cheat, if it runs one: what isn't available is unknown,
+/// script-commands#by-screen, #dev-only and #cheats-allowed.
+pub(crate) fn available(world: &World, name: &str) -> Option<&'static Verb> {
+    let playing =
+        (world.get_resource::<State<Screen>>()).is_some_and(|s| *s.get() == Screen::Match);
+    if let Some(long) = cheat_word(world, name) {
+        let verb = find(long)?;
+        return (playing && cheating(world)).then_some(verb);
+    }
+    let verb = find(name)?;
+    let open = (!verb.in_match || playing)
+        && (!verb.dev || developing(world).is_ok())
+        && (!verb.cheat || cheating(world));
+    open.then_some(verb)
+}
+
+/// The long name of the cheat that `word` is this game's word for, if
+/// it is one.
+pub(crate) fn cheat_word(world: &World, word: &str) -> Option<&'static str> {
+    let cheats = world.get_resource::<Cheats>()?;
+    (cheats.words.iter())
+        .find(|(w, _)| w.eq_ignore_ascii_case(word))
+        .map(|&(_, long)| long)
+}
+
+/// Whether cheats run: where the game's settings allow them, and never in
+/// a multiplayer match, script-commands#cheats-allowed.
+pub(crate) fn cheating(world: &World) -> bool {
+    world.get_resource::<Cheats>().is_some_and(|c| c.allowed)
+        && !(world.get_resource::<Orders>()).is_some_and(Orders::multiplayer)
+}
+
+/// Runs a command, saying what it answers. One that isn't available is
+/// only logged as unknown, script-commands#refused-silently.
 pub(crate) fn run_command(world: &mut World, words: &[String], depth: usize) {
     match execute(world, words, depth) {
         Ok(text) if text.is_empty() => {}
         Ok(text) => world.resource_mut::<Console>().say(&text),
-        Err(e) => super::fail(world, &format!("{}: {e}", words[0].to_ascii_lowercase())),
+        Err(None) => super::fail(world, &format!("{UNKNOWN}: {}", words[0])),
+        Err(Some(e)) => super::fail(world, &format!("{}: {e}", words[0].to_ascii_lowercase())),
     }
 }
 
+/// What's logged of a command that isn't available.
+pub(crate) const UNKNOWN: &str = "Unknown command";
+
 pub(super) type Reply = Result<String, String>;
 
-fn execute(world: &mut World, words: &[String], depth: usize) -> Reply {
-    let Some(verb) = find(&words[0]) else {
-        return Err("no such command; help lists them".into());
-    };
-    if verb.dev {
-        developing(world)?;
-    }
-    let playing =
-        (world.get_resource::<State<Screen>>()).is_some_and(|s| *s.get() == Screen::Match);
-    if verb.in_match && !playing {
-        return Err("only during a match".into());
-    }
+/// What a command answers, or why it failed: `None` for one that isn't
+/// available.
+fn execute(world: &mut World, words: &[String], depth: usize) -> Result<String, Option<String>> {
+    let verb = available(world, &words[0]).ok_or(None)?;
     let args: Vec<&str> = words[1..].iter().map(String::as_str).collect();
-    (verb.run)(world, &args, depth)
+    (verb.run)(world, &args, depth).map_err(Some)
 }
 
 pub(crate) fn usage(name: &str) -> String {
@@ -283,17 +352,31 @@ pub(crate) fn number(word: &str) -> Result<f32, String> {
         .ok_or_else(|| format!("{word:?} isn't a number"))
 }
 
-pub(crate) fn help(args: &[&str]) -> Reply {
+pub(crate) fn help(world: &World, args: &[&str]) -> Reply {
     match args {
         [] => {
-            let names: Vec<&str> = VERBS.iter().map(|v| v.name).collect();
+            let verbs = VERBS.iter().map(|v| v.name);
+            let cheats = (world.get_resource::<Cheats>().iter())
+                .flat_map(|c| c.words.iter().map(|&(word, _)| word))
+                .collect::<Vec<_>>();
+            let names: Vec<&str> = (verbs.chain(cheats))
+                .filter(|name| available(world, name).is_some())
+                .collect();
             Ok(format!(
                 "{}\nhelp <verb> says how to use one",
                 names.join(" ")
             ))
         }
         [name] => {
-            let v = find(name).ok_or("no such command")?;
+            let v = available(world, name).ok_or(UNKNOWN)?;
+            if cheat_word(world, name).is_some() {
+                return Ok(format!(
+                    "{} {}\n  {}",
+                    name.to_ascii_lowercase(),
+                    v.args,
+                    v.does
+                ));
+            }
             let dev = if v.dev { DEV_ONLY } else { "" };
             Ok(format!("{} {}\n  {}{dev}", v.name, v.args, v.does))
         }
@@ -344,5 +427,12 @@ mod tests {
         assert_eq!(find("LookAt").map(|v| v.name), Some("lookat"));
         assert_eq!(find("?").map(|v| v.name), Some("help"));
         assert!(find("wireframe").is_none());
+    }
+
+    #[test]
+    fn the_editors_verbs_are_unknown() {
+        for name in ["create", "placementkingdom", "destroyselected"] {
+            assert!(find(name).is_none(), "{name}");
+        }
     }
 }

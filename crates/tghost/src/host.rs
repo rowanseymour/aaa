@@ -293,6 +293,11 @@ pub(crate) fn worth_saying(words: &str) -> bool {
 /// that gives the orders of `players`.
 pub fn allows(players: &[u32], action: &Action) -> bool {
     match action {
+        // A multiplayer match takes no cheats: script-commands#cheats-allowed.
+        Action::Order {
+            command: tgsim::Command::Cheat(_),
+            ..
+        } => false,
         Action::Order { player, .. } => players.contains(player),
         Action::Pause(_) => !players.is_empty(),
         Action::Resign(player) => players.contains(player),
@@ -2232,6 +2237,11 @@ pub(crate) mod tests {
         assert!(!allows(&[1], &chat(None)));
         // One that watches speaks as one watching.
         assert!(allows(&[], &chat(None)));
+        let cheat = |player| Action::Order {
+            player,
+            command: tgsim::Command::Cheat(tgsim::Cheat::NoWait),
+        };
+        assert!(!allows(&[1], &cheat(1)), "no cheats from anyone");
         assert!(!allows(&[], &chat(Some(1))));
         let said = |words: String| Action::Chat {
             from: Some(1),

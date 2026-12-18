@@ -10,6 +10,7 @@ use bevy::ui_widgets::Activate;
 use tgrender::camera::{self, RtsCamera};
 use tgsim::{Action, Channel, Relation, World};
 
+use crate::console::Console;
 use crate::fields::type_into;
 use crate::keys::Bindings;
 use crate::messages::MessageLog;
@@ -295,6 +296,7 @@ pub fn keys(
     leaders: Res<Leaders>,
     mut log: ResMut<MessageLog>,
     time: Res<Time>,
+    mut console: ResMut<Console>,
 ) {
     let local = speaker(&sim.0, &local);
     let activate = crate::intent::asked(&mut intents, ACTIVATE);
@@ -340,6 +342,7 @@ pub fn keys(
             &leaders,
             &mut log,
             &time,
+            &mut console,
         );
         return;
     }
@@ -396,8 +399,11 @@ fn open(chat: &mut Chat, orders: &Orders, sim: &World, local: Option<u32>) {
     }
 }
 
-/// Sends what's typed, if anything, and closes the bar. A whisper to one
-/// no longer there to hear it is warned of instead.
+/// Sends what's typed, if anything, and closes the bar, first running the
+/// cheat it gives, if it gives one; a line starting `/` isn't sent:
+/// script-commands#chat-runs-cheats. A whisper to one no longer there to
+/// hear it is warned of instead.
+#[allow(clippy::too_many_arguments)]
 fn send(
     chat: &mut Chat,
     orders: &mut Orders,
@@ -406,6 +412,7 @@ fn send(
     leaders: &Leaders,
     log: &mut MessageLog,
     time: &Time,
+    console: &mut Console,
 ) {
     chat.shut();
     let words = std::mem::take(&mut chat.input);
@@ -414,6 +421,10 @@ fn send(
     };
     if chat.sent.last() != Some(&words) {
         chat.sent.push(words.clone());
+    }
+    console.chatted(&words);
+    if words.starts_with('/') {
+        return;
     }
     let now = time.elapsed_secs();
     if let Filter::To(side) = filter {
@@ -640,6 +651,7 @@ pub(crate) fn send_pressed(
     leaders: Res<Leaders>,
     mut log: ResMut<MessageLog>,
     time: Res<Time>,
+    mut console: ResMut<Console>,
 ) {
     send(
         &mut chat,
@@ -649,6 +661,7 @@ pub(crate) fn send_pressed(
         &leaders,
         &mut log,
         &time,
+        &mut console,
     );
 }
 
@@ -690,6 +703,7 @@ mod tests {
             .insert_resource(crate::messages::testing::log())
             .init_resource::<Leaders>()
             .init_resource::<crate::displays::Displays>()
+            .init_resource::<Console>()
             .add_message::<crate::intent::Intent>()
             .add_systems(
                 Update,

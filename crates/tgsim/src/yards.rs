@@ -177,10 +177,16 @@ impl World {
                 continue;
             }
             let step = self.step();
+            let no_wait = self.no_wait;
             let yard = &mut self.yards[y];
-            let Some(first) = yard.queue.front() else {
+            let starting = yard.progress == 0.0;
+            let Some(first) = yard.queue.front_mut() else {
                 continue;
             };
+            // Its time is fixed as it starts: script-commands#no-wait-cheat.
+            if starting && no_wait {
+                first.seconds = crate::cheats::NO_WAIT_SECONDS;
+            }
             yard.progress += step;
             if yard.progress < first.seconds {
                 continue;

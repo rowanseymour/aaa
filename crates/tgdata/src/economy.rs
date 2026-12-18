@@ -508,6 +508,12 @@ impl GameData {
         self.svar(|v| v.game_speed_film_max).map(f32::exp2)
     }
 
+    /// Whether a single-player match takes cheats:
+    /// script-commands#cheats-allowed.
+    pub fn allow_cheats(&self) -> bool {
+        self.svar_or(|v| v.allow_cheats, false)
+    }
+
     /// The first of the tuning settings that `of` finds.
     pub(crate) fn svar<T>(&self, of: impl Fn(&defs::SVars) -> Option<T>) -> Option<T> {
         self.svars().iter().find_map(of)

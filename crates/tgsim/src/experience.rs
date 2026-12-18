@@ -68,7 +68,7 @@ impl SpecialOp {
 }
 
 impl Commander {
-    fn set(&mut self, experience: f32) {
+    pub(crate) fn set(&mut self, experience: f32) {
         let max = self.max.unwrap_or(f32::INFINITY);
         self.experience = experience.clamp(0.0, max);
     }
@@ -112,7 +112,8 @@ impl World {
         if !self.rules.operations.contains_key(&op.id) {
             return Err(Refused::Unable);
         }
-        if op.left > 0.0 {
+        // The no-waiting cheat leaves each counting down for when it's off.
+        if op.left > 0.0 && !self.no_wait {
             return Err(Refused::Recharging);
         }
         if commander.experience < op.cost {
