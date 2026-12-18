@@ -117,7 +117,7 @@ impl Effects {
             time: when.time,
             landed: None,
             weapon: None,
-            holding: None,
+            cause: None,
             words: Some(Words {
                 says,
                 colour,

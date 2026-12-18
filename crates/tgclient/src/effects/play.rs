@@ -20,7 +20,7 @@ use super::follow::{Fading, fade_in, opacity};
 use super::notice::{RAISE, fighter};
 use super::place::{Place, upright};
 use super::{
-    Aim, Effect, Effects, Follow, NightOnly, NotInFilm, Source, Stopped, Subject, Tied, tie,
+    Aim, Cause, Effect, Effects, Follow, NightOnly, NotInFilm, Source, Stopped, Subject, Tied, tie,
 };
 
 /// On an effect that sinks a building's view, the view, for as long as the
@@ -192,8 +192,12 @@ pub(super) fn play(
             Source::Operation => (None, None),
         };
         if cue.stop {
+            // A stop the data gives reaches what health started too.
+            let reaches = |cause: &Option<Cause>| {
+                *cause == p.cause || (p.cause.is_none() && matches!(cause, Some(Cause::Health(_))))
+            };
             for (e, effect, fades) in &playing {
-                let ours = effect.by == by && effect.holding == p.holding;
+                let ours = effect.by == by && reaches(&effect.cause);
                 if ours && by.is_some() && effect.vfx == cue.vfx {
                     // One that fades goes in its own time.
                     match fades {
@@ -203,8 +207,8 @@ pub(super) fn play(
                 }
             }
             for (e, text) in &texts {
-                let (vfx, from, holding) = &text.stops;
-                if by.is_some() && *from == by && *holding == p.holding && *vfx == cue.vfx {
+                let (vfx, from, cause) = &text.stops;
+                if by.is_some() && *from == by && reaches(cause) && *vfx == cue.vfx {
                     commands.entity(e).despawn();
                 }
             }
@@ -214,12 +218,12 @@ pub(super) fn play(
             continue;
         };
         let effect = |ends, real, discard| {
-            let holding = p.holding.clone();
+            let cause = p.cause.clone();
             let vfx = cue.vfx.clone();
             let effect = Effect {
                 vfx,
                 by,
-                holding,
+                cause,
                 ends,
                 real,
                 discard,
@@ -304,7 +308,7 @@ pub(super) fn play(
             }
             let now = time.elapsed_secs();
             let standing = super::text::Standing {
-                stops: (cue.vfx.clone(), by, p.holding.clone()),
+                stops: (cue.vfx.clone(), by, p.cause.clone()),
                 from: transform.translation,
                 right,
                 rise: text.rise,
