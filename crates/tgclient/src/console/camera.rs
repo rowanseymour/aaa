@@ -133,6 +133,40 @@ pub(crate) fn camera(world: &mut World, args: &[&str]) -> Reply {
     })
 }
 
+/// Points the camera at `at`, zoomed to `zoom` and tilted to `pitch`,
+/// leaving what's `None` as it is.
+pub(super) fn aim(
+    world: &mut World,
+    at: Option<[f32; 2]>,
+    zoom: Option<f32>,
+    pitch: Option<f32>,
+) -> Result<(), String> {
+    with_camera(world, |cam, ground| {
+        if let Some(degrees) = pitch {
+            set_pitch(cam, degrees)?;
+        }
+        if let Some(level) = zoom {
+            zoom_to(cam, level)?;
+        }
+        if let Some(at) = at {
+            let [x, y] = on_map(ground, at)?;
+            cam.focus = point(x, y, ground.height_at([x, y]));
+        }
+        Ok(String::new())
+    })
+    .map(drop)
+}
+
+fn zoom_to(cam: &mut RtsCamera, level: f32) -> Result<(), String> {
+    if !(0.0..=1.0).contains(&level) {
+        return Err("zoom takes 0 to 1".into());
+    }
+    let (near, far) = cam.distances();
+    // Evenly in ratio, as the mouse wheel zooms.
+    cam.distance = far * (near / far).powf(level);
+    Ok(())
+}
+
 pub(super) fn zoom(world: &mut World, args: &[&str]) -> Reply {
     with_camera(world, |cam, _| {
         let (near, far) = cam.distances();
@@ -143,11 +177,7 @@ pub(super) fn zoom(world: &mut World, args: &[&str]) -> Reply {
                 (cam.distance / far).ln() / (near / far).ln()
             )),
             [level] => {
-                let level = number(level)?;
-                if !(0.0..=1.0).contains(&level) {
-                    return Err("takes 0 to 1".into());
-                }
-                cam.distance = far * (near / far).powf(level);
+                zoom_to(cam, number(level)?)?;
                 Ok(String::new())
             }
             _ => Err(usage("zoom")),

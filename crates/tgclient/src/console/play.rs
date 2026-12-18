@@ -12,7 +12,7 @@ use tgsim::Action;
 
 use super::Console;
 use super::camera::place;
-use super::verbs::{Reply, no_args, number, read_id, usage};
+use super::verbs::{Reply, no_args, read_id, usage};
 
 /// Turns the sun's colours to the preset `args` names at once, as a
 /// trigger would, or lists the presets.
@@ -72,20 +72,6 @@ pub(crate) fn recorded(world: &World, file: Option<&str>) -> Result<Recorded, St
     })
 }
 
-pub(crate) fn record(world: &mut World, args: &[&str]) -> Reply {
-    let file = match args {
-        [] => None,
-        [file] => Some(*file),
-        _ => return Err(usage("record")),
-    };
-    let Recorded {
-        steps,
-        orders,
-        hash,
-    } = recorded(world, file)?;
-    Ok(format!("{steps} steps, {orders} orders, hash {hash}"))
-}
-
 /// The player a word names, by name or id.
 pub(crate) fn kingdom(sim: &tgsim::World, word: &str) -> Result<u32, String> {
     let players = &sim.sides.players;
@@ -142,81 +128,14 @@ impl Outcome {
             kingdoms: kingdoms.collect(),
         }
     }
-
-    pub(crate) fn text(&self) -> String {
-        let sides: Vec<String> = (self.kingdoms.iter())
-            .map(|k| format!("\"{}\" ({}) {}", k.name, k.id, k.outcome))
-            .collect();
-        let state = if self.over { "over" } else { "running" };
-        format!("match {state}: {}", sides.join(", "))
-    }
 }
 
-pub(crate) fn outcome(sim: &tgsim::World) -> String {
-    Outcome::of(sim).text()
-}
-
-pub(crate) fn heroes(world: &World, args: &[&str]) -> Reply {
-    let sim = &world.resource::<Sim>().0;
-    let player = match args {
-        [] => playing(world)?,
-        [word] => kingdom(sim, word)?,
-        _ => return Err(usage("heroes")),
-    };
-    let held: Vec<String> = (sim.heroes(player).iter())
-        .map(|h| {
-            let status = match h.unit {
-                Some(u) => {
-                    let r = sim.units[u].organization;
-                    format!("leading {}", sim.organizations[r].id)
-                }
-                None if h.fallen => "fallen".into(),
-                None => format!("at {:.0}% health", h.health * 100.0),
-            };
-            format!("{} {status}", h.hero)
-        })
-        .collect();
-    Ok(match held.is_empty() {
-        true => "no heroes".into(),
-        false => held.join("\n"),
-    })
-}
-
-pub(crate) fn save(world: &World, args: &[&str]) -> Reply {
-    let [file] = args else {
-        return Err(usage("save"));
-    };
+/// Saves the match to `file`, as the game menu's Save would.
+pub(crate) fn save(world: &World, file: &str) -> Reply {
     let file = std::path::Path::new(file);
     crate::saves::game_menu::save_as(world, file)
         .map(|()| format!("saved {}", file.display()))
         .map_err(|e| format!("{}: {e}", file.display()))
-}
-
-/// The objectives a side holds, in the order they show, each with where it
-/// stands.
-pub(crate) fn objectives(world: &World, args: &[&str]) -> Reply {
-    let sim = &world.resource::<Sim>().0;
-    let player = match args {
-        [] => playing(world)?,
-        [word] => kingdom(sim, word)?,
-        _ => return Err(usage("objectives")),
-    };
-    let held = sim.objectives.get(&player).map_or(&[][..], |o| &o.0);
-    let lines: Vec<String> = (held.iter())
-        .map(|o| {
-            let standing = match o.standing {
-                tgsim::Standing::Active => "active",
-                tgsim::Standing::Completed => "completed",
-                tgsim::Standing::Failed => "failed",
-            };
-            let kind = if o.primary { "" } else { ", secondary" };
-            format!("{} {standing}{kind}: {}", o.name, o.text)
-        })
-        .collect();
-    Ok(match lines.is_empty() {
-        true => "no objectives".into(),
-        false => lines.join("\n"),
-    })
 }
 
 /// The money a side has, its experience if it has a faction, then each
@@ -261,18 +180,6 @@ impl Economy {
             net: net.collect(),
         }
     }
-
-    fn lines(&self, prefix: &str) -> String {
-        let mut said = format!("{prefix}money {:.0}", self.money);
-        for Net {
-            resource,
-            per_minute,
-        } in &self.net
-        {
-            said += &format!("\n{prefix}{resource} {per_minute:+.0} a minute");
-        }
-        said
-    }
 }
 
 impl Resources {
@@ -288,47 +195,6 @@ impl Resources {
             after: (after.and_then(|p| p.after(sim, player)))
                 .map(|(stockpile, balance)| Economy::of(stockpile, &balance)),
         }
-    }
-
-    pub(crate) fn text(&self) -> String {
-        let mut said = self.economy.lines("");
-        if let Some(experience) = self.experience {
-            said += &format!("\nexperience {experience:.0}");
-        }
-        if let Some(after) = &self.after {
-            said += &format!("\n{}", after.lines("after "));
-        }
-        said
-    }
-}
-
-pub(crate) fn resources(world: &World, args: &[&str]) -> Reply {
-    let sim = &world.resource::<Sim>().0;
-    let player = match args {
-        [] => playing(world)?,
-        [word] => kingdom(sim, word)?,
-        _ => return Err(usage("resources")),
-    };
-    Ok(Resources::of(world, player).text())
-}
-
-pub(super) fn settlements(sim: &tgsim::World) -> String {
-    let lines = sim.settlements.iter().enumerate().map(|(s, settlement)| {
-        let centre = match sim.centre_of(s) {
-            Some(b) => {
-                let b = &sim.buildings[b];
-                let [x, y] = b.position;
-                format!("centre {} {} at {x:.0} {y:.0}", b.template, b.id)
-            }
-            None => "no centre".into(),
-        };
-        let (template, id, owner) = (&settlement.template, settlement.id, settlement.owner);
-        format!("{template} {id} of kingdom {owner}: {centre}")
-    });
-    let lines: Vec<String> = lines.collect();
-    match lines.is_empty() {
-        true => "no settlements".into(),
-        false => lines.join("\n"),
     }
 }
 
@@ -724,14 +590,6 @@ pub(crate) fn give(world: &mut World, player: u32, command: tgsim::Command) -> R
     })
 }
 
-pub(super) fn advance(world: &mut World, args: &[&str]) -> Reply {
-    let [seconds] = args else {
-        return Err(usage("advance"));
-    };
-    let at = play_for(world, number(seconds)?)?;
-    Ok(format!("at {at:.3}"))
-}
-
 /// Plays the game on at once for `seconds` of game time, however far the
 /// match's speed has each step go, answering with the game time reached.
 pub(super) fn play_for(world: &mut World, seconds: f32) -> Result<f32, String> {
@@ -895,58 +753,23 @@ mod tests {
     #[test]
     fn advance_plays_on_and_says_when_it_has_got_to() {
         let mut world = playing_on();
-        assert_eq!(advance(&mut world, &["5"]).unwrap(), "at 5.000");
-        assert_eq!(advance(&mut world, &["0"]).unwrap(), "at 5.000");
-        assert!(advance(&mut world, &["601"]).is_err());
+        assert_eq!(play_for(&mut world, 5.0), Ok(5.0));
+        assert_eq!(play_for(&mut world, 0.0), Ok(5.0));
+        assert!(play_for(&mut world, 601.0).is_err());
         world.init_resource::<super::super::Console>();
-        advance(&mut world, &["1"]).unwrap();
+        play_for(&mut world, 1.0).unwrap();
         let console = world.resource::<super::super::Console>();
         assert!(console.waiting(), "the next command waits a frame");
     }
 
     #[test]
-    fn save_names_one_file_and_says_why_it_cant_write_it() {
+    fn save_says_why_it_cant_write_a_file() {
         let world = playing_on();
-        assert!(save(&world, &[]).is_err());
-        assert!(save(&world, &["a.RSG", "b.RSG"]).is_err());
         let dir = std::env::temp_dir().join("tgclient-console-save");
         let file = dir.join("a.RSG");
-        let said = save(&world, &[file.to_str().unwrap()]).unwrap_err();
+        let said = save(&world, file.to_str().unwrap()).unwrap_err();
         assert!(said.starts_with(&format!("{}: ", file.display())), "{said}");
         assert!(!file.exists());
-    }
-
-    #[test]
-    fn objectives_lists_a_sides_objectives_and_where_each_stands() {
-        let mut world = playing_on();
-        assert_eq!(objectives(&world, &[]).unwrap(), "no objectives");
-        let sim = &mut world.resource_mut::<Sim>().0;
-        let held = sim.objectives.entry(1).or_default();
-        held.give("land", "8. Land Infantry on the beach.", true, true);
-        held.give("extra", "Bonus", false, true);
-        held.settle("land", tgsim::Standing::Completed);
-        assert_eq!(
-            objectives(&world, &[]).unwrap(),
-            "land completed: 8. Land Infantry on the beach.\nextra active, secondary: Bonus"
-        );
-        assert_eq!(objectives(&world, &["2"]).unwrap(), "no objectives");
-    }
-
-    #[test]
-    fn resources_says_a_sides_money() {
-        let mut world = playing_on();
-        world.resource_mut::<Sim>().0.set_stockpile(1, 618.4);
-        assert!(resources(&world, &[]).unwrap().starts_with("money 618"));
-        assert!(resources(&world, &["2"]).unwrap().starts_with("money 0"));
-        // What a hovered button buys is previewed for the side played.
-        let build = crate::resource_bar::Previewed::Build("depot".into());
-        world.insert_resource(crate::resource_bar::Preview(Some(build)));
-        assert!(
-            resources(&world, &[])
-                .unwrap()
-                .contains("\nafter money 618")
-        );
-        assert!(!resources(&world, &["2"]).unwrap().contains("after"));
     }
 
     #[test]

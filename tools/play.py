@@ -27,8 +27,7 @@ The game folder comes from --data, else AA_INSTALL (or K2_INSTALL for K2).
 It plays the game through its driving port, which offers only what a
 player has, so a run proves a map can be played fairly. With --dev, the
 game also takes the port's cheats, for setting a scenario up, and they're
-requests too: create, objects, triggers, play_as and decide, and look's
-hidden.
+requests too, such as create and look's hidden.
 The match stays paused between requests, and plays on only while a request
 waits on it, unless --realtime has it play on in real time throughout.
 A match that ends with the player not winning leaves a screenshot, a save
@@ -139,49 +138,73 @@ def refusal(refused):
 class Match:
     """A map being played, and the requests a player can make of it. A thing
     is named by id, such as 4097, or by template, for the player's first
-    of it; a place is [x, y] in metres."""
+    of it; a place is [x, y] in metres. Given neither a map nor a save, it
+    starts at the first menu, for pressing through to a match.
+
+    Given a program, it runs that build of the game rather than building
+    this checkout's; options are settings for its options file beside the
+    HUD, such as {"subtitles": False}."""
 
     def __init__(self, map=None, game="aa", data=None, seed=1, load=None,
                  hud="modern", realtime=False, limit=None, poll=0.1, dev=False,
-                 headless=True, features=(), args=()):
+                 headless=True, features=(), args=(), program=None, options=None):
         data = data or os.environ.get(f"{game.upper()}_INSTALL")
         if not data:
             raise Failed(f"no game folder: give data or set {game.upper()}_INSTALL")
-        if (map is None) == (load is None):
+        if map is not None and load is not None:
             raise Failed("takes a map or a save to load, not both")
         self.realtime, self.limit, self.poll, self.dev = realtime, limit, poll, dev
         self.ended = None
         # Where each of the player's things that's moving stands, and since
         # when, by id, for telling it's stuck from look alone.
         self.stood = {}
-        build = ["--features", ",".join(features)] if features else []
-        if subprocess.run(["cargo", "build", "--release", "--quiet", "-p", game, *build],
-                          cwd=ROOT, stdout=sys.stderr).returncode:
-            raise Failed(f"couldn't build {game}")
+        if program is None:
+            build = ["--features", ",".join(features)] if features else []
+            if subprocess.run(["cargo", "build", "--release", "--quiet", "-p", game, *build],
+                              cwd=ROOT, stdout=sys.stderr).returncode:
+                raise Failed(f"couldn't build {game}")
+            program = ROOT / "target/release" / game
+        # It runs from the checkout's root.
+        program = Path(program).resolve()
         self.scratch = Path(tempfile.mkdtemp(prefix="play-"))
         # A save keeps its own map and chances.
-        match = ["--load", Path(load).resolve()] if load else [map, "--seed", str(seed)]
+        if load:
+            match = ["--load", Path(load).resolve()]
+        elif map is not None:
+            match = [map, "--seed", str(seed)]
+        else:
+            match = []
+        menus = not match
         if dev:
             match.append("--dev")
         if headless:
             match.append("--headless")
         port = free_port()
-        (self.scratch / "options.toml").write_text(f'hud = "{hud}"\n')
+        settings = {"hud": hud, **(options or {})}
+        (self.scratch / "options.toml").write_text(
+            "".join(f"{k} = {json.dumps(v)}\n" for k, v in settings.items()))
         self.log = open(self.scratch / "game.log", "w")
         self.game = subprocess.Popen(
-            [ROOT / "target/release" / game, os.path.expanduser(data), *match, *args,
+            [program, os.path.expanduser(data), *match, *args,
              "--drive", str(port),
              "--options", self.scratch / "options.toml"],
             cwd=ROOT, stdout=self.log, stderr=subprocess.STDOUT,
         )
         try:
-            self.port = connect(port, self.game)
-            if not realtime:
-                self.port.ask("pause", paused=True)
-            self.kingdom = self._seen()["kingdom"]
+            self.port = connect(port, self.game, menus=menus)
+            if not menus:
+                self.begun()
         except BaseException:
             self.close()
             raise
+
+    def begun(self):
+        """Waits for the match to begin, as after pressing through the
+        menus to one, and pauses it unless it plays in real time."""
+        until_in_match(self.port, self.game)
+        if not self.realtime:
+            self.port.ask("pause", paused=True)
+        self.kingdom = self._seen()["kingdom"]
 
     def __enter__(self):
         return self
@@ -337,6 +360,25 @@ class Match:
         """The game time, in seconds."""
         return self._seen()["time"]
 
+    def skip_scene(self):
+        """Hurries on the scripted scene playing, as Escape does, answering
+        once it's ended. Skipping plays the match on, so it's paused again
+        unless it plays in real time."""
+        self.port.ask("skip_scene")
+        if not self.realtime:
+            self.port.ask("pause", paused=True)
+
+    def camera(self, at=None, zoom=None, pitch=None):
+        """Points the camera at a place, zoomed from 0, all the way out, to
+        1, all the way in, and tilted pitch degrees down, leaving what's
+        left out as it is."""
+        fields = {"at": list(at) if at is not None else None, "zoom": zoom, "pitch": pitch}
+        self.port.ask("camera", **{k: v for k, v in fields.items() if v is not None})
+
+    def screenshot(self, file):
+        """Saves what the screen shows to a PNG file."""
+        self.port.ask("screenshot", file=str(file))
+
     def record(self, file=None):
         """How many steps the match has played and its hash, which runs
         that have played out the same way share; given a file, also keeps
@@ -370,6 +412,10 @@ class Match:
         self.port.ask("play_as", kingdom=kingdom)
         self.kingdom = self._seen()["kingdom"]
         self.stood = {}
+
+    def destroy_selected(self):
+        """Destroys what's selected."""
+        self.port.ask("destroy_selected")
 
     def decide(self, kingdom, won=True):
         """Has a kingdom, by id or name, win the match, or lose it."""
@@ -654,8 +700,9 @@ def free_port():
         return s.getsockname()[1]
 
 
-def connect(port, game):
-    """Connects once the game's driving port answers in a match."""
+def connect(port, game, menus=False):
+    """Connects once the game's driving port answers: in a match, or with
+    menus at once."""
     deadline = time.monotonic() + 180
     while time.monotonic() < deadline:
         if game.poll() is not None:
@@ -665,26 +712,34 @@ def connect(port, game):
         except OSError:
             time.sleep(0.2)
             continue
-        while True:
-            try:
-                driven.ask("outcome")
-                return driven
-            except Closed:
-                raise
-            except Failed as e:
-                if e.kind != "not_in_match":
-                    raise
-            if time.monotonic() > deadline or game.poll() is not None:
-                raise Failed("the game never started the match")
-            time.sleep(0.2)
+        if not menus:
+            until_in_match(driven, game, deadline)
+        return driven
     raise Failed("the game's driving port never answered")
+
+
+def until_in_match(port, game, deadline=None):
+    """Waits for a match to have begun."""
+    deadline = deadline or time.monotonic() + 180
+    while True:
+        try:
+            port.ask("outcome")
+            return
+        except Closed:
+            raise
+        except Failed as e:
+            if e.kind != "not_in_match":
+                raise
+        if time.monotonic() > deadline or game.poll() is not None:
+            raise Failed("the game never started the match")
+        time.sleep(0.2)
 
 
 # The requests stdin can make: Match's, by name.
 REQUESTS = {"look", "select", "move", "attack", "order", "recruit", "build", "research",
             "click", "press", "hover", "key", "wait", "perf", "record"}
 # Those it can make of a game run with dev.
-CHEATS = {"create", "objects", "triggers", "play_as", "decide"}
+CHEATS = {"create", "objects", "triggers", "play_as", "decide", "destroy_selected"}
 
 
 def serve(match, lines, out):

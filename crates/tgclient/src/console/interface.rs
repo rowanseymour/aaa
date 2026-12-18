@@ -4,7 +4,6 @@
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::time::Real;
-use bevy::window::PrimaryWindow;
 use tgrender::shot::Taken;
 
 use crate::{Orders, Screen};
@@ -64,16 +63,7 @@ pub(crate) struct UiButton {
     pub(crate) dimmed: Option<String>,
 }
 
-impl UiButton {
-    /// Its line in `ui`.
-    pub(crate) fn line(&self) -> String {
-        match (self.chosen, &self.dimmed) {
-            (_, Some(why)) => format!("{}  # dimmed: {why}", self.id),
-            (true, None) => format!("{}  # chosen", self.id),
-            (false, None) => self.id.clone(),
-        }
-    }
-}
+impl UiButton {}
 
 /// What `ui` says: the buttons on screen, in reading order, and how many
 /// more have no id to press them by.
@@ -83,15 +73,7 @@ pub(crate) struct Ui {
     pub(crate) unnamed: usize,
 }
 
-impl Ui {
-    pub(crate) fn text(&self) -> String {
-        let mut lines: Vec<String> = self.buttons.iter().map(UiButton::line).collect();
-        if self.unnamed > 0 {
-            lines.push(format!("# and {} with no id", self.unnamed));
-        }
-        lines.join("\n")
-    }
-}
+impl Ui {}
 
 pub(crate) fn ui(world: &mut World) -> Ui {
     let (buttons, unnamed) = crate::drive::buttons(world);
@@ -132,17 +114,6 @@ pub(crate) fn slide(world: &mut World, args: &[&str]) -> Reply {
     Ok(String::new())
 }
 
-pub(crate) fn hover(world: &mut World, args: &[&str]) -> Reply {
-    let id = match args {
-        [] => None,
-        [id] => Some(*id),
-        _ => return Err(usage("hover")),
-    };
-    crate::drive::hover(world, id)?;
-    world.resource_mut::<Console>().settling = SETTLE_FRAMES;
-    Ok(String::new())
-}
-
 pub(crate) fn pointer(world: &mut World, args: &[&str]) -> Reply {
     let aimed = super::camera::aimed(world, args);
     let placed = &mut world.resource_mut::<crate::pointing::Placed>().0;
@@ -160,59 +131,11 @@ pub(crate) fn pointer(world: &mut World, args: &[&str]) -> Reply {
     }
 }
 
-pub(crate) fn mouse(world: &mut World, args: &[&str]) -> Reply {
-    let Some((chord, at)) = args.split_first() else {
-        return Err(usage("mouse"));
-    };
-    let (button, keys) = chord_of(chord).ok_or_else(|| usage("mouse"))?;
-    let lands = match at {
-        [] => Lands::Anywhere,
-        ["ui", id] => {
-            click_ui(world, id, button, &keys)?;
-            return Ok(String::new());
-        }
-        ["object", word] => Lands::On(word.to_string()),
-        ["map", x, y] => Lands::Clear([number(x)?, number(y)?]),
-        _ => return Err(usage("mouse")),
-    };
-    aim(
-        world,
-        Click {
-            button,
-            keys,
-            lands,
-        },
-    )?;
-    Ok(String::new())
-}
-
-/// The mouse button a chord such as `shift-left` clicks, and the keys it
-/// holds with it.
-fn chord_of(chord: &str) -> Option<(MouseButton, Vec<KeyCode>)> {
-    let (held, button) = chord.rsplit_once('-').unwrap_or(("", chord));
-    let button = match button {
-        "left" => MouseButton::Left,
-        "right" => MouseButton::Right,
-        _ => return None,
-    };
-    let keys = held
-        .split('-')
-        .filter(|k| !k.is_empty())
-        .map(|key| match key {
-            "shift" => Some(KeyCode::ShiftLeft),
-            "ctrl" => Some(KeyCode::ControlLeft),
-            "alt" => Some(KeyCode::AltLeft),
-            _ => None,
-        });
-    Some((button, keys.collect::<Option<_>>()?))
-}
-
 /// Points the cursor at what a click is to land on, looking at it if it's
 /// out of view, and gives the click once what's under the cursor has
 /// caught up with it.
 pub(super) fn aim(world: &mut World, click: Click) -> Result<(), Refused> {
     let at = match &click.lands {
-        Lands::Anywhere => return click.press(world),
         Lands::On(word) => vec!["object".to_string(), word.clone()],
         Lands::Clear([x, y]) => vec!["map".to_string(), x.to_string(), y.to_string()],
     };
@@ -254,8 +177,6 @@ pub(super) struct Click {
 
 /// What a click on the map is to land on.
 pub(super) enum Lands {
-    /// Whatever's under the cursor.
-    Anywhere,
     /// The thing a word names, by id or template.
     On(String),
     /// The ground, at x y, with nothing standing on it there.
@@ -269,37 +190,35 @@ impl Click {
         if crate::pointing::placed_out_of_view(world) {
             return Err(Refused::OutOfView);
         }
-        if !matches!(self.lands, Lands::Anywhere) {
-            // The match may have ended while the screen settled.
-            let (Some(&under), Some(sim)) = (
-                world.get_resource::<crate::Focus>(),
-                world.get_resource::<crate::Sim>(),
-            ) else {
-                return Err(Refused::NotInMatch);
-            };
-            let sim = &sim.0;
-            let player = world.get_resource::<crate::Local>().and_then(|l| l.0);
-            match &self.lands {
-                Lands::On(word) => {
-                    let wanted = super::play::first_named(sim, player, word);
-                    if wanted.is_none() || under.piece() != wanted {
-                        return Err(Refused::NotUnderCursor {
-                            thing: word.clone(),
-                            by: id_of(sim, under),
-                            under: described(sim, under),
-                        });
-                    }
-                }
-                // A click meant for the ground would be taken by what's on it.
-                Lands::Clear(at) if under != crate::Focus::Nothing => {
-                    return Err(Refused::NotClear {
-                        at: *at,
+        // The match may have ended while the screen settled.
+        let (Some(&under), Some(sim)) = (
+            world.get_resource::<crate::Focus>(),
+            world.get_resource::<crate::Sim>(),
+        ) else {
+            return Err(Refused::NotInMatch);
+        };
+        let sim = &sim.0;
+        let player = world.get_resource::<crate::Local>().and_then(|l| l.0);
+        match &self.lands {
+            Lands::On(word) => {
+                let wanted = super::play::first_named(sim, player, word);
+                if wanted.is_none() || under.piece() != wanted {
+                    return Err(Refused::NotUnderCursor {
+                        thing: word.clone(),
                         by: id_of(sim, under),
                         under: described(sim, under),
                     });
                 }
-                _ => {}
             }
+            // A click meant for the ground would be taken by what's on it.
+            Lands::Clear(at) if under != crate::Focus::Nothing => {
+                return Err(Refused::NotClear {
+                    at: *at,
+                    by: id_of(sim, under),
+                    under: described(sim, under),
+                });
+            }
+            _ => {}
         }
         crate::drive::hold(world, &self.keys);
         crate::drive::mouse(world, self.button, bevy::input::ButtonState::Pressed);
@@ -337,14 +256,6 @@ fn described(sim: &tgsim::World, under: crate::Focus) -> String {
     }
 }
 
-pub(crate) fn press(world: &mut World, args: &[&str]) -> Reply {
-    let [chord] = args else {
-        return Err(usage("press"));
-    };
-    key(world, chord)?;
-    Ok(String::new())
-}
-
 /// Presses a key as a hotkey file writes it, letting go of it a frame
 /// later.
 pub(super) fn key(world: &mut World, chord: &str) -> Result<(), Refused> {
@@ -353,15 +264,6 @@ pub(super) fn key(world: &mut World, chord: &str) -> Result<(), Refused> {
     console.held = held;
     console.settling = SETTLE_FRAMES;
     Ok(())
-}
-
-pub(crate) fn ask(world: &mut World, args: &[&str]) -> Reply {
-    if args.is_empty() {
-        return Err(usage("ask"));
-    }
-    world.write_message(crate::intent::Intent(args.join(" ")));
-    world.resource_mut::<Console>().settling = SETTLE_FRAMES;
-    Ok(String::new())
 }
 
 pub(crate) fn wait(world: &mut World, args: &[&str]) -> Reply {
@@ -421,69 +323,6 @@ pub(super) fn game_speed(world: &mut World, args: &[&str]) -> Reply {
             Ok(String::new())
         }
         _ => Err(usage("gamespeed")),
-    }
-}
-
-pub(crate) fn ui_scale(world: &mut World, args: &[&str]) -> Reply {
-    let drawn = world.resource::<UiScale>().0;
-    let mut scale = world.resource_mut::<crate::ui_scale::UiScaleSetting>();
-    match args {
-        [] => Ok(format!("{} (drawn at {drawn})", scale.0)),
-        [n] => {
-            let n = number(n)?;
-            if !crate::ui_scale::UI_SCALES.contains(&n) {
-                let (low, high) = crate::ui_scale::UI_SCALES.into_inner();
-                return Err(format!("takes {low} to {high}"));
-            }
-            scale.0 = n;
-            Ok(String::new())
-        }
-        _ => Err(usage("uiscale")),
-    }
-}
-
-pub(super) fn ui_tint(world: &mut World, args: &[&str]) -> Reply {
-    let mut theme = world.resource_mut::<crate::ui::Theme>();
-    match args {
-        [] => {
-            let [r, g, b, _] = theme.tint.to_srgba().to_f32_array();
-            let [lr, lg, lb, _] = theme.light.to_srgba().to_f32_array();
-            Ok(format!("{r} {g} {b} {lr} {lg} {lb}"))
-        }
-        [_, _, _] | [_, _, _, _, _, _] => {
-            let parts = args
-                .iter()
-                .map(|a| number(a))
-                .collect::<Result<Vec<_>, _>>()?;
-            if !parts.iter().all(|c| (0.0..=1.0).contains(c)) {
-                return Err("takes each part from 0 to 1".into());
-            }
-            theme.tint = Color::srgb(parts[0], parts[1], parts[2]);
-            if let [_, _, _, r, g, b] = parts[..] {
-                theme.light = Color::srgb(r, g, b);
-            }
-            Ok(String::new())
-        }
-        _ => Err(usage("uitint")),
-    }
-}
-
-pub(crate) fn resolution(world: &mut World, args: &[&str]) -> Reply {
-    let mut windows = world.query_filtered::<&mut Window, With<PrimaryWindow>>();
-    let Ok(mut window) = windows.single_mut(world) else {
-        return Err("no window".into());
-    };
-    match args {
-        [] => Ok(format!("{} {}", window.width(), window.height())),
-        [w, h] => {
-            let (w, h) = (number(w)?, number(h)?);
-            if w < 1.0 || h < 1.0 {
-                return Err("takes a width and height of at least 1".into());
-            }
-            window.resolution.set(w, h);
-            Ok(String::new())
-        }
-        _ => Err(usage("resolution")),
     }
 }
 
