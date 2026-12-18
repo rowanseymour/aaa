@@ -711,6 +711,15 @@ pub(crate) fn told(
             let with = vec![amount.to_string().into(), String::new().into(), side(other)];
             Told::Event(event, with, None)
         }
+        // team-commands#request-resources: both are told the asker's name.
+        Notice::Requested { player, to, amount } if ours(player) || ours(to) => {
+            let with = vec![
+                side(player),
+                amount.to_string().into(),
+                String::new().into(),
+            ];
+            Told::Event("resource_request_received", with, None)
+        }
         Notice::Sold {
             player,
             building,

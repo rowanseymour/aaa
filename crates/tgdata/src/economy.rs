@@ -13,6 +13,9 @@ use crate::{GameData, Id, Strings, defs, not_null, scoped};
 const BAR_LAYOUT: &str = "UI/Game/template_game.tgi";
 /// The resource bar's template in [`BAR_LAYOUT`].
 const BAR: &str = "EconomyBarWidget";
+/// What the Give and Request Resources box steps by where the settings
+/// don't say.
+const TRANSFER_STEP: u32 = 25;
 
 pub use defs::ResourceRole;
 
@@ -486,6 +489,17 @@ impl GameData {
     /// precedence, before the engine's.
     pub(crate) fn svars(&self) -> Arc<Vec<defs::SVars>> {
         self.kept("svars", || self.read_svars())
+    }
+
+    /// What the Give and Request Resources box's buttons step its amount
+    /// by ([team-commands#resource-amount-dialog]).
+    ///
+    /// [team-commands#resource-amount-dialog]: ../../../docs/spec/team-commands.toml
+    pub fn transfer_step(&self) -> u32 {
+        self.svar_or(
+            |v| v.team_command_transfer_resource_increment_value,
+            TRANSFER_STEP,
+        )
     }
 
     /// How many times as fast a scripted scene plays while it's skipped,
