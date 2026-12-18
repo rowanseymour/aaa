@@ -38,7 +38,7 @@ text = '''Room to unpack is the room-to-stand check in [objects](objects.toml), 
 [[topic.rule]]
 id = "units-under-unpack"
 tags = ["code"]
-text = '''Units don't refuse an unpack either, and nothing happens to those standing where the building appears: they aren't moved, harmed or warned, and stand inside its footprint until they next move, when they drive out of it in any direction ([movement](movement.toml#already-overlapping-ignored)).'''
+text = '''Once the truck has reached its spot, units never refuse the unpack, whoever's they are and whenever they got there, those that walked in after the order was given included. Only the aim refuses units, and only enemy ones ([Unpack aim](#unpack-aim)). Nothing happens to units standing where the building appears: they aren't moved, harmed or warned, and stand inside its footprint until they next move, when they drive out of it in any direction ([movement](movement.toml#already-overlapping-ignored)).'''
 
 [[topic.rule]]
 id = "scenery-never-refuses"
@@ -100,8 +100,12 @@ text = '''An unpack order (Unpack, `unpack`) sends a truck, or the regiment it l
 
 [[topic.rule]]
 id = "unpack-aim"
-tags = ["code", "guess"]
-text = '''Unpack is aimed with the same placement preview as Build ([construction](construction.toml#placement-click)), for the building the truck unpacks into: a spot without room is refused at the click and nothing is ordered. Room taken up after the order is given only shows at the spot, as "Cannot unpack" (below).'''
+tags = ["code"]
+text = '''
+Unpack is aimed with the same placement preview as Build, for the building the truck unpacks into, and the place is valid by the same tests ([construction](construction.toml#valid-place)): the building's shape padded, buildings counting against it, and units only when they're enemies of the player in sight ([construction](construction.toml#building-padding)). So the player's own and allied units, the truck itself among them, never refuse the aim, while an enemy tank within 2 of the building's edge does.
+- A click on a refused place does nothing and nothing is ordered, as for Build ([construction](construction.toml#placement-click)).
+- The place isn't tested again until the truck gets there, and then by the unpack's own test, in which units don't count at all ([units-under-unpack](#units-under-unpack)). What has filled the place since the order, such as a building, only shows there, as "Cannot unpack" (below).
+'''
 
 [[topic.rule]]
 id = "unpack-on-the-way"
@@ -109,14 +113,14 @@ tags = ["code"]
 text = '''
 **On the way.** The truck or regiment drives there like any move. Its state reads as moving, and it keeps every command it has: the grid shows its usual buttons (Unpack enabled, Move, Stop and the rest), plus Command All for an HQ and Team Commands, and it takes orders from buttons, hotkeys and right-clicks alike.
 - Any new order that isn't queued (Stop, a right-click move, another Unpack elsewhere, a group order that reaches it) replaces the unpack order: the unpack is called off and the truck stays a truck where it is. A queued order (Shift) waits behind the unpack instead ([queued orders](commands.toml#queued-orders)).
-- If it can't get there it gives up with "Cannot unpack %s" (`tai_error_unpack`) and stays a truck.
+- If it can't get there it gives up with "Cannot unpack %s" (`tai_error_unpack`) and stays a truck. That line is an order error ([messages](messages.toml#order-errors)): it goes to the truck's side alone, located at the truck, with the error sound ([messages](messages.toml#message-sound)).
 '''
 
 [[topic.rule]]
 id = "unpack-at-spot"
 tags = ["code", "game"]
 text = '''
-**At the spot.** Once there, its state reads "Unpacking" (`mind_unpacking`) and it has no commands at all until the building has finished unpacking. A lone truck turns into the building straight away; a regiment hands its truck the order and turns into the building a moment later. A truck that can't unpack there (no room) gets "Cannot unpack %s" and stays a truck; a regiment tries twice before that.
+**At the spot.** Once there, its state reads "Unpacking" (`mind_unpacking`) and it has no commands at all until the building has finished unpacking. A lone truck turns into the building straight away; a regiment hands its truck the order and turns into the building a moment later. A truck that can't unpack there (no room) gets "Cannot unpack %s", the same line and sound, and stays a truck; a regiment tries twice before that.
 - Every order given to it in this stage, by any means (a button, a hotkey, a right-click, Stop, a control group), is dropped without a message. It can't be called off, sold or disbanded: once a truck has reached its spot, the unpack always runs to the end, unless the building is destroyed.
 - In a selection with other things, each thing is ordered on its own and the others obey; only the unpacking one ignores the order. A button shows when any selected thing has the command, so the grid still shows it for the others.
 - The grid shows only what isn't a command: Command All for an HQ, Team Commands, and the building's greyed Pack once it exists ([commands](commands.toml#a-buildings-state-and-its-commands)).
@@ -593,3 +597,8 @@ asked = 2026-11-08
 q = '''Does a building with `can_sell` true that is destroyed really pay its owner its sale value with a "sold for" line, even under siege? Check in the game.'''
 by = "analysis"
 asked = 2026-11-13
+
+[[open]]
+q = '''A player remembers AA refusing an unpack onto units with an error sound, the truck staying packed. By the rules here only enemy units in sight refuse the aim, silently, and a truck at its spot never fails for units, while "Cannot unpack" (with the error sound) comes only from a building or other static thing in the way, or a truck that can't get there. Which was it? Check in the game: aim Unpack onto your own units, then onto enemy units, and send a truck to a spot your own units then stand on.'''
+by = "implementer"
+asked = 2026-12-18

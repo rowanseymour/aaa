@@ -33,7 +33,7 @@ text = '''`filter` names a setting (a UVar such as `UIMessageFilterCompany`); wh
 [[topic.rule]]
 id = "message-sound"
 tags = ["code", "data"]
-text = '''`message_sound` names a sound (`Audio/sounds_ui.tgi`) played each time a message of that kind is posted during a match. Only `GENERIC_ERROR` has one, `error`.'''
+text = '''`message_sound` names a sound played each time a message of that kind is posted during a match. Only `GENERIC_ERROR` has one, `error` (`Audio/sounds_game_events_aa.tgi`, the file `Sounds/Interface/GameError.wav`).'''
 
 [[topic.rule]]
 id = "match-kinds"
