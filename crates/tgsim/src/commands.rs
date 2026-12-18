@@ -87,11 +87,9 @@ impl World {
                 true => Err(Refused::Unable),
                 false => self.may_guard(player, organization, piece),
             },
-            Command::Unpack {
-                organization,
-                at,
-                facing,
-            } => self.may_unpack(player, organization, at, facing).map(drop),
+            // The place was tested as it was aimed, and is again once
+            // there ([buildings#unpack-aim]).
+            Command::Unpack { organization, .. } => self.may_unpack(player, organization).map(drop),
             Command::Pack { building } => self.may_pack(player, building).map(drop),
             Command::Commission {
                 building,
@@ -648,24 +646,12 @@ impl World {
         }
     }
 
-    /// Where the organization stops to unpack, relative to where it unpacks,
-    /// if it can there.
-    fn may_unpack(
-        &self,
-        player: u32,
-        organization: usize,
-        at: [f32; 2],
-        facing: [f32; 2],
-    ) -> Result<[f32; 2], Refused> {
+    /// Where the organization stops to unpack, relative to where it
+    /// unpacks, if it unpacks at all.
+    fn may_unpack(&self, player: u32, organization: usize) -> Result<[f32; 2], Refused> {
         self.may_command(player, organization)?;
-        let Some(unpacks) = &self.organizations[organization].unpacks else {
-            return Err(Refused::Unable);
-        };
-        // A trigger's truck sets off anyway, to give up there.
-        if !self.triggers.ordering && !self.room_to_unpack(unpacks, at, facing) {
-            return Err(Refused::NoRoom);
-        }
-        Ok(unpacks.offset)
+        let unpacks = &self.organizations[organization].unpacks;
+        unpacks.as_ref().map(|u| u.offset).ok_or(Refused::Unable)
     }
 
     /// Whether a building has a Pack button at all, greyed or not: it packs,
