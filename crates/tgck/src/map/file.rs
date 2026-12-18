@@ -217,7 +217,10 @@ impl Listed for Option<Vec<Thing>> {
 /// The pairs of thing sections a save has encoded, each by the section of
 /// its data, and each half kept until its own section is written.
 #[derive(Default)]
-struct ThingPairs(Vec<(SectionName, (Vec<u8>, Vec<u8>))>);
+struct ThingPairs(Vec<(SectionName, Pair)>);
+
+/// A pair's index and data sections.
+type Pair = (Vec<u8>, Vec<u8>);
 
 /// Which section of a pair [`write_things`] encodes.
 #[derive(Clone, Copy)]

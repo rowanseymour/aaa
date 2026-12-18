@@ -275,8 +275,8 @@ impl Damage {
             time: cur.f32()?,
             tail: match world_version {
                 ..Self::BYTE_WORLD_VERSION => DamageTail::None,
-                ..Self::WORD_WORLD_VERSION => DamageTail::Byte(cur.u8()?),
-                ..Self::WORDS_WORLD_VERSION => DamageTail::Word(cur.u32()?),
+                Self::BYTE_WORLD_VERSION..Self::WORD_WORLD_VERSION => DamageTail::Byte(cur.u8()?),
+                Self::WORD_WORLD_VERSION..Self::WORDS_WORLD_VERSION => DamageTail::Word(cur.u32()?),
                 _ => DamageTail::Words([cur.u32()?, cur.u32()?]),
             },
         })
