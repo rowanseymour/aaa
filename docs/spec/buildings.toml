@@ -37,8 +37,8 @@ text = '''Room to unpack is the room-to-stand check in [objects](objects.toml), 
 
 [[topic.rule]]
 id = "units-under-unpack"
-tags = ["code"]
-text = '''Once the truck has reached its spot, units never refuse the unpack, whoever's they are and whenever they got there, those that walked in after the order was given included. Only the aim refuses units, and only enemy ones ([Unpack aim](#unpack-aim)). Nothing happens to units standing where the building appears: they aren't moved, harmed or warned, and stand inside its footprint until they next move, when they drive out of it in any direction ([movement](movement.toml#already-overlapping-ignored)).'''
+tags = ["code", "game"]
+text = '''Once the truck has reached its spot, units never refuse the unpack, whoever's they are and whenever they got there, those that walked in after the order was given included. Only the aim refuses units, and only enemy ones ([Unpack aim](#unpack-aim)). Units can still keep a lone truck from reaching its spot, which it must get within 0.1 of; one that can't get there gives up with "Cannot unpack" ([movement](movement.toml#lone-truck-unpacks)). Units already standing still there are no such hindrance: the truck drives in among them and unpacks ([movement](movement.toml#ignored-units)). Units still arriving can be: a truck sent to unpack, with a regiment then sent to the same spot and getting there first, stopped short among the regiment's vehicles and gave up with "Cannot unpack" and the error sound, while a second truck sent among the regiment once it stood there unpacked on top of it. Nothing happens to units standing where the building appears: they aren't moved, harmed or warned, and stand inside its footprint until they next move, when they drive out of it in any direction ([movement](movement.toml#already-overlapping-ignored)).'''
 
 [[topic.rule]]
 id = "scenery-never-refuses"
