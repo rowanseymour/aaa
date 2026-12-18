@@ -86,12 +86,6 @@ pub(super) enum Request {
     Advance { seconds: f32 },
     /// Whether the match is over, and how it's come out.
     Outcome {},
-    /// How long the match's frames and ticks have taken, as text; with
-    /// `clear`, starts timing again.
-    Perf {
-        #[serde(default)]
-        clear: bool,
-    },
     /// How far the match has played and its hash, as a
     /// [`play::Recorded`]; given a file, also keeps the match so far there
     /// as a film.
@@ -313,8 +307,6 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
             let sim = &world.resource::<crate::Sim>().0;
             return Ok(data(&play::Outcome::of(sim)));
         }
-        Request::Perf { clear: true } => crate::perf::clear(world),
-        Request::Perf { clear: false } => return Ok(data(&crate::perf::report(world))),
         Request::Record { file } => {
             return Ok(data(&play::recorded(world, file.as_deref())?));
         }

@@ -240,6 +240,6 @@ Each step is one pull request, in this order. The first five are useful without 
    for free, since names come from the data.
 
 Once a model can play a map through, the same runs can do more, such as watching how fast the
-game runs with `perf`, or playing a run's requests again to see whether a change alters how it
+game runs with `--perf`, or playing a run's requests again to see whether a change alters how it
 goes. Checking how the original interface looks against the original's screenshots is a job of
 its own.

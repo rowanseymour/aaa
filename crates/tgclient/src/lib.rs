@@ -478,6 +478,7 @@ pub fn run(program: Program) -> ExitCode {
         fog,
         seed,
         log,
+        perf,
         join: joining,
         name,
         random,
@@ -497,6 +498,13 @@ pub fn run(program: Program) -> ExitCode {
     };
     let remote = match drive.map(drive::Remote::listen).transpose() {
         Ok(r) => r,
+        Err(e) => {
+            eprintln!("{}: {e}", program.name);
+            return ExitCode::FAILURE;
+        }
+    };
+    let perf = match perf.as_deref().map(perf::Recording::create).transpose() {
+        Ok(p) => p,
         Err(e) => {
             eprintln!("{}: {e}", program.name);
             return ExitCode::FAILURE;
@@ -665,6 +673,9 @@ pub fn run(program: Program) -> ExitCode {
     plays(&mut app);
     if let Some(remote) = remote {
         app.insert_resource(remote);
+    }
+    if let Some(perf) = perf {
+        app.insert_resource(perf);
     }
     let strings = game.strings();
     let subtitles_given = (settings.iter())

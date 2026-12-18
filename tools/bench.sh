@@ -7,7 +7,7 @@
 #   tools/bench.sh "/path/to/Axis and Allies 2004" [game seconds]
 #
 # plays the game seconds (default 600) at once, with no window, and prints
-# the perf report: the sim alone.
+# how long the sim alone took, from the file its --perf kept.
 #
 #   tools/bench.sh --tracy "/path/to/Axis and Allies 2004" [seconds]
 #

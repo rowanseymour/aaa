@@ -1,79 +1,217 @@
 //! How long a match's ticks take, part by part, for finding what's slow.
 //! Measuring changes nothing in the match, so copies timed differently
 //! still play out the same.
+//!
+//! A [`PerfFile`] keeps what's measured as JSON lines, one object a line:
+//!
+//! - one for each tick a copy of the match played: `copy`, which copy it
+//!   is (`game` for the game's own, `host` for a host's); `steps`, how
+//!   many steps that copy had played once it was done; `tick_ms`, how long
+//!   it took; `thinking_ms`, how long computer players thought about that
+//!   copy since its tick before; and `parts`, how long each part of the
+//!   tick took, by name, in the order it played them.
+//! - where there are frames, a tick's line also has its frame's: `frame`,
+//!   counted from 1; `frame_ms`, how long it took in real time; and
+//!   `frame_ticks`, how many ticks the game's copy played in it, more than
+//!   one being the sim catching up. A frame playing none has a line of
+//!   just those.
+//!
+//! Times are in milliseconds. `pandas.read_json(path, lines=True)` reads
+//! it, and `pandas.json_normalize` spreads `parts` out into columns.
 
+use std::fmt::Write as _;
+use std::fs::File;
+use std::io::{self, Write};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
-/// How often something has run, and how long it took.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Stat {
-    pub count: u64,
-    pub total: Duration,
-    pub worst: Duration,
+/// How often a [`PerfFile`] writes out what it's been given, so a run that
+/// crashes or hangs still leaves most of what it measured.
+const FLUSHED: Duration = Duration::from_secs(1);
+
+/// A tick a world played, while its [`Timings`] were recording.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tick {
+    /// Steps the world had played once it was done.
+    pub steps: u64,
+    pub took: Duration,
+    /// Each part, in the order the tick played them.
+    pub parts: Vec<(&'static str, Duration)>,
+    /// How long computer players thought about the world since its tick
+    /// before.
+    pub thinking: Duration,
 }
 
-impl Stat {
-    pub fn add(&mut self, took: Duration) {
-        self.count += 1;
-        self.total += took;
-        self.worst = self.worst.max(took);
-    }
-
-    pub fn mean(&self) -> Duration {
-        match self.count {
-            0 => Duration::ZERO,
-            n => Duration::from_secs_f64(self.total.as_secs_f64() / n as f64),
-        }
-    }
-}
-
-/// How long a world's ticks have taken since it was made or last
-/// [cleared](Timings::clear): whole, each of their parts, and its
-/// computer players' thinking about it.
-#[derive(Debug, Clone, Default)]
+/// How long a world's ticks have taken while it's [recording]: the ticks
+/// played since they were last [taken].
+///
+/// A world cloned from another starts without them, and not recording.
+///
+/// [recording]: Timings::recording
+/// [taken]: Timings::take
+#[derive(Debug, Default)]
 pub struct Timings {
-    pub tick: Stat,
-    /// Each part of a tick, in the order a tick plays them.
-    pub parts: Vec<(&'static str, Stat)>,
-    pub thinking: Stat,
-    /// Where in `parts` the tick being played has got to.
-    next: usize,
+    /// Whether ticks are kept, for something to take them; otherwise
+    /// nothing is.
+    pub recording: bool,
+    /// The parts of the tick being played so far.
+    playing: Vec<(&'static str, Duration)>,
+    /// The computer players' thinking since the last tick.
+    thinking: Duration,
+    ticks: Vec<Tick>,
+}
+
+impl Clone for Timings {
+    fn clone(&self) -> Self {
+        Timings::default()
+    }
 }
 
 impl Timings {
-    pub fn clear(&mut self) {
-        *self = Timings::default();
+    /// The ticks played since this was last called.
+    pub fn take(&mut self) -> Vec<Tick> {
+        std::mem::take(&mut self.ticks)
     }
 
     /// Takes the part `name` of a tick as having run since `began`.
     pub(crate) fn part(&mut self, name: &'static str, began: Instant) {
+        if !self.recording {
+            return;
+        }
         let took = began.elapsed();
-        // Parts come in the same order every tick, so the next one is
-        // nearly always where the last left off.
-        let at = match self.parts.get(self.next) {
-            Some((n, _)) if *n == name => self.next,
-            _ => match self.parts.iter().position(|(n, _)| *n == name) {
-                Some(at) => at,
-                None => {
-                    self.parts.push((name, Stat::default()));
-                    self.parts.len() - 1
-                }
-            },
-        };
-        self.parts[at].1.add(took);
-        self.next = at + 1;
+        match self.playing.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, total)) => *total += took,
+            None => self.playing.push((name, took)),
+        }
     }
 
-    /// Takes a whole tick as having run since `began`.
-    pub(crate) fn tick(&mut self, began: Instant) {
-        self.tick.add(began.elapsed());
-        self.next = 0;
+    /// Takes a whole tick, after which the world had played `steps`, as
+    /// having run since `began`.
+    pub(crate) fn tick(&mut self, began: Instant, steps: u64) {
+        if !self.recording {
+            return;
+        }
+        let parts = self.playing.len();
+        self.ticks.push(Tick {
+            steps,
+            took: began.elapsed(),
+            parts: std::mem::replace(&mut self.playing, Vec::with_capacity(parts)),
+            thinking: std::mem::take(&mut self.thinking),
+        });
     }
 
     /// Takes the computer players as having thought since `began`.
     pub fn thought(&mut self, began: Instant) {
-        self.thinking.add(began.elapsed());
+        if self.recording {
+            self.thinking += began.elapsed();
+        }
     }
+}
+
+/// A frame of a program that shows the match, as a [`PerfFile`] keeps it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Frame {
+    /// Counted from 1.
+    pub number: u64,
+    /// In real time.
+    pub took: Duration,
+    /// How many ticks the game's copy of the match played in it.
+    pub ticks: usize,
+}
+
+/// Where what's measured is kept, as the [module](self) says.
+///
+/// Lines are written out whole, now and then and when it's dropped, so a
+/// run that ends with no warning leaves no line half written.
+pub struct PerfFile<W: Write = File> {
+    out: W,
+    flushed: Instant,
+    /// Whole lines not yet written out.
+    pending: String,
+}
+
+impl PerfFile {
+    pub fn create(path: &Path) -> io::Result<Self> {
+        Ok(PerfFile::new(File::create(path)?))
+    }
+}
+
+impl<W: Write> PerfFile<W> {
+    pub fn new(out: W) -> Self {
+        PerfFile {
+            out,
+            flushed: Instant::now(),
+            pending: String::new(),
+        }
+    }
+
+    /// Keeps the ticks a copy of the match played, in `frame` if there's
+    /// one.
+    pub fn ticks(&mut self, copy: &str, frame: Option<&Frame>, ticks: &[Tick]) {
+        for tick in ticks {
+            let line = &mut self.pending;
+            line.push('{');
+            if let Some(frame) = frame {
+                frame_fields(line, frame);
+                line.push(',');
+            }
+            _ = write!(
+                line,
+                r#""copy":"{copy}","steps":{},"tick_ms":{},"thinking_ms":{},"parts":{{"#,
+                tick.steps,
+                ms(tick.took),
+                ms(tick.thinking)
+            );
+            for (i, (name, took)) in tick.parts.iter().enumerate() {
+                let comma = if i == 0 { "" } else { "," };
+                _ = write!(line, r#"{comma}"{name}":{}"#, ms(*took));
+            }
+            line.push_str("}}\n");
+        }
+    }
+
+    /// Keeps a frame in which no copy of the match played a tick.
+    pub fn frame(&mut self, frame: &Frame) {
+        self.pending.push('{');
+        frame_fields(&mut self.pending, frame);
+        self.pending.push_str("}\n");
+    }
+
+    /// Writes out what it's been given, if it's been a while.
+    pub fn now_and_then(&mut self) -> io::Result<()> {
+        if self.flushed.elapsed() >= FLUSHED {
+            self.flush()?;
+        }
+        Ok(())
+    }
+
+    pub fn flush(&mut self) -> io::Result<()> {
+        self.flushed = Instant::now();
+        let written = self.out.write_all(self.pending.as_bytes());
+        self.pending.clear();
+        written.and_then(|()| self.out.flush())
+    }
+}
+
+impl<W: Write> Drop for PerfFile<W> {
+    fn drop(&mut self) {
+        _ = self.flush();
+    }
+}
+
+fn frame_fields(line: &mut String, frame: &Frame) {
+    _ = write!(
+        line,
+        r#""frame":{},"frame_ms":{},"frame_ticks":{}"#,
+        frame.number,
+        ms(frame.took),
+        frame.ticks
+    );
+}
+
+/// In milliseconds, to the nanosecond.
+fn ms(d: Duration) -> f64 {
+    d.as_nanos() as f64 / 1e6
 }
 
 /// Plays `world.part(args)`, a part of a tick, timing it.
@@ -94,35 +232,78 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parts_keep_their_order_and_add_up_by_name() {
+    fn ticks_are_kept_part_by_part_only_while_recording() {
         let mut t = Timings::default();
-        for _ in 0..3 {
+        t.part("move", Instant::now());
+        t.tick(Instant::now(), 1);
+        assert!(t.take().is_empty());
+        t.recording = true;
+        for steps in 2..4 {
             let began = Instant::now();
+            t.thought(began);
             t.part("move", began);
             t.part("fight", began);
-            t.tick(began);
+            t.part("move", began);
+            t.tick(began, steps);
         }
-        t.part("fight", Instant::now());
-        let names: Vec<_> = t.parts.iter().map(|(n, s)| (*n, s.count)).collect();
-        assert_eq!(names, [("move", 3), ("fight", 4)]);
-        assert_eq!(t.tick.count, 3);
-        assert!(t.tick.worst >= t.tick.mean());
-        t.clear();
-        assert!(t.parts.is_empty());
+        let ticks = t.take();
+        let names: Vec<Vec<_>> = (ticks.iter())
+            .map(|t| t.parts.iter().map(|(n, _)| *n).collect())
+            .collect();
+        assert_eq!(names, [["move", "fight"], ["move", "fight"]]);
+        assert_eq!(ticks.iter().map(|t| t.steps).collect::<Vec<_>>(), [2, 3]);
+        assert!(t.take().is_empty());
+        assert!(!t.clone().recording);
     }
 
     #[test]
     fn a_world_times_its_ticks_without_changing_how_they_play() {
         let mut timed = crate::testing::skirmish();
-        let mut cleared = timed.clone();
+        let mut untimed = timed.clone();
+        timed.timings.recording = true;
         for _ in 0..5 {
             timed.tick();
-            cleared.tick();
-            cleared.timings.clear();
+            untimed.tick();
         }
-        assert_eq!(timed.hash(), cleared.hash());
-        assert_eq!(timed.timings.tick.count, 5);
-        let travel = timed.timings.parts.iter().find(|(n, _)| *n == "travel");
-        assert_eq!(travel.map(|(_, s)| s.count), Some(5));
+        assert_eq!(timed.hash(), untimed.hash());
+        let ticks = timed.timings.take();
+        assert_eq!(ticks.len(), 5);
+        assert_eq!(ticks[4].steps, timed.steps);
+        assert!(ticks[0].parts.iter().any(|(n, _)| *n == "travel"));
+        assert!(untimed.timings.take().is_empty());
+    }
+
+    #[test]
+    fn a_perf_file_has_a_line_for_each_tick_and_idle_frame() {
+        let tick = Tick {
+            steps: 7,
+            took: Duration::from_micros(1500),
+            parts: vec![
+                ("travel", Duration::from_micros(250)),
+                ("look", Duration::ZERO),
+            ],
+            thinking: Duration::from_millis(2),
+        };
+        let frame = Frame {
+            number: 3,
+            took: Duration::from_millis(16),
+            ticks: 1,
+        };
+        let mut out = Vec::new();
+        let mut file = PerfFile::new(&mut out);
+        file.ticks("host", Some(&frame), std::slice::from_ref(&tick));
+        file.ticks("game", None, &[tick]);
+        file.frame(&Frame { ticks: 0, ..frame });
+        drop(file);
+        let written = String::from_utf8(out).unwrap();
+        let lines: Vec<_> = written.lines().collect();
+        assert_eq!(
+            lines,
+            [
+                r#"{"frame":3,"frame_ms":16,"frame_ticks":1,"copy":"host","steps":7,"tick_ms":1.5,"thinking_ms":2,"parts":{"travel":0.25,"look":0}}"#,
+                r#"{"copy":"game","steps":7,"tick_ms":1.5,"thinking_ms":2,"parts":{"travel":0.25,"look":0}}"#,
+                r#"{"frame":3,"frame_ms":16,"frame_ticks":0}"#,
+            ]
+        );
     }
 }
