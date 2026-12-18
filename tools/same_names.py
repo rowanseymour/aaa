@@ -31,7 +31,7 @@ def screens(match):
 
     def listed():
         if "formation.picker" in match._buttons():
-            console.say("click formation.picker")
+            console.say("mouse left ui formation.picker")
             match.wait(seconds=0.2)
         return [line.partition("  # ")[0] for line in console.say("ui").splitlines()
                 if not line.startswith("#")]
@@ -46,8 +46,8 @@ def screens(match):
     match.select([corps["id"]])
     for _ in range(2):
         if "action.recruit" in match._buttons():
-            console.say("click action.recruit")
-        console.say("click action.recruit.usa-truck-supply")
+            console.say("mouse left ui action.recruit")
+        console.say("mouse left ui action.recruit.usa-truck-supply")
         match.wait(seconds=0.2)
     seen["corps"] = listed()
     match.select([regiment])

@@ -27,30 +27,31 @@ says how it ended. In between, it takes requests: an API of what a player does, 
 `recruit` or `move`, and of what a player can see.
 
 Each request is synchronous. It answers once it's done, with what came of it or an error. It
-makes the presses a person would make, each through the console as `click`, `mouse` or `press`,
-and waits on the match where the request needs it. Buying, for example, is one request that
-gives back the id of what was bought. The waiting it takes (for the money, for the building to
+makes the presses a person would make, each through the console's `mouse` or `press`, and
+waits on the match where the request needs it. Buying, for example, is one request that gives
+back the id of what was bought. The waiting it takes (for the money, for the building to
 make it, for it to come out) is `tools/play.py`'s, not the caller's.
 
 | Request | Presses | Answers once |
 |---|---|---|
 | `select <thing>...` | `mouse left` on the first, `mouse shift-left` on the rest | it's selected |
 | `move <thing>... <thing\|x y>` | select them, `mouse right` on the target | the order shows on them |
-| `attack <thing>... <thing\|x y>` | select them, `click action.kill`, `mouse left` on the target | the order shows on them |
-| `order <action> <thing>... <thing\|x y>` | select them, `click action.<action>`, `mouse left` on the target | the order shows on them |
-| `recruit <template> <building> [<thing\|x y>]` | select the building, `click action.recruit`, `click action.recruit.<template>`, a place if it's delivered | the new organization is on the map, with its id |
-| `build <template> <builder> <x y>` | select the builder, `click action.construct`, `click action.construct.<template>`, `mouse left` | the site is laid, with its id |
-| `research <technology> <building>` | select the building, `click action.research`, `click action.research.<technology>` | it's begun |
+| `attack <thing>... <thing\|x y>` | select them, press `action.kill`, `mouse left` on the target | the order shows on them |
+| `order <action> <thing>... <thing\|x y>` | select them, press `action.<action>`, `mouse left` on the target | the order shows on them |
+| `recruit <template> <building> [<thing\|x y>]` | select the building, press `action.recruit`, press `action.recruit.<template>`, a place if it's delivered | the new organization is on the map, with its id |
+| `build <template> <builder> <x y>` | select the builder, press `action.construct`, press `action.construct.<template>`, `mouse left` | the site is laid, with its id |
+| `research <technology> <building>` | select the building, press `action.research`, press `action.research.<technology>` | it's begun |
 | `press <button>`, `click <thing\|x y>` | the one press, for what nothing above covers | it's made |
 | `wait <seconds\|what>` | none | the time's gone, or what's named has come about |
 | `look` | none | with what the player can see, in section 2 |
 
 A request fails, with the reason, at the first press that can't be made, such as a button that
 isn't there or is dimmed, saying why. That press is part of the test, so a request never falls
-back to a verb that skips the interface. A wait has a limit in game time, and running out of it
-is an error too.
+back to a verb that skips the interface. A place is clicked where nothing stands on it, beside
+it if something does, as a person would, since the click would go to that instead. A wait has a
+limit in game time, and running out of it is an error too.
 
-What the map places has the same `@id` in every run, and what's made in play is known by the id
+What the map places has the same id in every run, and what's made in play is known by the id
 its request answered with. The caller keeps those, as a player knows their own regiments.
 
 The API is a Python module, so a script can play a map, and it's served over stdin and stdout as
@@ -75,8 +76,8 @@ for where they are. Buttons that hold something from the data are named by it:
   command, such as `action.kill` or `action.recruit`, and an entry of a menu by its template or
   technology too, such as `action.recruit.usa-truck-supply`.
   [`called`](../crates/tgclient/src/actions/press.rs) names them.
-- The object display's units, and the organizations in an HQ's places, by their ids, the
-  numbers the console writes after `@`, such as `object.unit.13402`. What's queued, or on its
+- The object display's units, and the organizations in an HQ's places, by their ids, such
+  as `object.unit.13402`. What's queued, or on its
   way to a place, has no id yet, so goes by its template, such as
   `object.queued.usa-truck-supply`; [`named`](../crates/tgclient/src/object_display.rs) says how
   several of one are told apart.
@@ -104,13 +105,13 @@ camera 52.0 376.0 zoom 1.00
 money 500
 oil +10 a minute
 said 10.3 message company_generic: Supply Depot Truck recruited
-selected @13392
+selected 13392
 button action.recruit
 button action.pack  # dimmed: Cannot pack when deploying, researching, or when health is too low.
-mine building usa_corps @13392 of kingdom @13383 at 52 376, health 100%
-mine organization usa_truck_supply @13399 of kingdom @13383 at 60 380, 1 units, health 100%, moving
-seen building weurope_cityblock10x10_02 @11383 of kingdom @13366 at 86 388, health 100%, enemy
-known building ger_bunker @1475 of kingdom @2 at 42 148, health 40%, last seen 180.0, enemy
+mine building usa_corps 13392 of kingdom 13383 at 52 376, health 100%
+mine organization usa_truck_supply 13399 of kingdom 13383 at 60 380, 1 units, health 100%, moving
+seen building weurope_cityblock10x10_02 11383 of kingdom 13366 at 86 388, health 100%, enemy
+known building ger_bunker 1475 of kingdom 2 at 42 148, health 40%, last seen 180.0, enemy
 ```
 
 - **mine**: what the player has.

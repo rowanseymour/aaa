@@ -386,8 +386,10 @@ pub(super) fn fail(world: &mut World, text: &str) {
 /// Whether `step` is only about what's on the screen, so runs while a
 /// match loads.
 fn runs_while_loading(step: &Step) -> bool {
-    let on_screen = |words: &Vec<String>| {
-        (words.first()).is_some_and(|verb| ["ui", "click", "screenshot"].contains(&verb.as_str()))
+    let on_screen = |words: &Vec<String>| match words.as_slice() {
+        [verb, ..] if verb == "ui" || verb == "screenshot" => true,
+        [verb, _, on, ..] => verb == "mouse" && on == "ui",
+        _ => false,
     };
     match step {
         Step::Line(line, _) => commands(line).iter().all(on_screen),
@@ -549,7 +551,7 @@ mod tests {
         world.init_resource::<crate::Selection>();
         world.insert_resource(crate::Local(Some(1)));
         world.init_resource::<crate::banners::Scenery>();
-        enter(&mut world, "select @1; echo after");
+        enter(&mut world, "select 1; echo after");
         run(&mut world);
         assert!(said(&world).is_empty());
         for _ in 0..SETTLE_FRAMES {
@@ -563,11 +565,11 @@ mod tests {
     fn only_what_is_about_the_screen_runs_while_a_match_loads() {
         let mut world = console();
         world.insert_resource(State::new(Screen::Loading));
-        enter(&mut world, "click missing");
+        enter(&mut world, "mouse left ui missing");
         enter(&mut world, "echo after");
         run(&mut world);
         let refused = said(&world);
-        assert!(refused.len() == 1 && refused[0].starts_with("click: no button"));
+        assert!(refused.len() == 1 && refused[0].starts_with("mouse: no button"));
         world.insert_resource(State::new(Screen::Match));
         for _ in 0..=SETTLE_FRAMES {
             run(&mut world);

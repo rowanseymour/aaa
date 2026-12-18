@@ -118,7 +118,7 @@ created() {
     } >"$work/$1.create.txt"
     "$prog" "$dir" "$2" --headless --dev --exec "$work/$1.create.txt" \
         --options "$(options modern)" 2>&1 |
-        sed -n 's/.*console: [^ ]* \(@[0-9][0-9]*\) of [0-9]* units at .*/\1/p' | tr '\n' ' '
+        sed -n 's/.*console: [^ ]* \([0-9][0-9]*\) of [0-9]* units at .*/\1/p' | tr '\n' ' '
 }
 
 # game <name> <map> [seconds [hud]], with the script on stdin, in which $1 is
@@ -177,13 +177,13 @@ scenes() {
 
     game stalingrad allies03_stalingrad <<'EOF'
 skipcutscene
-select @2551
+select 2551
 destroyselected
 advance 1
-select @2762
+select 2762
 commission regiment_rus_tank_light
 advance 4
-lookat 30 423
+lookat map 30 423
 zoom 0.55
 EOF
 
@@ -192,7 +192,7 @@ skipcutscene
 create regiment_usa_infantry_flame 334 224
 create regiment_usa_infantry 342 226
 select $1 $2
-lookat 336 230
+lookat map 336 230
 zoom 0.6
 advance 3
 EOF
@@ -206,47 +206,47 @@ create regiment_ger_tank_heavy 330 280
 create regiment_ger_halftrack_at 342 278
 advance 4
 select $1
-lookat 342 289
+lookat map 342 289
 zoom 0.6
 EOF
 
     # Japan's corps HQ just after commissioning an infantry division HQ.
     menus berlin original <<'EOF'
-click menu.new-game
-click menu.custom
-click lobby.side1.nation; click lobby.side1.nation.nation-jpn
-click lobby.side1.general; click lobby.side1.general.yamamoto
-click lobby.launch
-click loading.continue
-select @13392
+mouse left ui menu.new-game
+mouse left ui menu.custom
+mouse left ui lobby.side1.nation; mouse left ui lobby.side1.nation.nation-jpn
+mouse left ui lobby.side1.general; mouse left ui lobby.side1.general.yamamoto
+mouse left ui lobby.launch
+mouse left ui loading.continue
+select 13392
 commission regiment_jpn_hq_infantry
 advance 34
-lookat 56 377
+lookat map 56 377
 zoom 0.5
 EOF
 
     game pearl-harbor axis12_hawaii <<'EOF'
 skipcutscene
-lookat 312 155
+lookat map 312 155
 zoom 0.4
 pitch 30
 EOF
 
     game okinawa allies12_okinawa <<'EOF'
 skipcutscene
-lookat 215 205
+lookat map 215 205
 zoom 0.7
 EOF
 
     # Each side's nation, then the list of the first side's generals.
     menus lobby <<'EOF'
-click menu.new-game
-click menu.custom
-click lobby.side3.nation; click lobby.side3.nation.nation-ger
-click lobby.side4.nation; click lobby.side4.nation.nation-jpn
-click lobby.side1.nation; click lobby.side1.nation.nation-usa
-click lobby.side2.nation; click lobby.side2.nation.nation-gbr
-click lobby.side3.general
+mouse left ui menu.new-game
+mouse left ui menu.custom
+mouse left ui lobby.side3.nation; mouse left ui lobby.side3.nation.nation-ger
+mouse left ui lobby.side4.nation; mouse left ui lobby.side4.nation.nation-jpn
+mouse left ui lobby.side1.nation; mouse left ui lobby.side1.nation.nation-usa
+mouse left ui lobby.side2.nation; mouse left ui lobby.side2.nation.nation-gbr
+mouse left ui lobby.side3.general
 EOF
 
     editor berlin-editor '(2v2)Berlin' 0.235,0.26,70,0.785,0.75 12193
@@ -264,7 +264,7 @@ placementkingdom kingdom_1
 create company_juggernaut 72 306
 create company_pikeman 78 308
 advance 4
-lookat 68 316
+lookat map 68 316
 zoom 0.6
 EOF
 }

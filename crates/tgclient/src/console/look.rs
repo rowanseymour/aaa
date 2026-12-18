@@ -10,7 +10,7 @@ use crate::fog::{Fog, Look};
 use crate::messages::MessageLog;
 use crate::{Local, Orders, Selection, Sim};
 
-use super::verbs::{Ref, developing, usage};
+use super::verbs::{developing, usage};
 use super::{interface, play};
 
 /// What the screen has said since the last look, a line each, with when.
@@ -131,10 +131,10 @@ fn selected(world: &World) -> String {
     let ids: Vec<String> = match *world.resource::<Selection>() {
         Selection::Nothing => return "selected nothing".into(),
         Selection::Organizations(ref rs) => (rs.iter())
-            .map(|&r| Ref(sim.organizations[r].id).to_string())
+            .map(|&r| sim.organizations[r].id.to_string())
             .collect(),
-        Selection::Building(b) => vec![Ref(sim.buildings[b].id).to_string()],
-        Selection::Flare(id) => vec![Ref(id).to_string()],
+        Selection::Building(b) => vec![sim.buildings[b].id.to_string()],
+        Selection::Flare(id) => vec![id.to_string()],
     };
     format!("selected {}", ids.join(" "))
 }
@@ -166,8 +166,8 @@ fn things(world: &World, hidden: bool) -> Vec<String> {
             format!(
                 "building {} {} of kingdom {} at {x:.0} {y:.0}, health {:.0}%",
                 building.template,
-                Ref(building.id),
-                Ref(owner),
+                building.id,
+                owner,
                 health * 100.0,
             )
         };
@@ -220,8 +220,8 @@ fn things(world: &World, hidden: bool) -> Vec<String> {
         let line = format!(
             "organization {} {} of kingdom {} at {x:.0} {y:.0}, {} units, health {:.0}%{}",
             o.template,
-            Ref(o.id),
-            Ref(o.owner),
+            o.id,
+            o.owner,
             survivors.len(),
             health * 100.0,
             if moving { ", moving" } else { "" },
@@ -253,8 +253,8 @@ mod tests {
     fn the_players_things_come_before_others_in_sight() {
         let lines = things(&playing(), false);
         assert_eq!(lines.len(), 2);
-        assert!(lines[0].starts_with("mine organization squad @1 of kingdom @1 at 10 10"));
-        assert!(lines[1].starts_with("seen organization squad @3 of kingdom @2 at 10 20"));
+        assert!(lines[0].starts_with("mine organization squad 1 of kingdom 1 at 10 10"));
+        assert!(lines[1].starts_with("seen organization squad 3 of kingdom 2 at 10 20"));
     }
 
     #[test]

@@ -11,7 +11,7 @@ use crate::{Orders, Screen};
 use tgsim::Action;
 
 use super::play::barred;
-use super::verbs::{Ref, Reply, number, usage};
+use super::verbs::{Reply, number, usage};
 use super::{Console, SETTLE_FRAMES};
 
 pub(crate) fn screenshot(world: &mut World, args: &[&str]) -> Reply {
@@ -66,16 +66,6 @@ pub(crate) fn ui(world: &mut World) -> String {
     lines.join("\n")
 }
 
-pub(crate) fn click(world: &mut World, args: &[&str]) -> Reply {
-    match args {
-        [id] | [id, "left"] => crate::drive::click(world, id)?,
-        [id, "right"] => crate::drive::right_click(world, id)?,
-        _ => return Err(usage("click")),
-    }
-    world.resource_mut::<Console>().settling = SETTLE_FRAMES;
-    Ok(String::new())
-}
-
 pub(crate) fn drag(world: &mut World, args: &[&str]) -> Reply {
     let [from, to] = args else {
         return Err(usage("drag"));
@@ -110,23 +100,16 @@ pub(crate) fn hover(world: &mut World, args: &[&str]) -> Reply {
 }
 
 pub(crate) fn pointer(world: &mut World, args: &[&str]) -> Reply {
-    let thing = match args {
-        ["off"] => None,
-        _ => super::camera::thing(world, args),
-    };
+    let aimed = super::camera::aimed(world, args);
     let placed = &mut world.resource_mut::<crate::pointing::Placed>().0;
-    if let Some(at) = thing {
-        *placed = Some(at?);
-        return Ok(String::new());
-    }
-    match args {
-        [] => Ok(placed.map_or("the window's".into(), |[x, y]| format!("{x} {y}"))),
-        ["off"] => {
+    match (args, aimed) {
+        ([], _) => Ok(placed.map_or("the window's".into(), |[x, y]| format!("{x} {y}"))),
+        (["off"], _) => {
             *placed = None;
             Ok(String::new())
         }
-        [x, y] => {
-            *placed = Some([number(x)?, number(y)?]);
+        (_, Some(at)) => {
+            *placed = Some(at?);
             Ok(String::new())
         }
         _ => Err(usage("pointer")),
@@ -152,13 +135,18 @@ pub(crate) fn mouse(world: &mut World, args: &[&str]) -> Reply {
             _ => return Err(usage("mouse")),
         });
     }
-    let on = match at {
-        [] => None,
-        [word] => Some(word.to_string()),
-        [_, _] => None,
+    let lands = match at {
+        [] => Lands::Anywhere,
+        ["ui", id] => return click_ui(world, id, button, &keys),
+        ["object", word] => Lands::On(word.to_string()),
+        ["map", x, y] => Lands::Clear(format!("{x} {y}")),
         _ => return Err(usage("mouse")),
     };
-    let click = Click { button, keys, on };
+    let click = Click {
+        button,
+        keys,
+        lands,
+    };
     if at.is_empty() {
         return click.press(world);
     }
@@ -173,11 +161,34 @@ pub(crate) fn mouse(world: &mut World, args: &[&str]) -> Reply {
     Ok(String::new())
 }
 
-/// A click `mouse` gives, and what it's to land on, if a thing.
+/// Presses a button of the interface, by its id, with a mouse button.
+fn click_ui(world: &mut World, id: &str, button: MouseButton, keys: &[KeyCode]) -> Reply {
+    if !keys.is_empty() {
+        return Err("a button is clicked with no keys held".into());
+    }
+    match button {
+        MouseButton::Right => crate::drive::right_click(world, id)?,
+        _ => crate::drive::click(world, id)?,
+    }
+    world.resource_mut::<Console>().settling = SETTLE_FRAMES;
+    Ok(String::new())
+}
+
+/// A click `mouse` gives, and what it's to land on.
 pub(super) struct Click {
     button: MouseButton,
     keys: Vec<KeyCode>,
-    on: Option<String>,
+    lands: Lands,
+}
+
+/// What a click on the map is to land on.
+pub(super) enum Lands {
+    /// Whatever's under the cursor.
+    Anywhere,
+    /// The thing a word names, by id or template.
+    On(String),
+    /// The ground, at the place named, with nothing standing on it there.
+    Clear(String),
 }
 
 impl Click {
@@ -187,7 +198,7 @@ impl Click {
         if crate::pointing::placed_out_of_view(world) {
             return Err("the cursor is out of view; lookat it first".into());
         }
-        if let Some(word) = &self.on {
+        if !matches!(self.lands, Lands::Anywhere) {
             // The match may have ended while the screen settled.
             let (Some(&under), Some(sim)) = (
                 world.get_resource::<crate::Focus>(),
@@ -197,12 +208,21 @@ impl Click {
             };
             let sim = &sim.0;
             let player = world.get_resource::<crate::Local>().and_then(|l| l.0);
-            let wanted = super::play::first_named(sim, player, word);
-            if wanted.is_none() || under.piece() != wanted {
-                return Err(format!(
-                    "{word} isn't under the cursor: {}",
-                    described(sim, under)
-                ));
+            match &self.lands {
+                Lands::On(word) => {
+                    let wanted = super::play::first_named(sim, player, word);
+                    if wanted.is_none() || under.piece() != wanted {
+                        return Err(format!(
+                            "{word} isn't under the cursor: {}",
+                            described(sim, under)
+                        ));
+                    }
+                }
+                // A click meant for the ground would be taken by what's on it.
+                Lands::Clear(place) if under != crate::Focus::Nothing => {
+                    return Err(format!("{place} isn't clear: {}", described(sim, under)));
+                }
+                _ => {}
             }
         }
         crate::drive::hold(world, &self.keys);
@@ -219,14 +239,14 @@ impl Click {
 fn described(sim: &tgsim::World, under: crate::Focus) -> String {
     match under {
         crate::Focus::Nothing => "nothing is".into(),
-        crate::Focus::Flare(id) => format!("flare {} is", Ref(id)),
+        crate::Focus::Flare(id) => format!("flare {} is", id),
         crate::Focus::Organization(r) => {
             let o = &sim.organizations[r];
-            format!("organization {} {} is", o.template, Ref(o.id))
+            format!("organization {} {} is", o.template, o.id)
         }
         crate::Focus::Building(b) => {
             let b = &sim.buildings[b];
-            format!("building {} {} is", b.template, Ref(b.id))
+            format!("building {} {} is", b.template, b.id)
         }
     }
 }
@@ -441,11 +461,11 @@ mod tests {
         let click = |on: &str| Click {
             button: MouseButton::Left,
             keys: Vec::new(),
-            on: Some(on.into()),
+            lands: Lands::On(on.into()),
         };
         assert_eq!(
-            click("@1").press(&mut world),
-            Err("@1 isn't under the cursor: organization squad @3 is".into())
+            click("1").press(&mut world),
+            Err("1 isn't under the cursor: organization squad 3 is".into())
         );
         *world.resource_mut::<crate::Focus>() = crate::Focus::Nothing;
         assert_eq!(
@@ -460,6 +480,24 @@ mod tests {
         assert_eq!(
             click("squad").press(&mut world),
             Err("only during a match".into())
+        );
+    }
+
+    #[test]
+    fn a_click_on_the_ground_is_refused_where_a_thing_stands() {
+        let mut world = World::new();
+        world.insert_resource(crate::Sim(crate::orders::testing::fresh()));
+        world.insert_resource(crate::Local(Some(1)));
+        world.insert_resource(crate::Focus::Organization(1));
+        world.init_resource::<Console>();
+        let click = Click {
+            button: MouseButton::Left,
+            keys: Vec::new(),
+            lands: Lands::Clear("10 20".into()),
+        };
+        assert_eq!(
+            click.press(&mut world),
+            Err("10 20 isn't clear: organization squad 3 is".into())
         );
     }
 }
