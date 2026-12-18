@@ -45,34 +45,34 @@ The events and when they happen:
 
 [[topic.rule]]
 id = "health-effects-last"
-tags = ["code", "data"]
+tags = ["code", "game", "data"]
 text = '''
-What a `WhenHealth` command starts lasts until its thing leaves the map; health coming back doesn't put it out.
-- The game stops nothing that a `WhenHealth` command started, as it does for `WhenEnter` and `WhenConstructed` ones ([game-stopped-effects](#game-stopped-effects)). Only an `FXC_StopVFX` in the data could, and no stock data stops a health effect, nor uses `ABSOLUTE_ABOVE` for anything. Every stock health effect that lasts is `permanent` (`smoke_tank`, `rising_flame`, `smoke_oil`, `smoke_bunker`, `airplane_engine_smoke` and the like); the explosions and debris play once and end by themselves.
-- So healing in supply, repair by engineers or at a building's own rate, and reaching full health all leave it burning, and so does the regiment being resupplied or reinforced: a lost member's replacement is a new unit and starts clean, but a damaged member keeps its smoke. Nor does it time out. It goes only with its thing: when the thing's remains are taken off ([combat](combat.toml#death-ability-and-remains)), or when a building packs or unpacks into a new form. A building unpacked below full health starts its own afresh, though, as if just damaged from full to the share it kept ([buildings](buildings.toml#health-across-packing)): one packed burning unpacks burning.
-- Every downward crossing counts again, however many times health has been through it before, and each makes a new effect beside those already playing: nothing checks for one of the same id. So a tank repaired above 40% and hit back to 40% or below has two `smoke_tank`s, and a third after a second repair and hit. Healing that stays at or below the threshold and damage after it start nothing, since health doesn't cross it on the way down.
-- Buildings work the same way: one burning from its stored damage ([stored-damage-effects](#stored-damage-effects)) keeps burning once repaired to full, and a packable building repaired and burnt again gets a second flame for each of its points it falls through again (80, 60 and 20% health).
+A lasting effect that a `WhenHealth` command starts as health falls through its threshold stops the moment health rises back above that threshold, and only then.
+- The game gives each such command a stop of its own, with no `FXC_StopVFX` in the data: the reverse crossing stops what it started. For `ABSOLUTE_BELOW` at `health`, that's a change that takes health from at or below `health` to above it; for `ABSOLUTE_ABOVE`, the other way round. `RELATIVE_DECREASE` and `RELATIVE_INCREASE` commands get no stop. It covers the same effects as the game's other stops ([game-stopped-effects](#game-stopped-effects)): `permanent`, `attached`, no `duration`. Every stock health effect that lasts is one of those (`smoke_tank`, `rising_flame`, `smoke_oil`, `smoke_bunker`, `airplane_engine_smoke` and the like), and the explosions play once and end by themselves.
+- So whatever raises health puts it out: healing in supply, repair, a building's own healing. It ends at once, particles and all, at the change that crosses back, not at full health. Health that comes back only as far as the threshold itself leaves it burning. Nothing else stops it early: not resupply or reinforcement without healing, nor any timer. Otherwise it goes with its thing (its remains taken off, [combat](combat.toml#death-ability-and-remains), or a building packing or unpacking into a new form). A building unpacked below full health starts its own afresh, as if just damaged from full to the share it kept ([buildings](buildings.toml#health-across-packing)): one packed burning unpacks burning.
+- Every downward crossing starts it again, however many times health has been through it. Since a downward crossing needs an upward one first, which stops the last, a thing never has two of one command's effect.
+- Buildings work the same way, threshold by threshold: a packable building at 30% has its 80 and 60% flames; repaired, the 60% flame goes out as it passes 60% and the 80% one as it passes 80%. One burning from its stored damage ([stored-damage-effects](#stored-damage-effects)) goes out the same way as it's repaired.
 '''
 
 [[topic.rule.example]]
 given = { threshold = 0.4, health = [1.0, 0.3, 1.0] }
-then = { smoke_tank_playing = 1 }
-note = "hit to 30%, then healed to full in supply: the smoke stays"
+then = { smoke_tank_playing = 0 }
+note = "hit to 30%, then healed to full in supply: the smoke stops as health passes 40%"
 
 [[topic.rule.example]]
-given = { threshold = 0.4, health = [1.0, 0.3, 1.0, 0.35] }
-then = { smoke_tank_playing = 2 }
-note = "healed to full, then hit below 40% again"
+given = { threshold = 0.4, health = [1.0, 0.3, 0.35] }
+then = { smoke_tank_playing = 1 }
+note = "healed but still below 40%: the smoke stays"
 
 [[topic.rule.example]]
 given = { threshold = 0.4, health = [1.0, 0.3, 0.4, 0.2] }
 then = { smoke_tank_playing = 1 }
-note = "healed only back to 40%, then hit: no new crossing"
+note = "healed only back to exactly 40%: it stays, and the hit after starts no second one"
 
 [[topic.rule.example]]
 given = { threshold = 0.4, health = [1.0, 0.3, 0.5, 0.4] }
-then = { smoke_tank_playing = 2 }
-note = "healed to 50%, then hit to exactly 40% crosses again"
+then = { smoke_tank_playing = 1 }
+note = "healed to 50% (stopped), then hit to exactly 40%: a new one starts"
 
 [[topic.rule]]
 id = "animation-events"
@@ -368,6 +368,7 @@ tags = ["code", "game"]
 text = '''
 Some permanent effects are stopped for the thing by the game, with no `FXC_StopVFX` in the data:
 - one a `WhenEnter` starts stops when the thing leaves that state;
+- one a `WhenHealth` command starts stops when health crosses its threshold back the other way ([health-effects-last](#health-effects-last));
 - one a `WhenConstructed` starts stops when the thing is destroyed, unless the command says `stop_on_destructed = false`. Either way only an effect whose VFX is `permanent`, started by a `FXC_CreateVFX` that gives no `duration` (0, the default) and is `attached` (the default; at `SELF` or `TARGET_THING`, since others are detached anyway) is stopped. A detached one, one with a duration, or a temporary one runs its own course. The same holds for effects in a command's chained lists. Stopping ends the effect at once, wherever its animation or emission has got to.
 - So in stock data a site's scaffold and its sinking end when construction does, and the packing dust when packing does ([construction](construction.toml#the-site)).
 '''
