@@ -1,22 +1,30 @@
 //! The chat bar as the original draws it, from its layout's
 //! `GameChatPanel`: the bar's picture, the filter dropdown showing who
-//! it's for, the edit box and Send. What it shows and
-//! does is the [`Chat`] both interfaces share; this only draws it.
+//! it's for and the list it opens, the edit box and Send. What it shows
+//! and does is the [`Chat`] both interfaces share; this only draws it.
 
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use tgdata::widgets::{Rect, Widget};
+use bevy::ui_widgets::Button;
+use tgdata::widgets::{Rect, ViewElement, Widget};
 
 use super::laid::{self, Kit, Laid};
 use super::{Drawing, windows};
-use crate::chat::{self, Chat, Words};
+use crate::chat::{self, Chat, Choices, Filter, InList, Pick, Words};
 use crate::messages::MessageLog;
 use crate::{Leaders, Loaded, Sim};
 
 const WIDGET: &str = "GameChatPanel";
 const FILTER: &str = "FilterDropdown";
-/// The dropdown's choice as it shows closed, and the button opening it.
+/// The dropdown's choice as it shows closed.
 const FILTER_SHOWN: &str = "SelectedItem";
-const FILTER_OPEN: &str = "OpenButton";
+/// The list it opens, and how each of its rows looks.
+const FILTER_LIST: &str = "ListBox";
+const LIST_ROW: &str = "ItemLook";
+/// What the dropdown's pictures are drawn in while its list is open, and
+/// while it isn't.
+const OPEN: &str = "OPEN";
+const CLOSED: &str = "CLOSED";
 const EDIT_BOX: &str = "ChatEditbox";
 const EDIT_LABEL: &str = "Label";
 const SEND: &str = "SendChatButton";
@@ -32,6 +40,31 @@ pub(super) struct Shown;
 /// Where the bar shows what's typed.
 #[derive(Component)]
 pub(super) struct Typed;
+
+/// One of the dropdown's pictures, drawn only while its list is open, or
+/// only while it isn't.
+#[derive(Component)]
+pub(super) struct WhileOpen(bool);
+
+/// How the filter's list is drawn, read from the layout, and what it was
+/// last drawn offering.
+#[derive(Resource)]
+pub(super) struct FilterList {
+    bar: Entity,
+    /// The dropdown, on the screen, which the list opens below.
+    at: Rect,
+    list: Widget,
+    drawn: Option<(Entity, chat::Listed)>,
+}
+
+/// The dropdown's control, which sounds only as it opens the list:
+/// [sounds](../../../../docs/spec/sounds.toml#dropdown-open-close).
+#[derive(Component)]
+pub(super) struct Opener;
+
+/// A row's highlight, shown while the pointer's over the row.
+#[derive(Component)]
+pub(super) struct Highlight;
 
 pub(super) fn spawn(mut commands: Commands, loaded: Res<Loaded>, mut drawing: Drawing) {
     let widgets = loaded.game.game_widgets();
@@ -63,12 +96,32 @@ pub(super) fn spawn(mut commands: Commands, loaded: Res<Loaded>, mut drawing: Dr
     });
 }
 
-/// The filter dropdown, shut: who the bar's for, and the button stepping
-/// on to the next choice.
+/// The filter dropdown: who the bar's for, with its arrow, all one
+/// control opening the list of who it can be for:
+/// [interface](../../../../docs/spec/interface.toml#dropdown-one-control).
+/// Its `OpenButton` is left out, as the original never draws it.
 fn filter(commands: &mut Commands, bar: Entity, dropdown: &Widget, within: Rect, kit: &mut Kit) {
     let at = dropdown.bounds(within);
-    if let Some(view) = &dropdown.view {
-        laid::elements(commands, bar, view, within, kit);
+    let parts = dropdown.view.iter().flat_map(|v| &v.children);
+    for part in parts {
+        let open = part.when.iter().any(|w| w.eq_ignore_ascii_case(OPEN));
+        let closed = part.when.iter().any(|w| w.eq_ignore_ascii_case(CLOSED));
+        if !open && !closed {
+            laid::elements(commands, bar, part, at, kit);
+            continue;
+        }
+        let Some((image, _)) = (part.texture.as_deref()).and_then(|t| kit.pictures.sized(t)) else {
+            continue;
+        };
+        commands.spawn((
+            Laid::over(part.bounds.place(at), Vec2::ZERO),
+            Node::default(),
+            ImageNode::new(image).with_mode(NodeImageMode::Stretch),
+            WhileOpen(open),
+            crate::ui::visible(closed),
+            Pickable::IGNORE,
+            ChildOf(bar),
+        ));
     }
     if let Some(shown) = dropdown.child(FILTER_SHOWN) {
         if let Some(view) = &shown.view {
@@ -78,9 +131,235 @@ fn filter(commands: &mut Commands, bar: Entity, dropdown: &Widget, within: Rect,
             commands.entity(holder).insert(Shown);
         }
     }
-    if let Some(open) = dropdown.child(FILTER_OPEN) {
-        laid::button(commands, bar, (open, at), "chat.filter", false, kit)
-            .observe(chat::next_filter);
+    commands
+        .spawn((
+            Laid::over(at, Vec2::ZERO),
+            Node::default(),
+            Button,
+            Hovered::default(),
+            crate::ui::Click::OPEN,
+            crate::ui::called("chat.filter"),
+            crate::ui::Blocks,
+            InList,
+            Opener,
+            ChildOf(bar),
+        ))
+        .observe(chat::toggle_list);
+    if let Some(list) = dropdown.child(FILTER_LIST) {
+        commands.insert_resource(FilterList {
+            bar,
+            at,
+            list: list.clone(),
+            drawn: None,
+        });
+    }
+}
+
+/// Where the filter's list goes for `rows` choices: right under the
+/// dropdown, as wide, with a margin above and below its rows:
+/// [interface](../../../../docs/spec/interface.toml#dropdown-list-place),
+/// [height](../../../../docs/spec/interface.toml#dropdown-list-height).
+/// Gives it and how tall a row is.
+fn list_at(dropdown: Rect, list: &Widget, rows: usize) -> (Rect, f32) {
+    let number = |key, or| list.fields.number(key).unwrap_or(or);
+    let shown = rows.clamp(1, number("num_visible_items", 10.0) as usize);
+    let row = number("item_height", laid::ROW);
+    let margin = number("vertical_item_offset", 0.0);
+    let at = Rect {
+        left: dropdown.left,
+        top: dropdown.bottom,
+        right: dropdown.right,
+        bottom: dropdown.bottom + margin * 2.0 + shown as f32 * row,
+    };
+    (at, row)
+}
+
+/// Draws the filter's list while it's open, afresh as what it offers
+/// changes, and takes it down as it closes. AA's chat never offers more
+/// than its list shows at once, so its scroll bar is never drawn:
+/// [interface](../../../../docs/spec/interface.toml#dropdown-scroll-bar).
+pub(super) fn list(
+    mut commands: Commands,
+    chat: Res<Chat>,
+    choices: Choices,
+    list: Option<ResMut<FilterList>>,
+    mut drawing: Drawing,
+) {
+    let Some(mut list) = list else {
+        return;
+    };
+    let offered = chat.is_listing().then(|| choices.listed());
+    let same = match (&list.drawn, &offered) {
+        (Some((_, drawn)), Some(offered)) => drawn == offered,
+        (None, None) => true,
+        _ => false,
+    };
+    if same {
+        return;
+    }
+    if let Some((drawn, _)) = list.drawn.take() {
+        commands.entity(drawn).try_despawn();
+    }
+    let Some(offered) = offered else {
+        return;
+    };
+    let (at, row) = list_at(list.at, &list.list, offered.len());
+    let FilterList {
+        bar, list: widget, ..
+    } = &*list;
+    let frame = drawing.draw(|kit| {
+        let frame = commands
+            .spawn((
+                Laid::over(Rect::SCREEN, Vec2::ZERO),
+                Node::default(),
+                // Over the rest of the interface, the resource bar under
+                // the chat bar included.
+                GlobalZIndex(crate::ui::layer::LIST),
+                Pickable::IGNORE,
+                ChildOf(*bar),
+            ))
+            .id();
+        commands.spawn((
+            Laid::over(at, Vec2::ZERO),
+            Node::default(),
+            Hovered::default(),
+            InList,
+            crate::ui::Blocks,
+            ChildOf(frame),
+        ));
+        if let Some(view) = &widget.view {
+            laid::elements(&mut commands, frame, view, at, kit);
+        }
+        let look = widget.child(LIST_ROW);
+        let margin = widget.fields.number("vertical_item_offset").unwrap_or(0.0);
+        for (i, (filter, name, key)) in offered.iter().enumerate() {
+            let top = at.top + margin + i as f32 * row;
+            let row_at = Rect {
+                top,
+                bottom: top + row,
+                ..at
+            };
+            choice(
+                &mut commands,
+                frame,
+                (row_at, look),
+                (*filter, name, key),
+                kit,
+            );
+        }
+        frame
+    });
+    list.drawn = frame.map(|frame| (frame, offered));
+}
+
+/// One of the list's rows, `at` on the screen and drawn as `look`: who
+/// it's for, white, over a highlight while the pointer's on it:
+/// [interface](../../../../docs/spec/interface.toml#dropdown-list-look),
+/// [highlight](../../../../docs/spec/interface.toml#dropdown-highlight).
+fn choice(
+    commands: &mut Commands,
+    frame: Entity,
+    (at, look): (Rect, Option<&Widget>),
+    (filter, name, key): (Filter, &str, &str),
+    kit: &mut Kit,
+) {
+    let item = look.map_or(at, |l| l.bounds(at));
+    let origin = Vec2::new(at.left, at.top);
+    let row = commands
+        .spawn((
+            Laid::over(at, Vec2::ZERO),
+            Node {
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            Button,
+            Hovered::default(),
+            crate::ui::called(format!("chat.filter.{key}")),
+            crate::ui::Blocks,
+            Pick(filter),
+            InList,
+            ChildOf(frame),
+        ))
+        .observe(chat::pick)
+        .id();
+    let lit = (look.and_then(|l| l.view.as_ref()))
+        .into_iter()
+        .flat_map(|v| &v.children)
+        .filter(|p| p.when.iter().any(|w| w.eq_ignore_ascii_case("FOCUSED")));
+    for part in lit {
+        let Some((image, _)) = (part.texture.as_deref()).and_then(|t| kit.pictures.sized(t)) else {
+            continue;
+        };
+        commands.spawn((
+            Laid::over(part.bounds.place(item), origin),
+            Node::default(),
+            ImageNode::new(image).with_mode(NodeImageMode::Stretch),
+            Highlight,
+            Visibility::Hidden,
+            Pickable::IGNORE,
+            ChildOf(row),
+        ));
+    }
+    if let Some(part) = look.and_then(Widget::label_part) {
+        words_at(commands, row, part, item, origin, name, kit);
+    }
+}
+
+/// `name` in `part`'s font, placed in `item` as `part` says, its node
+/// placed from `origin`. White, whatever colour the layout asks for:
+/// [interface](../../../../docs/spec/interface.toml#dropdown-list-look).
+fn words_at(
+    commands: &mut Commands,
+    row: Entity,
+    part: &ViewElement,
+    item: Rect,
+    origin: Vec2,
+    name: &str,
+    kit: &mut Kit,
+) {
+    let font = kit.font(part);
+    let holder = commands
+        .spawn((
+            Laid::over(part.bounds.place(item), origin),
+            Node::default(),
+            Pickable::IGNORE,
+            ChildOf(row),
+        ))
+        .id();
+    commands.spawn((
+        kit.letters.text(&font, name, Color::WHITE),
+        TextLayout::new(Justify::Left, LineBreak::NoWrap),
+        ChildOf(holder),
+    ));
+}
+
+/// Shows the dropdown's arrow as its list is open or not, and each row's
+/// highlight while the pointer's on it. Silences the dropdown while its
+/// list is open, as a press then closes it.
+pub(super) fn light(
+    mut commands: Commands,
+    chat: Res<Chat>,
+    openers: Query<(Entity, Has<crate::ui::Click>), With<Opener>>,
+    mut arrows: Query<(&WhileOpen, &mut Visibility), Without<Highlight>>,
+    rows: Query<(&Hovered, &Children), With<Pick>>,
+    mut lit: Query<&mut Visibility, With<Highlight>>,
+) {
+    for (when, mut shown) in &mut arrows {
+        shown.set_if_neq(crate::ui::visible(when.0 == chat.is_listing()));
+    }
+    for (opener, sounds) in &openers {
+        match (chat.is_listing(), sounds) {
+            (true, true) => _ = commands.entity(opener).remove::<crate::ui::Click>(),
+            (false, false) => _ = commands.entity(opener).insert(crate::ui::Click::OPEN),
+            _ => {}
+        }
+    }
+    for (hovered, children) in &rows {
+        for &child in children {
+            if let Ok(mut shown) = lit.get_mut(child) {
+                shown.set_if_neq(crate::ui::visible(hovered.get()));
+            }
+        }
     }
 }
 
@@ -131,6 +410,11 @@ fn words(
     Some(line)
 }
 
+/// Takes down what [`filter`] read.
+pub(super) fn leave(mut commands: Commands) {
+    commands.remove_resource::<FilterList>();
+}
+
 /// Shows the bar while the chat's open, naming who it's for and what's
 /// typed.
 #[allow(clippy::too_many_arguments)]
@@ -174,6 +458,54 @@ pub(super) fn show(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_dropdown_sounds_only_as_it_opens_its_list() {
+        let mut app = App::new();
+        app.insert_resource(Chat::opened())
+            .add_systems(Update, light);
+        let opener = app.world_mut().spawn((Opener, crate::ui::Click::OPEN)).id();
+        let sounds = |app: &mut App, listing| {
+            app.insert_resource(Chat::listing(listing));
+            app.update();
+            app.world().get::<crate::ui::Click>(opener).is_some()
+        };
+        assert!(!sounds(&mut app, true));
+        assert!(sounds(&mut app, false));
+    }
+
+    #[test]
+    fn the_filter_list_opens_under_the_dropdown_as_tall_as_its_rows() {
+        let fields = [("num_visible_items", "10"), ("item_height", "20")]
+            .into_iter()
+            .chain([("vertical_item_offset", "10")])
+            .map(|(k, v)| (k.to_string(), v.to_string()));
+        let list = Widget {
+            name: FILTER_LIST.into(),
+            kind: Some("LISTBOX".into()),
+            visible: true,
+            view: None,
+            parts: Vec::new(),
+            children: Vec::new(),
+            videos: Vec::new(),
+            fields: tgdata::widgets::Fields(fields.collect()),
+        };
+        let dropdown = Rect {
+            left: 323.0,
+            top: 499.0,
+            right: 408.0,
+            bottom: 517.0,
+        };
+        let placed = |rows| {
+            let (at, row) = list_at(dropdown, &list, rows);
+            (at.left, at.top, at.width(), at.height(), row)
+        };
+        assert_eq!(placed(2), (323.0, 517.0, 85.0, 60.0, 20.0));
+        assert_eq!(placed(9).3, 200.0);
+        // No more rows than it shows at once, and never none.
+        assert_eq!(placed(14).3, 220.0);
+        assert_eq!(placed(0).3, 40.0);
+    }
 
     #[test]
     fn the_bar_shows_while_open_naming_who_its_for_and_whats_typed() {
