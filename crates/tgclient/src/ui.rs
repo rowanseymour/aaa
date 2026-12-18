@@ -925,9 +925,13 @@ pub(crate) fn tooltip_words(world: &mut World) -> Option<Vec<String>> {
         let Some(text) = world.get::<Text>(entity) else {
             continue;
         };
-        let shows = world
-            .get::<Node>(entity)
-            .is_none_or(|n| n.display != Display::None)
+        // Visibility doesn't follow a node laid out as none, so each of
+        // the text's nodes up to the box is asked too.
+        let mut up = std::iter::successors(Some(entity), |&e| {
+            Some(world.get::<ChildOf>(e)?.parent()).filter(|&p| p != shown)
+        });
+        let laid = up.all(|e| (world.get::<Node>(e)).is_none_or(|n| n.display != Display::None));
+        let shows = laid
             && world
                 .get::<InheritedVisibility>(entity)
                 .is_none_or(|v| v.get());
@@ -2085,7 +2089,9 @@ mod tests {
                 display: Display::None,
                 ..default()
             };
-            tip.spawn((Text::new("Recharging"), hidden));
+            tip.spawn((Text::new("Recharging"), hidden.clone()));
+            tip.spawn((hidden, InheritedVisibility::VISIBLE))
+                .with_child((Text::new("Within"), shown()));
         });
         let hidden = Node {
             display: Display::None,
