@@ -100,9 +100,9 @@ text = '''An unpack order (Unpack, `unpack`) sends a truck, or the regiment it l
 
 [[topic.rule]]
 id = "unpack-aim"
-tags = ["code"]
+tags = ["code", "game"]
 text = '''
-Unpack is aimed with the same placement preview as Build, for the building the truck unpacks into, and the place is valid by the same tests ([construction](construction.toml#valid-place)): the building's shape padded, buildings counting against it, and units only when they're enemies of the player in sight ([construction](construction.toml#building-padding)). So the player's own and allied units, the truck itself among them, never refuse the aim, while an enemy tank within 2 of the building's edge does.
+Unpack is aimed with the same placement preview as Build, for the building the truck unpacks into, and the place is valid by the same tests ([construction](construction.toml#valid-place)): the building's shape padded, buildings counting against it, and units only when they're enemies of the player in sight ([construction](construction.toml#building-padding)). So the player's own and allied units, the truck itself among them, never refuse the aim, while an enemy tank within 2 of the building's edge does. A Supply Depot aimed over the player's own Division HQ truck is taken, and unpacks with the truck parked inside it.
 - A click on a refused place does nothing and nothing is ordered, as for Build ([construction](construction.toml#placement-click)).
 - The place isn't tested again until the truck gets there, and then by the unpack's own test, in which units don't count at all ([units-under-unpack](#units-under-unpack)). What has filled the place since the order, such as a building, only shows there, as "Cannot unpack" (below).
 '''
@@ -599,6 +599,6 @@ by = "analysis"
 asked = 2026-11-13
 
 [[open]]
-q = '''A player remembers AA refusing an unpack onto units with an error sound, the truck staying packed. By the rules here only enemy units in sight refuse the aim, silently, and a truck at its spot never fails for units, while "Cannot unpack" (with the error sound) comes only from a building or other static thing in the way, or a truck that can't get there. Which was it? Check in the game: aim Unpack onto your own units, then onto enemy units, and send a truck to a spot your own units then stand on.'''
+q = '''Do enemy units in sight refuse the Unpack aim, as the rules here say, while your own don't (seen in the game)? And while Unpack or Build is being aimed, pointing straight at a unit or building leaves the preview where it last was: what does a click there do? Check both in the game.'''
 by = "implementer"
 asked = 2026-12-18
