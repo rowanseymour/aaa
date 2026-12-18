@@ -80,8 +80,8 @@ impl World {
         world.triggers.inside = vec![Vec::new(); map.areas.len()];
         world.triggers.organization_soft = std::sync::Arc::new(map.organization_soft.clone());
         for p in &map.players {
-            for t in &p.technologies {
-                world.grant(p.id, t.clone());
+            for (t, gained_at) in &p.technologies {
+                world.grant_as_saved(p.id, t.clone(), *gained_at);
             }
             world.treasuries.insert(
                 p.id,
