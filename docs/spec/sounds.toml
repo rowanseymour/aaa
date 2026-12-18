@@ -74,7 +74,7 @@ text = '''A slider's two end arrows are ordinary push buttons and play `push_but
 [[topic.rule]]
 id = "dropdown-open-close"
 tags = ["code", "data"]
-text = '''A dropdown list plays `sound_open` when a left click opens it and `sound_close` when it closes, by a second click or by choosing an entry. They default to `tiled_button` and `NULL`, so opening a dropdown sounds and closing it doesn't.'''
+text = '''A dropdown list plays `sound_open` when a left click opens it and `sound_close` when it closes, by a second click or by choosing an entry. They default to `tiled_button` and `NULL`, so opening a dropdown sounds and closing it doesn't. Its arrow isn't a button of its own ([dropdowns](interface.toml#dropdown-one-control)), so a click on it plays no `push_button`.'''
 
 [[topic.rule]]
 id = "menu-bar"
@@ -332,11 +332,6 @@ asked = 2026-11-11
 
 [[open]]
 q = '''Does clicking one of the staging screen's team or player slots make a sound, or only its appearing?'''
-by = "analysis"
-asked = 2026-11-10
-
-[[open]]
-q = '''A dropdown's open button is a push button inside it: does opening a dropdown with it play `push_button` as well as `tiled_button`?'''
 by = "analysis"
 asked = 2026-11-10
 

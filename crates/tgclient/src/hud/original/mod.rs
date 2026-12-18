@@ -96,6 +96,7 @@ impl Plugin for OriginalHudPlugin {
                 crate::drawn::redraw::<crate::connection::Shown>,
                 connection::leave,
                 file_dialog::leave,
+                chat::leave,
             ),
         )
         .add_systems(OnExit(crate::Screen::Match), |mut commands: Commands| {
@@ -151,7 +152,12 @@ impl Plugin for OriginalHudPlugin {
                         .after(crate::technologies::refresh)
                         .run_if(resource_exists::<technologies::Lines>)
                         .run_if(resource_exists::<crate::technologies::Listed>),
-                    chat::show,
+                    (
+                        chat::show,
+                        chat::list.run_if(resource_exists::<crate::Orders>),
+                        chat::light,
+                    )
+                        .after(crate::chat::close_list),
                     file_dialog::show_rows,
                     file_dialog::fill_preview
                         .run_if(resource_exists_and_changed::<crate::saves::Dialog>),
