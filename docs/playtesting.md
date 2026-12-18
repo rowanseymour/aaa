@@ -60,42 +60,39 @@ other doesn't, each with why.
 
 ### Intents
 
-With buttons named, most of what a player does is a press or two, and the model can do them
-itself. For the rest, a few *intents* each expand to the presses a person would make, and each
-press goes through the console as `click`, `mouse` or `press`, logged as it goes:
+The model doesn't press buttons itself. It asks the runner for *intents*, each a request that
+answers once it's done, with what came of it or an error. The runner makes the presses a person
+would make for it, each through the console as `click`, `mouse` or `press`, logged as it goes,
+and waits on the match where the request needs it:
 
-| Intent | Presses |
-|---|---|
-| `select <thing>...` | `mouse left` on the first, `mouse shift-left` on the rest |
-| `order <action> <thing\|x y>` | `click action.<action>`, then `mouse left` on the target |
-| `buy <template> [at <thing\|x y>]` | select the building, `click action.deploy`, `click action.recruit.<template>`, a place if it's delivered |
-| `build <template> <x y>` | select the builder, `click action.build`, `click action.build.<template>`, `mouse left` |
+| Intent | Presses | Answers once |
+|---|---|---|
+| `select <thing>...` | `mouse left` on the first, `mouse shift-left` on the rest | it's selected |
+| `order <action> <thing\|x y>` | `click action.<action>`, then `mouse left` on the target | it's taken: the order shows on what was selected |
+| `recruit <template> <building> [at <thing\|x y>]` | select the building, `click action.deploy`, `click action.recruit.<template>`, a place if it's delivered | the new organization is on the map, with its id |
+| `build <template> <builder> <x y>` | select the builder, `click action.build`, `click action.build.<template>`, `mouse left` | the site is laid, with its id |
+| `press <button>`, `click <thing\|x y>` | the one press, for what no intent covers | it's made |
+
+So buying is one request that gives back the id of what was bought. The waiting it takes (for
+the money, for the building to make it, for it to come out) is the runner's, not the model's.
+A wait has a limit in game time, and running out of it is an error like any other.
 
 An intent fails, with the reason, at the first press that can't be made, such as a button that
-isn't there or is dimmed. That press is part of the test, so an intent never falls back to a
-verb that skips the interface.
+isn't there or is dimmed, saying why. That press is part of the test, so an intent never falls
+back to a verb that skips the interface.
 
-### Keeping track of what's made
+### Ids of what's made
 
-What the map places has the same `@id` in every run. What's made in play doesn't, so the runner
-keeps track of it, as a player does. A press that makes something, such as a buy or a build,
-can be given a name, and the runner binds that name to the player's next new thing of that
-template. From then on the model, the log and the playthrough use the name, and the runner
-turns it into whatever id that run gave it. In a playthrough file:
-
-```
-click action.recruit.usa_truck_supply as truck
-wait still $truck
-mouse left $truck
-```
-
-The recorder writes the same `as` and `$name`, since it sees what each press made. A place on
-the ground stays as metres.
+What the map places has the same `@id` in every run. What's made in play doesn't, so the ids
+the model holds are the ones its intents answered with in this run. When a run is played again,
+each intent answers with that run's id, and the runner puts it in place of the old one wherever
+the old one comes later. A recording made by hand works the same way: the recorder notes the id
+of what each press made, and playing it again swaps in the new one.
 
 ### Where it's written
 
 The runner is Python, in `tools/playtest/`, and `tools/play.py` becomes its mode for playing a
-file with no model, since playing a file again needs the names bound the same way:
+file with no model, whose lines can then be intents as well as console lines:
 
 - What it has to know of the game is the names above, which the game gives it.
 - The Python SDK has a tool runner, and Rust's doesn't.
@@ -133,7 +130,6 @@ known @4349 ger_bunker_mg 120 126 last seen 180.0
   objective changes.
 - **buttons**: `ui` for the screen as it stands, with why each dimmed one is dimmed.
 
-`look` gives ids, and the runner puts its own names beside them before the model sees it.
 `look` isn't a developing verb, since it only says what the screen already shows. A
 `look --dev` adds what the fog hides, so a run's log can show what the model didn't know.
 
@@ -150,7 +146,7 @@ the parts of a map worth testing:
 ## 3. The runner
 
 ```
-look → model → intents or presses → play on → look → …
+look → model → intents → play on → look → …
 ```
 
 - **Time**: to start with, the match is paused (`gamepause 1`) while the model thinks, and each
@@ -158,7 +154,7 @@ look → model → intents or presses → play on → look → …
   the waits `tools/play.py` has. This needs `advance`, a developing verb. Pausing is a crutch,
   and the aim is to drop it and play in real time, as a person does (a later step).
 - **Context**: the system prompt, notes and tools come first, so they're cached. Each turn adds
-  a `look` and what was pressed. Old looks are cleared as new ones come, keeping the model's
+  a `look` and its intents' answers. Old looks are cleared as new ones come, keeping the model's
   own notes, and a long mission is compacted.
 - **Limits**: a run stops after a game time set for the map, so one that's lost its way ends.
 - **Interface**: a run plays under ours or the original, and a map is played under both.
@@ -180,11 +176,11 @@ its moment. They go into the run's report for a person to sort, and don't fail t
 ### Recording and playing again
 
 A run writes a log of JSON lines: each turn's look, what the model said it would do, the
-intents and the console lines they became, their replies, the names it bound, and the match's
-`record` hash.
+intents, the console lines they became and the console's replies, what each intent answered,
+and the match's `record` hash.
 
-From a passing run's log comes a **playthrough**: presses by name, with `as` and `$name` for
-what's made, each waiting first on what came about, as the recorder does. It plays again with
+From a passing run's log comes a **playthrough**: the run's intents in order, each waiting
+first on what came about, as the recorder does. It plays again with
 no model, under either interface, so it's the regression test. When it fails, the model can take
 over from the save at that step, play on, and write a new playthrough.
 
@@ -194,10 +190,10 @@ show.
 
 ## Playthroughs as they are
 
-- `tools/play.py`'s file format and waits stay, with `as` and `$name` added, and it becomes the
+- `tools/play.py`'s file format and waits stay, with intents added as lines, and it becomes the
   runner's mode for playing a file. Playthroughs are still the cheap test, and they come from
   runs by the model as well as by hand.
-- The recorder stays, and writes names instead of slots and ids. A recording by hand then plays
+- The recorder stays, and writes buttons by name and notes what each press made. A recording by hand then plays
   back as far as a run by the model does.
 - The playthroughs in `tools/playthroughs/` are rewritten by name as their buttons are named.
 
@@ -210,13 +206,14 @@ Each step is one pull request, in this order. The first four are useful without 
    Then the tutorials' playthroughs are rewritten by name.
 2. **Name the other numbered buttons**: the object display's slots and queue, special
    operations and missions. Then the test that both HUDs list the same names.
-3. **Name what's made in play**: `as` and `$name` in playthrough files, with `tools/play.py`
-   binding them and the recorder writing them. Then a recording of `allies01_el_alamein` should
-   play back past where it broke, under either interface.
-4. **Add the `look` verb**, with *said* (subtitles, messages and objective changes) and why each
+3. **Add the `look` verb**, with *said* (subtitles, messages and objective changes) and why each
    button is dimmed.
-5. **Make the runner**, `tools/playtest/`: `tools/play.py` moved into it as the mode for playing
-   a file, and the intents as functions, with tests against a headless game.
+4. **Make the runner**, `tools/playtest/`: `tools/play.py` moved into it as the mode for playing
+   a file, and the intents, each answering once done with what it made or an error, usable as
+   lines in a playthrough. Tested against a headless game.
+5. **Swap in this run's ids** when playing a file again: for what an intent answered with, and,
+   with the recorder noting what each press made, for a recording by hand. Then a recording of
+   `allies01_el_alamein` should play back past where it broke, under either interface.
 6. **Add the model**: its tools, notes from the data, `report`, the run's report and its log.
    The first targets are AA's tutorials, which have playthroughs to compare against.
 7. **Write a playthrough from a run's log**, and take over a failing playthrough from its save.
