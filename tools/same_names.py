@@ -31,9 +31,10 @@ def screens(match):
 
     def listed():
         if "formation.picker" in match._buttons():
-            console.say("mouse left ui formation.picker")
+            match.press("formation.picker")
             match.wait(seconds=0.2)
-        return [line.partition("  # ")[0] for line in console.say("ui").splitlines()
+        # A list, not _buttons()'s dict, to see an id given twice.
+        return [play.button(line)[0] for line in console.say("ui").splitlines()
                 if not line.startswith("#")]
 
     seen = {"start": listed()}
@@ -46,8 +47,8 @@ def screens(match):
     match.select([corps["id"]])
     for _ in range(2):
         if "action.recruit" in match._buttons():
-            console.say("mouse left ui action.recruit")
-        console.say("mouse left ui action.recruit.usa-truck-supply")
+            match.press("action.recruit")
+        match.press("action.recruit.usa-truck-supply")
         match.wait(seconds=0.2)
     seen["corps"] = listed()
     match.select([regiment])

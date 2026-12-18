@@ -127,9 +127,12 @@ class Match:
             raise Failed("takes a map or a save to load, not both")
         self.realtime, self.limit, self.poll = realtime, limit, poll
         self.ended = None
+        # Said since the last look, heard by the looks the requests take.
+        self.said = []
+        if subprocess.run(["cargo", "build", "--release", "--quiet", "-p", game],
+                          cwd=ROOT, stdout=sys.stderr).returncode:
+            raise Failed(f"couldn't build {game}")
         self.scratch = Path(tempfile.mkdtemp(prefix="play-"))
-        subprocess.run(["cargo", "build", "--release", "--quiet", "-p", game],
-                       cwd=ROOT, check=True, stdout=sys.stderr)
         # A save keeps its own map and chances.
         match = ["--load", Path(load).resolve()] if load else [map, "--seed", str(seed)]
         port = free_port()
@@ -164,6 +167,13 @@ class Match:
         can't do anything now, why it's dimmed, and the things the player
         knows of. Things are each a dict of what `look` says of them, and
         whether they're the player's."""
+        seen = self._seen()
+        seen["said"], self.said = self.said, []
+        return seen
+
+    def _seen(self):
+        """What `look` says, keeping what's been said for the next look,
+        since each `look` says it only once."""
         seen = {"time": None, "paused": False, "kingdom": self.kingdom, "camera": None,
                 "resources": [],
                 "objectives": [], "said": [], "selected": [], "buttons": [], "things": []}
@@ -178,14 +188,13 @@ class Match:
                 seen["objectives"].append(rest)
             elif word == "said":
                 at, _, what = rest.partition(" ")
-                seen["said"].append({"time": float(at), "said": what})
+                self.said.append({"time": float(at), "said": what})
             elif word == "selected":
                 seen["selected"] = [] if rest == "nothing" else rest.split()
             elif word == "button":
-                id, _, note = rest.partition("  # ")
-                dimmed = note.removeprefix("dimmed: ") if note.startswith("dimmed: ") else None
+                id, dimmed = button(rest)
                 seen["buttons"].append({"id": id, **({"dimmed": dimmed} if dimmed else {})})
-            elif word in ("mine", "seen", "known", "hidden"):
+            elif word in ("mine", "seen", "known"):
                 seen["things"].append(described(word, rest))
             else:
                 seen["resources"].append(line)
@@ -200,13 +209,12 @@ class Match:
         self._click_on("left", things[0])
         for other in things[1:]:
             self._click_on("shift-left", other)
-        said = self.console.say("select")
-        if said == "nothing selected":
+        selected = self._seen()["selected"]
+        if not selected:
             raise Failed(f"clicking {' '.join(things)} selected nothing")
-        selected = said.split()
         missed = [t for t in things if t.isdigit() and t not in selected]
         if missed:
-            raise Failed(f"{' '.join(missed)} not selected; selected {said}")
+            raise Failed(f"{' '.join(missed)} not selected; selected {' '.join(selected)}")
         return selected
 
     def move(self, things, to):
@@ -214,27 +222,31 @@ class Match:
         they're moving."""
         selected = self.select(things)
         self._click_on("right", to)
-        self._play_on(SHOWN_WITHIN, lambda: self._moving(selected),
-                      f"{' '.join(selected)} didn't move")
+        self._until_moving(selected)
         return selected
 
     def attack(self, things, target):
         """Selects things, presses Attack and clicks a place or thing.
         Answers once they're moving."""
-        selected = self.order("kill", things, target)
-        self._play_on(SHOWN_WITHIN, lambda: self._moving(selected),
-                      f"{' '.join(selected)} didn't move")
-        return selected
+        return self.order("kill", things, target)
 
     def order(self, action, things, target=None):
         """Selects things and presses the action button of an order, by its
         command, such as "guard", then clicks a place or thing if it takes
-        one. Answers with the ids selected."""
+        one. Answers with the ids selected once the order shows: given a
+        target, once they're moving; without one, once they've stopped or
+        started or gone, or the action buttons have changed."""
         selected = self.select(things)
-        self._back_out(f"action.{slug(action)}")
-        self._press(f"action.{slug(action)}")
-        if target is not None:
+        button = f"action.{slug(action)}"
+        self._back_out(button)
+        before = self._showing(selected)
+        self._press(button)
+        if target is None:
+            self._play_on(SHOWN_WITHIN, lambda: self._showing(selected) != before,
+                          f"nothing showed of {button} on {' '.join(selected)}")
+        else:
             self._click_on("left", target)
+            self._until_moving(selected)
         return selected
 
     def recruit(self, template, building, at=None):
@@ -270,8 +282,9 @@ class Match:
         self._click_on(chord, at)
 
     def press(self, button, mouse="left"):
-        """Presses a button on screen, by the id look lists it by."""
-        self.console.say(f"mouse {mouse} ui {button}")
+        """Presses a button on screen, by the id look lists it by, failing
+        if it isn't there or is dimmed."""
+        self._press(button, mouse=mouse)
 
     def key(self, chord):
         """Presses a key as a hotkey file writes it, such as "esc" or "ctrl-s"."""
@@ -301,11 +314,15 @@ class Match:
             raise Ended(self.ended)
         outcome = self.console.say("outcome")
         over = outcome.startswith("match over")
-        if not over and not (self.limit and self.now() >= self.limit):
+        at = self.now() if over or self.limit else None
+        if not over and not (self.limit and at >= self.limit):
             return
-        won = bool(self.kingdom) and f"({self.kingdom}) won" in outcome
-        self.ended = {"outcome": outcome if over else f"out of time: {outcome}",
-                      "won": over and won, "time": self.now()}
+        won = over and bool(self.kingdom) and f"({self.kingdom}) won" in outcome
+        self._end(outcome if over else f"out of time: {outcome}", at, won)
+
+    def _end(self, outcome, at, won=False):
+        """Ends the mission, saying how."""
+        self.ended = {"outcome": outcome, "won": won, "time": at}
         raise Ended(self.ended)
 
     def close(self):
@@ -313,18 +330,17 @@ class Match:
         console = getattr(self, "console", None)
         won = bool(self.ended and self.ended["won"])
         left = []
-        if console and not won:
-            for what, line in (("screenshot", "screenshot"), ("save", "save")):
-                path = self.scratch / ("ended.png" if what == "screenshot" else "ended.RSG")
+        if console:
+            for verb, name in () if won else (("screenshot", "ended.png"), ("save", "ended.RSG")):
+                path = self.scratch / name
                 try:
-                    if not console.ask(f"{line} {path}").startswith(f"{line}: "):
-                        left.append(f"{what} {path}")
+                    if not console.ask(f"{verb} {path}").startswith(f"{verb}: "):
+                        left.append(f"{verb} {path}")
                 except Failed:
                     break
-        if console:
             try:
                 console.ask("quit")
-            except (Failed, OSError):
+            except Failed:
                 pass
         try:
             status = self.game.wait(10)
@@ -346,8 +362,8 @@ class Match:
 
     def _play_on(self, limit, met, failing):
         """Plays the match on until met() holds, failing after limit game
-        seconds with `failing`, or answering then if that's None. Fails once
-        a unit is stuck, and raises Ended once the mission is."""
+        seconds with `failing`, or answering then if that's None. Raises
+        Ended once the mission is over or a unit is stuck."""
         until = self.now() + limit
         moved = time.monotonic()
         while True:
@@ -359,25 +375,28 @@ class Match:
                 if failing:
                     raise Failed(failing)
                 return
+            stopped = Failed(f"the match stopped moving at {now:.1f} game seconds")
             if self.realtime:
                 time.sleep(self.poll)
                 if self.now() > now:
                     moved = time.monotonic()
                 elif time.monotonic() - moved > 30:
-                    raise Failed(f"the match stopped moving at {now:.1f} game seconds")
+                    raise stopped
             else:
                 # At least a tick's worth, as advance plays none for less.
-                self.console.say(f"advance {max(MIN_STEP, min(STEP, until - now)):.3f}")
-                if self.now() <= now:
-                    raise Failed(f"the match stopped moving at {now:.1f} game seconds")
+                step = max(MIN_STEP, min(STEP, until - now))
+                if float(self.console.say(f"advance {step:.3f}").removeprefix("at ")) <= now:
+                    raise stopped
             stuck = self.console.say("stuck")
             if stuck != "nothing stuck":
-                raise Failed("stuck:\n" + stuck)
+                self._end(f"stuck:\n{stuck}", self.now())
 
     def _click_on(self, chord, at):
         """Clicks a thing or place on the map, as a person would: a place
         where nothing stands, beside it if something does; a thing once
-        whatever's in the way has moved off it, waiting a little."""
+        whatever's in the way has moved off it, waiting a little. A thing
+        must be one the player knows of, as the console would find one
+        the fog hides too."""
         if isinstance(at, (list, tuple)):
             x, y = at
             for dx, dy in BESIDE:
@@ -388,46 +407,45 @@ class Match:
                         raise
                     blocked = e
             raise blocked
-        blocked = []
+        if not self._things(at):
+            raise Failed(f"the player knows of no {at}; a template names only the player's")
+        blocked = None
 
         def clicked():
+            nonlocal blocked
             try:
                 self.console.say(f"mouse {chord} {thing(at)}")
                 return True
             except Failed as e:
                 if "under the cursor" not in str(e):
                     raise
-                blocked[:] = [e]
+                blocked = e
                 return False
 
         if not clicked():
-            self._play_on(SHOWN_WITHIN, clicked, blocked[0])
+            self._play_on(SHOWN_WITHIN, clicked, blocked)
 
     def _buttons(self):
         """The buttons on screen, by id, each with why it's dimmed or None."""
-        buttons = {}
-        for line in self.console.say("ui").splitlines():
-            if line.startswith("#"):
-                continue
-            id, _, note = line.partition("  # ")
-            buttons[id] = note.removeprefix("dimmed: ") if note.startswith("dimmed: ") else None
-        return buttons
+        return dict(button(line) for line in self.console.say("ui").splitlines()
+                    if not line.startswith("#"))
 
-    def _press(self, button, afford=False):
+    def _press(self, button, afford=False, mouse="left"):
         """Presses a button that's there and not dimmed, failing with why if
         it isn't. One that buys something waits first, as a player hovering
         it would, until the money's there."""
-        if button not in self._buttons():
-            buttons = self._buttons()
+        buttons = self._buttons()
+        if button not in buttons:
             raise Failed(f"no {button} to press; there's {', '.join(buttons) or 'nothing'}")
         if afford:
             self.console.say(f"hover {button}")
             self._play_on(MADE_WITHIN, lambda: not self._short(), None)
             self.console.say("hover")
-        why = self._buttons().get(button)
+            buttons = self._buttons()
+        why = buttons.get(button)
         if why:
             raise Failed(f"{button} is dimmed: {why}")
-        self.console.say(f"mouse left ui {button}")
+        self.console.say(f"mouse {mouse} ui {button}")
 
     def _choose(self, menu, entry):
         """Presses an entry of a menu, opening the menu first unless it's
@@ -455,48 +473,65 @@ class Match:
                 return float(line.split()[2]) < 0
         return False
 
+    def _things(self, named):
+        """What the player knows of that a word names, as `look` says it:
+        by id, that thing; by template, the player's."""
+        named, things = str(named), self._seen()["things"]
+        if named.isdigit():
+            return [t for t in things if t["id"] == named]
+        return [t for t in things if t["mine"] and t["template"].lower() == named.lower()]
+
     def _mine(self, template):
         """The ids of the player's things of a template."""
-        lines = self.console.say(f"objects {template}").splitlines()
-        return {l.split()[2] for l in lines if f" of kingdom {self.kingdom} " in l}
+        return {t["id"] for t in self._things(template)}
 
     def _made(self, template, before):
         """Waits for a thing of the template that isn't among `before` to
         be the player's, and answers with its id."""
-        new = lambda: self._mine(template) - before
-        self._play_on(MADE_WITHIN, lambda: bool(new()),
-                      f"no {template} within {MADE_WITHIN} game seconds")
-        return min(new(), key=int)
+        new = set()
 
-    def _moving(self, ids):
-        lines = self.console.say("objects").splitlines()
-        return any(f" {id} " in l and l.endswith(", moving") for id in ids for l in lines)
+        def made():
+            new.update(self._mine(template) - before)
+            return bool(new)
+        self._play_on(MADE_WITHIN, made, f"no {template} within {MADE_WITHIN} game seconds")
+        return min(new, key=int)
+
+    def _showing(self, ids):
+        """What the screen shows that an order could change: whether each
+        thing is there and moving, and the action buttons, which a dialog
+        it opens would cover."""
+        seen = self._seen()
+        things = {t["id"]: t["moving"] for t in seen["things"] if t["id"] in ids}
+        return things, [b["id"] for b in seen["buttons"] if b["id"].startswith("action.")]
+
+    def _until_moving(self, ids):
+        moving = lambda: any(t["moving"] for t in self._seen()["things"] if t["id"] in ids)
+        self._play_on(SHOWN_WITHIN, moving, f"{' '.join(ids)} didn't move")
 
     def _awaited(self, until):
         """What tells whether what `until` names has come about."""
         words = until.split()
         kind, what = words[0], words[1:]
-        say = self.console.say
         if kind == "end" and not what:
             return lambda: False  # check() ends the wait
         if kind == "objective" and len(what) == 2:
             name, state = what
             return lambda: any(o.startswith(f"{name} {state}")
-                               for o in say("objectives").splitlines())
+                               for o in self.console.say("objectives").splitlines())
         if kind in ("exists", "gone", "still") and len(what) == 1:
-            def found():
-                # An id names one thing; a template, the player's.
-                lines = say("objects").splitlines()
-                if what[0].isdigit():
-                    return [l for l in lines if l.split()[2:3] == what]
-                return [l for l in lines if l.split()[1:2] == what
-                        and f" of kingdom {self.kingdom} " in l]
-            if kind == "exists":
-                return lambda: bool(found())
-            if kind == "gone":
-                return lambda: not found()
-            return lambda: (lambda at: at and not any(l.endswith(", moving") for l in at))(found())
+            def come():
+                found = self._things(what[0])
+                if kind == "still":
+                    return bool(found) and not any(t["moving"] for t in found)
+                return bool(found) == (kind == "exists")
+            return come
         raise Failed(f"can't wait until {until!r}")
+
+
+def button(line):
+    """A button's id, and why it's dimmed or None, from a line `ui` lists."""
+    id, _, note = line.partition("  # ")
+    return id, note.removeprefix("dimmed: ") if note.startswith("dimmed: ") else None
 
 
 def thing(at):
@@ -584,6 +619,10 @@ def serve(match, lines, out):
             answer = {"answer": getattr(match, name)(**asked)}
         except Ended as e:
             answer = {"ended": e.how}
+        except Closed as e:
+            # Nothing more can be asked of a game that's gone.
+            match.ended = {"outcome": str(e), "won": False, "time": None}
+            answer = {"ended": match.ended}
         except (Failed, TypeError, ValueError, AttributeError) as e:
             answer = {"error": str(e)}
         print(json.dumps(answer), file=out, flush=True)

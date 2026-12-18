@@ -37,7 +37,7 @@ make it, for it to come out) is `tools/play.py`'s, not the caller's.
 | `select <thing>...` | `mouse left` on the first, `mouse shift-left` on the rest | it's selected |
 | `move <thing>... <thing\|x y>` | select them, `mouse right` on the target | the order shows on them |
 | `attack <thing>... <thing\|x y>` | select them, press `action.kill`, `mouse left` on the target | the order shows on them |
-| `order <action> <thing>... <thing\|x y>` | select them, press `action.<action>`, `mouse left` on the target | the order shows on them |
+| `order <action> <thing>... [<thing\|x y>]` | select them, press `action.<action>`, `mouse left` on the target if it takes one | the order shows on them: they move, or without a target, they stop, start or go, or the action buttons change |
 | `recruit <template> <building> [<thing\|x y>]` | select the building, press `action.recruit`, press `action.recruit.<template>`, a place if it's delivered | the new organization is on the map, with its id |
 | `build <template> <builder> <x y>` | select the builder, press `action.construct`, press `action.construct.<template>`, `mouse left` | the site is laid, with its id |
 | `research <technology> <building>` | select the building, press `action.research`, press `action.research.<technology>` | it's begun |
@@ -49,7 +49,8 @@ A request fails, with the reason, at the first press that can't be made, such as
 isn't there or is dimmed, saying why. That press is part of the test, so a request never falls
 back to a verb that skips the interface. A place is clicked where nothing stands on it, beside
 it if something does, as a person would, since the click would go to that instead. A wait has a
-limit in game time, and running out of it is an error too.
+limit in game time, and running out of it is an error too. What a request waits on, it
+learns from `look`, as the player would, never from what the fog hides.
 
 What the map places has the same id in every run, and what's made in play is known by the id
 its request answered with. The caller keeps those, as a player knows their own regiments.
