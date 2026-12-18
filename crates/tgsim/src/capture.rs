@@ -4,7 +4,7 @@
 use tgmap::Zone;
 
 use crate::triggers::Happening;
-use crate::{CAPTURE_HEALTH, Notice, Piece, Relation, State, Target, World};
+use crate::{Notice, Piece, Relation, State, Target, World};
 
 impl World {
     /// Deals with a building out of health: `by` captures it if it can be
@@ -20,7 +20,7 @@ impl World {
         // Cities change hands by who holds them instead.
         let taker = by.filter(|_| building.fighter.capturable && building.zone.is_none());
         if let Some(by) = taker {
-            building.health = CAPTURE_HEALTH * building.max_health();
+            building.health = self.rules.capture_health * building.max_health();
             self.change_hands(b, by);
             self.happen(Happening::Captured {
                 building: b,

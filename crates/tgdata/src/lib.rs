@@ -1333,6 +1333,21 @@ impl GameData {
         self.svar(|v| v.kill_target_is_highest_priority)
     }
 
+    /// `CAITargetInRangeZOCMultiplier`.
+    pub fn pursuit_reach(&self) -> Option<f32> {
+        self.svar(|v| v.target_in_range_zoc_multiplier)
+    }
+
+    /// `EngagementShowReverseRZOD`.
+    pub fn reveal_attacker(&self) -> Option<bool> {
+        self.svar(|v| v.engagement_show_reverse_rzod)
+    }
+
+    /// `CaptureHealthFactor`.
+    pub fn capture_health(&self) -> Option<f32> {
+        self.svar(|v| v.capture_health_factor)
+    }
+
     /// `EngageReactionTimeRange`, in seconds.
     pub fn engage_reaction(&self) -> Option<f32> {
         self.svar(|v| v.engage_reaction_time_range)
@@ -2693,6 +2708,20 @@ mod tests {
         assert_eq!(svars.dynamic_map_analysis_speed_cap, Some(12.0));
         assert_eq!(svars.dynamic_map_analysis_think_frequency, Some(10.0));
         assert_eq!(svars.settlement_cv_range_fudge_factor, Some(1.5));
+    }
+
+    #[test]
+    fn settings_read_what_engagement_and_capture_go_by() {
+        let svars: defs::SVars = crate::tests::read(
+            "[SVars]\n{\n\tfixed CAITargetInRangeZOCMultiplier = 0.6\n\tbool EngagementShowReverseRZOD = true\n\tfixed CaptureHealthFactor = 0.3\n\tfixed ModifierAttributeClampAdd = 1\n\tfixed min_cv_propogation_factor = 0.2\n\tflag StaticMapUseFastSquareReduction = false\n}\n",
+            "SVars",
+        );
+        assert_eq!(svars.target_in_range_zoc_multiplier, Some(0.6));
+        assert_eq!(svars.engagement_show_reverse_rzod, Some(true));
+        assert_eq!(svars.capture_health_factor, Some(0.3));
+        assert_eq!(svars.modifier_attribute_clamp_add, Some(1.0));
+        assert_eq!(svars.min_cv_propogation_factor, Some(0.2));
+        assert_eq!(svars.static_map_use_fast_square_reduction, Some(false));
     }
 
     #[test]

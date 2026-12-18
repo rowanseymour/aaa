@@ -11,9 +11,13 @@ use tgmap::Relation;
 use crate::targets::Thing;
 use crate::{Piece, Target, World};
 
-/// The share of the weakening left at the edge of a thing's reach,
-/// before the exponent.
-const INFLUENCE_EDGE: f32 = 0.2;
+/// How a thing's strength weakens out to the edge of its reach: the share
+/// left at the edge, before `exponent` ([computer-players#influence-spread]).
+#[derive(Debug, Clone, Copy)]
+struct Weakening {
+    edge: f32,
+    exponent: f32,
+}
 
 /// An enemy thing a computer player knows of: one it sees, or saw.
 #[derive(Debug, Clone, PartialEq)]
@@ -242,17 +246,17 @@ impl<'w> Picture<'w> {
             }
             let reach = o.speed.min(world.rules.map_analysis_rules.speed_cap)
                 * self.analysis.cv_influence_max_travel_time;
+            let weakening = self.weakening();
             let into = if friend {
                 &mut self.friendly
             } else {
                 &mut self.enemy
             };
-            let exponent = self.analysis.cv_influence_exponent;
-            spread(into, &travel, value, reach, reach, exponent);
+            spread(into, &travel, value, reach, reach, weakening);
             if o.owner == self.player {
-                spread(&mut self.owned, &travel, value, reach, reach, exponent);
+                spread(&mut self.owned, &travel, value, reach, reach, weakening);
             } else if friend {
-                spread(&mut self.allied, &travel, value, reach, reach, exponent);
+                spread(&mut self.allied, &travel, value, reach, reach, weakening);
             }
         }
         // A city's buildings spread from its centre.
@@ -284,20 +288,28 @@ impl<'w> Picture<'w> {
         }
     }
 
+    /// How strength weakens out to the edge of its reach.
+    fn weakening(&self) -> Weakening {
+        Weakening {
+            edge: self.world.rules.map_analysis_rules.influence_edge,
+            exponent: self.analysis.cv_influence_exponent,
+        }
+    }
+
     /// Spreads `value` of static strength, of `owner`'s, reaching `range`
     /// out over regions as far as `travel` has them.
     fn spread_static(&mut self, owner: u32, travel: &[f32], value: f32, range: f32) {
         let weighed = range * self.world.rules.map_analysis_rules.range_fudge_factor;
         let friend = self.friend_of(owner);
+        let weakening = self.weakening();
         let into = match friend {
             true => &mut self.friendly_static,
             false => &mut self.enemy_static,
         };
-        let exponent = self.analysis.cv_influence_exponent;
-        spread(into, travel, value, range, weighed, exponent);
+        spread(into, travel, value, range, weighed, weakening);
         if owner == self.player {
             for into in [&mut self.owned, &mut self.owned_static] {
-                spread(into, travel, value, range, weighed, exponent);
+                spread(into, travel, value, range, weighed, weakening);
             }
         } else if friend {
             spread(
@@ -306,13 +318,13 @@ impl<'w> Picture<'w> {
                 value,
                 range,
                 weighed,
-                exponent,
+                weakening,
             );
         }
         if self.enemy_of(owner) {
             let border = &mut self.enemy_border;
             let reach = self.analysis.border_influence_range;
-            spread(border, travel, value, reach, reach, exponent);
+            spread(border, travel, value, reach, reach, weakening);
         }
     }
 
@@ -431,13 +443,21 @@ impl<'w> Picture<'w> {
 
 /// Adds `value` to its own region, the one at no distance, and to each
 /// region less than `reach` away weakened as if its reach were `weighed`,
-/// by `exponent`.
-fn spread(into: &mut [f32], travel: &[f32], value: f32, reach: f32, weighed: f32, exponent: f32) {
+/// by `weakening`.
+fn spread(
+    into: &mut [f32],
+    travel: &[f32],
+    value: f32,
+    reach: f32,
+    weighed: f32,
+    weakening: Weakening,
+) {
+    let Weakening { edge, exponent } = weakening;
     for (region, &d) in travel.iter().enumerate() {
         let share = match d {
             0.0 => 1.0,
             d if d < reach && weighed > 0.0 => {
-                libm::powf(1.0 - (1.0 - INFLUENCE_EDGE) * d / weighed, exponent)
+                libm::powf(1.0 - (1.0 - edge) * d / weighed, exponent)
             }
             _ => continue,
         };
@@ -593,6 +613,11 @@ mod tests {
         assert!(seen(&w).is_empty());
     }
 
+    const STOCK: super::Weakening = super::Weakening {
+        edge: 0.2,
+        exponent: 1.5,
+    };
+
     #[test]
     fn strength_weakens_to_the_edge_of_its_reach() {
         let mut into = [0.0; 4];
@@ -602,14 +627,19 @@ mod tests {
             100.0,
             100.0,
             100.0,
-            1.5,
+            STOCK,
         );
         assert_eq!(into[0], 100.0);
         assert!((into[1] - 100.0 * libm::powf(0.6, 1.5)).abs() < 1e-3);
         assert_eq!(&into[2..], [0.0, 0.0]);
         // A building's is weighed as reaching further than it does.
         let mut into = [0.0; 2];
-        super::spread(&mut into, &[0.0, 10.0], 100.0, 10.0, 17.0, 1.5);
+        super::spread(&mut into, &[0.0, 10.0], 100.0, 10.0, 17.0, STOCK);
         assert_eq!(into[1], 0.0);
+        // A higher edge leaves more there.
+        let mut into = [0.0; 2];
+        let edge = super::Weakening { edge: 0.5, ..STOCK };
+        super::spread(&mut into, &[0.0, 50.0], 100.0, 100.0, 100.0, edge);
+        assert!((into[1] - 100.0 * libm::powf(0.75, 1.5)).abs() < 1e-3);
     }
 }

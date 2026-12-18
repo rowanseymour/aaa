@@ -226,9 +226,6 @@ pub struct Landing {
     pub applied: Vec<Target>,
 }
 
-/// The share of its health a building taken over by force is left with.
-pub const CAPTURE_HEALTH: f32 = 0.3;
-
 /// How near a moving unit comes to an enemy to run into it.
 pub const CONTACT: f32 = 1.5;
 
@@ -258,10 +255,6 @@ pub(crate) fn staggered(time: f32, step: f32, i: usize, every: f32) -> bool {
     let next = ((time + offset) / every).ceil() * every - offset;
     next < time + step
 }
-
-/// The share of an organization's control range its pursued enemy has to come
-/// within for it to engage.
-pub const PURSUIT_REACH: f32 = 0.6;
 
 /// How far, squared, the enemy an organization pursues gets from where it's
 /// headed, against how far, squared, it is from the organization, before the

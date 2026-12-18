@@ -241,6 +241,8 @@ pub(crate) struct Blow {
     /// Its main damage with `reach` and `attack` added already, fixed
     /// before it lands, as a projectile's is as it's fired.
     pub base: Option<f32>,
+    /// `ModifierAttributeClampAdd`, which what's added holds up to.
+    pub clamp: f32,
 }
 
 impl Default for Blow {
@@ -252,6 +254,7 @@ impl Default for Blow {
             defense: 0.0,
             vorpal: false,
             base: None,
+            clamp: 1.0,
         }
     }
 }
@@ -267,15 +270,15 @@ fn attack_bonus(by: &CombatEffect, w: &Weapon) -> [f32; 2] {
     [reach, by.attack]
 }
 
-/// `base` with `add` added, where what lowers it takes it no lower than 1,
-/// or `base` if that's less.
-pub(crate) fn clamp_add(base: f32, add: f32) -> f32 {
-    (base + add).max(base.min(1.0))
+/// `base` with `add` added, where what lowers it takes it no lower than
+/// `clamp`, or `base` if that's less.
+pub(crate) fn clamp_add(base: f32, add: f32, clamp: f32) -> f32 {
+    (base + add).max(base.min(clamp))
 }
 
 /// A target's `defense` with the `DV` its properties `add`, never below 0.
-pub(crate) fn defended(defense: f32, add: f32) -> f32 {
-    clamp_add(defense, add).max(0.0)
+pub(crate) fn defended(defense: f32, add: f32, clamp: f32) -> f32 {
+    clamp_add(defense, add, clamp).max(0.0)
 }
 
 /// Health main damage `d` takes from `target`, scaled by `scale` and
@@ -294,17 +297,19 @@ pub(crate) fn damage(
     let defense = if blow.vorpal {
         0.0
     } else {
-        defended(target.defense, add)
+        defended(target.defense, add, blow.clamp)
     };
     let resist = resistance(target, ground, &d.kind);
-    let amount = (blow.base).unwrap_or_else(|| raised(d.amount, [blow.reach, blow.attack]));
+    let amount =
+        (blow.base).unwrap_or_else(|| raised(d.amount, [blow.reach, blow.attack], blow.clamp));
     ((blow.efficiency * amount * scale - defense) * resist).max(1.0)
 }
 
 /// Main damage of `amount` with `AV_MELEE` or `AV_RANGED`, `reach`, and
-/// then `AV`, `attack`, added: only `AV` is held up, never below 0.
-pub(crate) fn raised(amount: f32, [reach, attack]: [f32; 2]) -> f32 {
-    clamp_add(amount + reach, attack).max(0.0)
+/// then `AV`, `attack`, added: only `AV` is held up, to `clamp`, never
+/// below 0.
+pub(crate) fn raised(amount: f32, [reach, attack]: [f32; 2], clamp: f32) -> f32 {
+    clamp_add(amount + reach, attack, clamp).max(0.0)
 }
 
 /// Health additive damage `d` takes from `target` standing on `ground`:
@@ -463,6 +468,7 @@ impl World {
             defense: self.effect(to).defense,
             vorpal: weapon.is_some_and(|w| w.vorpal),
             base: None,
+            clamp: self.rules.combat_value_rules.clamp_add,
         }
     }
 
@@ -490,7 +496,7 @@ impl World {
     fn main_damage(&self, t: Target, weapon: &Weapon) -> f32 {
         let bonus = attack_bonus(&self.effect(t), weapon);
         (weapon.main_damage())
-            .map(|d| raised(d.amount, bonus))
+            .map(|d| raised(d.amount, bonus, self.rules.combat_value_rules.clamp_add))
             .sum()
     }
 
@@ -540,7 +546,8 @@ impl World {
             .map(|e| e.defense)
             .sum::<f32>();
         let level = self.effect(t).defense;
-        Some((defended(plain, ground + level), plain))
+        let clamp = self.rules.combat_value_rules.clamp_add;
+        Some((defended(plain, ground + level, clamp), plain))
     }
 
     /// The player a target belongs to.
@@ -2790,6 +2797,11 @@ mod tests {
             ),
             3.0
         );
+        // `ModifierAttributeClampAdd` is where both hold.
+        tank.defense = 6.0;
+        let clamped = |clamp| Blow { clamp, ..exposed };
+        assert_eq!(hit(&tank, clamped(4.0)), 8.0);
+        assert_eq!(hit(&tank, clamped(10.0)), 6.0);
     }
 
     /// Player 1's rifleman of a regiment hitting at half strength, whose

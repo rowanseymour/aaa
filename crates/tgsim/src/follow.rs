@@ -4,7 +4,7 @@ use tgmap::Obstacle;
 
 use crate::bumping::Surroundings;
 use crate::geometry::{bounding_radius, distance};
-use crate::{EXACT_REACH, PURSUIT_DRIFT, PURSUIT_REACH, Piece, World, drifted, heading, within};
+use crate::{EXACT_REACH, PURSUIT_DRIFT, Piece, World, drifted, heading, within};
 
 /// How small the gap between a unit on its own and a thing that can move,
 /// by their soft bounding circles, has to be for the unit to have come
@@ -86,7 +86,7 @@ impl World {
 
     /// How near a regiment moved onto something comes to it.
     pub(crate) fn reach_of(&self, r: usize) -> f32 {
-        PURSUIT_REACH * self.organizations[r].control(&self.rules.guard_rules)
+        self.rules.pursuit_reach * self.organizations[r].control(&self.rules.guard_rules)
     }
 
     /// Whether the organization at `r` is within reach of `piece`, which
