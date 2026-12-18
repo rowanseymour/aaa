@@ -182,8 +182,14 @@ impl Click {
             return Err("the cursor is out of view; lookat it first".into());
         }
         if let Some(word) = &self.on {
-            let under = *world.resource::<crate::Focus>();
-            let sim = &world.resource::<crate::Sim>().0;
+            // The match may have ended while the screen settled.
+            let (Some(&under), Some(sim)) = (
+                world.get_resource::<crate::Focus>(),
+                world.get_resource::<crate::Sim>(),
+            ) else {
+                return Err("only during a match".into());
+            };
+            let sim = &sim.0;
             let player = world.get_resource::<crate::Local>().and_then(|l| l.0);
             let wanted = super::play::first_named(sim, player, word);
             if wanted.is_none() || under.piece() != wanted {
@@ -443,6 +449,11 @@ mod tests {
         assert_eq!(
             click("tank").press(&mut world),
             Err("tank isn't under the cursor: nothing is".into())
+        );
+        world.remove_resource::<crate::Sim>();
+        assert_eq!(
+            click("squad").press(&mut world),
+            Err("only during a match".into())
         );
     }
 }
