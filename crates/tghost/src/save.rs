@@ -112,7 +112,7 @@ impl Saving<'_> {
             .map(|t| (t.head.id, t))
             .collect();
         file.things = self.things()?;
-        self.fog_marks(&mut file, &explored);
+        self.fog_marks(&mut file, &explored, &text);
         for thing in &mut file.things {
             shown_name(thing, &text);
         }
@@ -353,7 +353,8 @@ impl Saving<'_> {
     ///
     /// [saved-games#seen-masks]: ../../../docs/spec/saved-games.toml
     /// [saved-games#remembered-views]: ../../../docs/spec/saved-games.toml
-    fn fog_marks(&self, file: &mut MapFile, explored: &[(u16, Vec<bool>)]) {
+    fn fog_marks(&self, file: &mut MapFile, explored: &[(u16, Vec<bool>)], text: &Text) {
+        let listings = self.game.listings();
         let slots = tgmap::fog_slots(&file.kingdoms);
         let majors = file.kingdoms.majors as usize;
         let side = file.terrain.side;
@@ -398,7 +399,8 @@ impl Saving<'_> {
                 // A picture is shown only where its side has explored the
                 // thing.
                 bits |= 1 << slot;
-                *kept = Some(remembered_view(thing, building.constructing, picture));
+                let name = shown_as(thing, text, &listings);
+                *kept = Some(remembered_view(thing, name, building.constructing, picture));
             }
             if remembered.iter().any(Option::is_some) {
                 thing.placement.remembered = remembered;
@@ -1430,13 +1432,29 @@ fn explored_tiles(file: &mut MapFile, explored: &[(u16, Vec<bool>)]) {
     }
 }
 
-/// The picture of the building `thing` records, as a side took it as
-/// `picture` ([saved-games#layout-remembered-view]). Its look, name and
-/// time are never read back.
+/// The name `thing` is shown by ([object-display#name-line]): the one its
+/// map gives it, else its template's.
+///
+/// [object-display#name-line]: ../../../docs/spec/object-display.toml
+fn shown_as(thing: &Thing, text: &Text, listings: &HashMap<Id, tgdata::Listing>) -> String {
+    let map_string = (thing.actor().and_then(Actor::trailer)).and_then(|t| t.map_string.as_deref());
+    if let Some(name) = text.of(map_string.unwrap_or_default()) {
+        return name;
+    }
+    let template = &thing.head.template;
+    (listings.get(&Id::from(template.as_str())))
+        .map_or_else(|| template.clone(), |l| l.name.clone())
+}
+
+/// The picture of the building `thing`, shown as `name`, records, as a side
+/// took it as `picture` ([saved-games#layout-remembered-view]). Its look and
+/// time are never read back, but its name is the thing's own, as AA's saves
+/// have it.
 ///
 /// [saved-games#layout-remembered-view]: ../../../docs/spec/saved-games.toml
 fn remembered_view(
     thing: &Thing,
+    name: String,
     constructing: bool,
     picture: &tgsim::Picture,
 ) -> tgck::map::Remembered {
@@ -1444,7 +1462,7 @@ fn remembered_view(
     let [x, y, _] = thing.head.position;
     tgck::map::Remembered {
         time: picture.time,
-        name: String::new(),
+        name,
         position: [x, y],
         template: thing.head.template.clone(),
         owner: picture.owner,
@@ -2171,15 +2189,18 @@ mod tests {
             health: 30.0,
             max_health: 40.0,
         };
-        let view = remembered_view(&thing, false, &picture);
+        let view = remembered_view(&thing, "Hut".into(), false, &picture);
         assert_eq!(view.position, [4.0, 6.0]);
-        assert_eq!(view.template, "hut");
+        assert_eq!((view.name.as_str(), view.template.as_str()), ("Hut", "hut"));
         assert_eq!((view.owner, view.health, view.max_health), (3, 30.0, 40.0));
         assert_eq!(
             (view.running, view.flags, view.progress),
             (1, 1 << 30 | 4, 40.0)
         );
-        assert_eq!(remembered_view(&thing, true, &picture).progress, 30.0);
+        assert_eq!(
+            remembered_view(&thing, String::new(), true, &picture).progress,
+            30.0
+        );
     }
 
     #[test]
