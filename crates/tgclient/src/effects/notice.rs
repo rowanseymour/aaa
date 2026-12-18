@@ -131,21 +131,41 @@ pub(super) fn by_state(cues: &[(Id, VfxCue)], state: &str) -> Vec<VfxCue> {
 }
 
 /// The health commands a change of health from `before` to `after`, both
-/// shares of the maximum, runs: those whose threshold it crosses, and with
-/// any of them, the relative ones too.
-pub(super) fn crossed(cues: &[HealthCue], before: f32, after: f32) -> Vec<VfxCue> {
+/// shares of the maximum, runs, by index: those whose threshold it crosses,
+/// and with any of them, the relative ones too.
+pub(super) fn crossed(cues: &[HealthCue], before: f32, after: f32) -> Vec<usize> {
     let runs = |h: &HealthCue| match h.trigger {
         HealthTrigger::Below => before > h.health && after <= h.health,
         HealthTrigger::Above => before <= h.health && after > h.health,
         HealthTrigger::Decrease => before - after > h.health,
         HealthTrigger::Increase => after - before > h.health,
     };
-    let absolute = |h: &HealthCue| matches!(h.trigger, HealthTrigger::Below | HealthTrigger::Above);
     let any_absolute = cues.iter().any(|h| absolute(h) && runs(h));
-    cues.iter()
-        .filter(|h| runs(h) || (any_absolute && !absolute(h)))
-        .map(|h| h.cue.clone())
+    (cues.iter().enumerate())
+        .filter(|(_, h)| runs(h) || (any_absolute && !absolute(h)))
+        .map(|(i, _)| i)
         .collect()
+}
+
+/// The absolute health commands whose threshold a change of health from
+/// `before` to `after` crosses back, by index, which stops what they
+/// started ([effects](../../../../docs/spec/effects.toml#health-effects-last)).
+pub(super) fn recrossed(cues: &[HealthCue], before: f32, after: f32) -> Vec<usize> {
+    let back = |h: &HealthCue| match h.trigger {
+        HealthTrigger::Below => before <= h.health && after > h.health,
+        HealthTrigger::Above => before > h.health && after <= h.health,
+        HealthTrigger::Decrease | HealthTrigger::Increase => false,
+    };
+    (cues.iter().enumerate())
+        .filter(|(_, h)| back(h))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// Whether a health command runs on its health crossing a threshold, rather
+/// than on a big enough change.
+pub(super) fn absolute(h: &HealthCue) -> bool {
+    matches!(h.trigger, HealthTrigger::Below | HealthTrigger::Above)
 }
 
 /// Whether a command played every `every` shots plays on the shot that

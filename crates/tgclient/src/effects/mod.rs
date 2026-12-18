@@ -16,7 +16,10 @@ mod text;
 mod tint;
 
 use follow::{fade, follow, show_by_time};
-use notice::{AT_WORK, DEAD, Now, Seen, Shot, When, by_state, changes, crossed, notice, on_shot};
+use notice::{
+    AT_WORK, DEAD, Now, Seen, Shot, When, absolute, by_state, changes, crossed, notice, on_shot,
+    recrossed,
+};
 pub(crate) use numbers::{DamageNumbers, SETTING as DAMAGE_NUMBERS};
 pub(crate) use play::Lowers;
 use play::play;
@@ -107,11 +110,21 @@ struct Play {
     landed: Option<[f32; 2]>,
     /// For an attack, the index of the weapon among its attacker's.
     weapon: Option<usize>,
-    /// The property it shows on what holds it, so that losing the property
-    /// stops only what it started.
-    holding: Option<Id>,
+    /// What of its thing's started it, so that what ends that stops only
+    /// what it started.
+    cause: Option<Cause>,
     /// For a text effect, what it says in place of its own text.
     words: Option<numbers::Words>,
+}
+
+/// What of a thing's own an effect shows, for one that ends with it.
+#[derive(Clone, Debug, PartialEq)]
+enum Cause {
+    /// A property it holds.
+    Holding(Id),
+    /// Its health being below or above the threshold of its `WhenHealth`
+    /// command of this index.
+    Health(usize),
 }
 
 /// What set off an effect command.
@@ -144,8 +157,8 @@ struct Effect {
     vfx: Id,
     /// Whose command created it, for a stop command to find it by.
     by: Option<Subject>,
-    /// The property it shows, for one shown on what holds it.
-    holding: Option<Id>,
+    /// What of its thing's it shows, for one that ends with that.
+    cause: Option<Cause>,
     /// When it ends, unless it lasts until stopped.
     ends: Option<f64>,
     /// It's timed by the wall clock, which `ends` is then on, rather than
@@ -303,16 +316,16 @@ impl Effects {
     }
 
     fn queue(&mut self, when: When, cues: &[VfxCue], source: Source, target: Option<Aim>) {
-        self.queue_holding(when, cues, source, target, None);
+        self.queue_for(when, cues, source, target, None);
     }
 
-    fn queue_holding(
+    fn queue_for(
         &mut self,
         when: When,
         cues: &[VfxCue],
         source: Source,
         target: Option<Aim>,
-        holding: Option<&Id>,
+        cause: Option<&Cause>,
     ) {
         for cue in cues {
             let play = Play {
@@ -322,7 +335,7 @@ impl Effects {
                 time: when.time,
                 landed: when.landed,
                 weapon: when.weapon,
-                holding: holding.cloned(),
+                cause: cause.cloned(),
                 words: None,
             };
             self.queued.push((when.at + f64::from(cue.delay), play));
@@ -461,8 +474,30 @@ impl Effects {
             // included.
             let was_site = seen.states.contains(&Id::from(CONSTRUCTION));
             if now.health != seen.health && !site && !was_site {
-                let cues = crossed(&o.health, seen.health, now.health);
-                self.queue(at, &cues, Source::Thing(me), None);
+                let source = Source::Thing(me);
+                for i in recrossed(&o.health, seen.health, now.health) {
+                    let cause = Cause::Health(i);
+                    // What hasn't started yet never will.
+                    (self.queued)
+                        .retain(|(_, q)| q.source != source || q.cause != Some(cause.clone()));
+                    let cue = &o.health[i].cue;
+                    if !cue.stop && lasting(cue) {
+                        self.queue_for(at, &[ending(cue)], source, None, Some(&cause));
+                    }
+                }
+                for i in crossed(&o.health, seen.health, now.health) {
+                    let h = &o.health[i];
+                    // A stop in the data is any command's, as it always is.
+                    let tagged = absolute(h) && !h.cue.stop;
+                    let cause = tagged.then_some(Cause::Health(i));
+                    self.queue_for(
+                        at,
+                        std::slice::from_ref(&h.cue),
+                        source,
+                        None,
+                        cause.as_ref(),
+                    );
+                }
             }
             if now.finished && !seen.finished {
                 self.queue(at, &o.constructed, Source::Thing(me), None);
@@ -480,11 +515,13 @@ impl Effects {
         let source = Source::Thing(me);
         for p in now.held.iter().filter(|p| !seen.held.contains(p)) {
             let cues = self.properties.get(p).cloned().unwrap_or_default();
-            self.queue_holding(at, &cues, source, Some(Aim::Thing(me)), Some(p));
+            let cause = Cause::Holding(p.clone());
+            self.queue_for(at, &cues, source, Some(Aim::Thing(me)), Some(&cause));
         }
         for p in seen.held.iter().filter(|p| !now.held.contains(p)) {
             // What hasn't started yet never will.
-            (self.queued).retain(|(_, q)| q.source != source || q.holding.as_ref() != Some(p));
+            let cause = Cause::Holding(p.clone());
+            (self.queued).retain(|(_, q)| q.source != source || q.cause.as_ref() != Some(&cause));
             let stops: Vec<VfxCue> = (self.properties.get(p).into_iter().flatten())
                 .filter(|c| !c.stop)
                 .map(|c| VfxCue {
@@ -493,7 +530,7 @@ impl Effects {
                     ..c.clone()
                 })
                 .collect();
-            self.queue_holding(at, &stops, source, Some(Aim::Thing(me)), Some(p));
+            self.queue_for(at, &stops, source, Some(Aim::Thing(me)), Some(&cause));
         }
         seen.held = now.held;
         seen.shot = now.shot;
@@ -694,8 +731,8 @@ mod tests {
         }
     }
 
-    fn ids(cues: &[VfxCue]) -> Vec<&str> {
-        cues.iter().map(|c| c.vfx.as_str()).collect()
+    fn ids(cues: &[HealthCue], run: Vec<usize>) -> Vec<&str> {
+        run.into_iter().map(|i| cues[i].cue.vfx.as_str()).collect()
     }
 
     #[test]
@@ -706,12 +743,12 @@ mod tests {
             health(HealthTrigger::Above, 0.5, "mended"),
         ];
         assert!(crossed(&cues, 1.0, 0.6).is_empty());
-        assert_eq!(ids(&crossed(&cues, 0.6, 0.4)), ["smoke"]);
-        assert_eq!(ids(&crossed(&cues, 1.0, 0.0)), ["smoke", "debris"]);
+        assert_eq!(ids(&cues, crossed(&cues, 0.6, 0.4)), ["smoke"]);
+        assert_eq!(ids(&cues, crossed(&cues, 1.0, 0.0)), ["smoke", "debris"]);
         // Below one already, it doesn't play again until it's back above.
         assert!(crossed(&cues, 0.4, 0.3).is_empty());
-        assert_eq!(ids(&crossed(&cues, 0.3, 0.6)), ["mended"]);
-        assert_eq!(ids(&crossed(&cues, 0.6, 0.3)), ["smoke"]);
+        assert_eq!(ids(&cues, crossed(&cues, 0.3, 0.6)), ["mended"]);
+        assert_eq!(ids(&cues, crossed(&cues, 0.6, 0.3)), ["smoke"]);
     }
 
     #[test]
@@ -721,10 +758,150 @@ mod tests {
             health(HealthTrigger::Decrease, 0.3, "jolt"),
             health(HealthTrigger::Increase, 0.3, "patched"),
         ];
-        assert_eq!(ids(&crossed(&cues, 1.0, 0.6)), ["jolt"]);
+        assert_eq!(ids(&cues, crossed(&cues, 1.0, 0.6)), ["jolt"]);
         assert!(crossed(&cues, 1.0, 0.8).is_empty());
-        assert_eq!(ids(&crossed(&cues, 0.6, 0.5)), ["smoke", "jolt", "patched"]);
-        assert_eq!(ids(&crossed(&cues, 0.2, 0.6)), ["patched"]);
+        assert_eq!(
+            ids(&cues, crossed(&cues, 0.6, 0.5)),
+            ["smoke", "jolt", "patched"]
+        );
+        assert_eq!(ids(&cues, crossed(&cues, 0.2, 0.6)), ["patched"]);
+    }
+
+    /// Witnesses a tank, last `seen` at the health it notes, at `health`.
+    fn look(effects: &mut Effects, seen: &mut Seen, health: f32) {
+        let now = Now {
+            states: Vec::new(),
+            health,
+            shot: None,
+            weapon: None,
+            target: None,
+            applied: &[],
+            finished: true,
+            held: Vec::new(),
+            defended: Shot::default(),
+        };
+        effects.witness(Target::Unit(0), "tank", seen, now, at(0.0));
+    }
+
+    /// The health commands a tank seen at each of `healths` in turn plays,
+    /// each played before the next look.
+    fn smoking_after(effects: &mut Effects, healths: &[f32]) -> Vec<(String, bool, Option<Cause>)> {
+        let mut seen = Seen {
+            health: healths[0],
+            ..Seen::default()
+        };
+        let mut queued = Vec::new();
+        for &health in &healths[1..] {
+            look(effects, &mut seen, health);
+            queued.extend(std::mem::take(&mut effects.queued));
+        }
+        (queued.into_iter())
+            .map(|(_, p)| (p.cue.vfx.to_string(), p.cue.stop, p.cause))
+            .collect()
+    }
+
+    /// A tank that starts `smoke_tank` at 40% health, `delay` seconds on.
+    fn smoking_tank(delay: f32) -> Effects {
+        let smoke = VfxCue {
+            delay,
+            ..cue("smoke_tank")
+        };
+        let tank = ObjectEffects {
+            health: vec![HealthCue {
+                health: 0.4,
+                trigger: HealthTrigger::Below,
+                cue: smoke,
+            }],
+            ..ObjectEffects::default()
+        };
+        let mut effects = effects(HashMap::from([(Id::from("tank"), tank)]));
+        effects.vfx = Arc::new(HashMap::from([(Id::from("smoke_tank"), vfx(true, None))]));
+        effects
+    }
+
+    #[test]
+    fn health_smoke_stops_as_health_comes_back_above_its_threshold() {
+        // As in [effects](../../../../docs/spec/effects.toml#health-effects-last).
+        let smoke = |stop| ("smoke_tank".to_string(), stop, Some(Cause::Health(0)));
+        let cases: [(&[f32], Vec<_>); 4] = [
+            (&[1.0, 0.3, 1.0], vec![smoke(false), smoke(true)]),
+            (&[1.0, 0.3, 0.35], vec![smoke(false)]),
+            (&[1.0, 0.3, 0.4, 0.2], vec![smoke(false)]),
+            (
+                &[1.0, 0.3, 0.5, 0.4],
+                vec![smoke(false), smoke(true), smoke(false)],
+            ),
+        ];
+        for (healths, played) in cases {
+            assert_eq!(
+                smoking_after(&mut smoking_tank(0.0), healths),
+                played,
+                "{healths:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_buildings_flames_go_out_threshold_by_threshold() {
+        let depot = ObjectEffects {
+            health: vec![
+                health(HealthTrigger::Below, 0.8, "rising_flame"),
+                health(HealthTrigger::Below, 0.6, "rising_flame"),
+                health(HealthTrigger::Below, 0.0, "boom"),
+            ],
+            ..ObjectEffects::default()
+        };
+        let mut effects = effects(HashMap::from([(Id::from("tank"), depot)]));
+        effects.vfx = Arc::new(HashMap::from([(Id::from("rising_flame"), vfx(true, None))]));
+        let played = smoking_after(&mut effects, &[1.0, 0.3, 0.7]);
+        let flame = |stop, i| ("rising_flame".to_string(), stop, Some(Cause::Health(i)));
+        // Only the 60% flame goes out at 70%, and one that plays once has
+        // nothing to stop.
+        assert_eq!(played, [flame(false, 0), flame(false, 1), flame(true, 1)]);
+        let played = smoking_after(&mut effects, &[0.0, 1.0]);
+        assert_eq!(played, [flame(true, 0), flame(true, 1)]);
+    }
+
+    #[test]
+    fn a_stop_a_health_command_gives_is_left_to_reach_any() {
+        let stop = VfxCue {
+            stop: true,
+            ..cue("smoke_tank")
+        };
+        let mut effects = smoking_tank(0.0);
+        Arc::make_mut(&mut effects.objects)
+            .entry(Id::from("tank"))
+            .and_modify(|t| {
+                t.health.push(HealthCue {
+                    health: 0.9,
+                    trigger: HealthTrigger::Above,
+                    cue: stop,
+                })
+            });
+        let played = smoking_after(&mut effects, &[1.0, 0.3, 1.0]);
+        let smoke = |stop, cause| ("smoke_tank".to_string(), stop, cause);
+        let ours = Some(Cause::Health(0));
+        assert_eq!(
+            played,
+            [
+                smoke(false, ours.clone()),
+                smoke(true, ours),
+                smoke(true, None)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_health_effect_still_waiting_to_start_never_does_once_healed() {
+        let mut effects = smoking_tank(5.0);
+        let mut seen = Seen {
+            health: 1.0,
+            ..Seen::default()
+        };
+        look(&mut effects, &mut seen, 0.3);
+        look(&mut effects, &mut seen, 1.0);
+        let left: Vec<_> = (effects.queued.iter()).map(|(_, p)| p.cue.stop).collect();
+        assert_eq!(left, [true]);
     }
 
     #[test]
@@ -1039,7 +1216,7 @@ mod tests {
         let effect = || Effect {
             vfx: Id::from("lit_window"),
             by: None,
-            holding: None,
+            cause: None,
             ends: None,
             real: false,
             discard: false,
@@ -1065,7 +1242,7 @@ mod tests {
         let effect = Effect {
             vfx: Id::from("speed_decal"),
             by: None,
-            holding: None,
+            cause: None,
             ends: None,
             real: false,
             discard: false,
@@ -1492,17 +1669,10 @@ mod tests {
             };
             effects.witness(me, "tank", &mut seen, now, at(0.0));
             (effects.queued.iter())
-                .map(|(_, p)| {
-                    (
-                        p.cue.vfx.to_string(),
-                        p.cue.stop,
-                        p.target,
-                        p.holding.clone(),
-                    )
-                })
+                .map(|(_, p)| (p.cue.vfx.to_string(), p.cue.stop, p.target, p.cause.clone()))
                 .collect::<Vec<_>>()
         };
-        let held = Some(radiation.clone());
+        let held = Some(Cause::Holding(radiation.clone()));
         let start = (
             "sparks".to_string(),
             false,

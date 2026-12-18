@@ -6,7 +6,7 @@ use bevy::text::Font as Face;
 use tgdata::{Id, VfxText};
 use tgrender::camera::RtsCamera;
 
-use super::{Effects, Subject};
+use super::{Cause, Effects, Subject};
 use crate::hud::original::lettering::{Letters, PLAIN};
 use crate::object_display::Looks;
 use crate::ui::visible;
@@ -33,9 +33,9 @@ pub(super) struct Unlettered {
 /// A text effect standing over a point in the world.
 #[derive(Component)]
 pub(super) struct Standing {
-    /// The effect, whose command made it and the property it shows, for
+    /// The effect, whose command made it and what of theirs it shows, for
     /// a stop command to find it by.
-    pub stops: (Id, Option<Subject>, Option<Id>),
+    pub stops: (Id, Option<Subject>, Option<Cause>),
     /// Where it starts, in world units.
     pub from: Vec3,
     /// How far right of there it stands as the camera sees it, in world
