@@ -4,23 +4,24 @@
 //! [`rmp.ksy`]: ../../../../docs/formats/rmp.ksy
 
 use super::{Actor, Head, KINGDOM, Placement, Property, TEAM};
-use crate::{Context, Cursor, Error, Result, Writer};
+use crate::{Context, Cursor, Error, Field, Result, Writer, record};
 
-/// The GWORLD section, the `gworld` of `rmp.ksy`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct World {
-    pub version: u32,
-    pub rng_seed: u32,
-    pub game_ticks: u32,
-    pub game_time_begin: f32,
-    pub game_time_end: f32,
-    pub game_time_per_tick: f32,
-    pub next_player_id: u32,
-    pub next_camera_id: Option<u32>,
-    pub next_area_id: Option<u32>,
-    pub next_structure_queue_item_id: Option<u32>,
-    pub map_status: Option<u32>,
-    pub mission_state: Option<u32>,
+record! {
+    /// The GWORLD section, the `gworld` of `rmp.ksy`.
+    World(v) {
+        @version("world", 0..=World::MAX_VERSION),
+        rng_seed: u32,
+        game_ticks: u32,
+        game_time_begin: f32,
+        game_time_end: f32,
+        game_time_per_tick: f32,
+        next_player_id: u32,
+        next_camera_id: u32 where v >= 4,
+        next_area_id: u32 where v >= 4,
+        next_structure_queue_item_id: u32 where v >= 27,
+        map_status: u32 where v >= 5,
+        mission_state: u32 where v >= 7,
+    }
 }
 
 /// The RESTRICTION_GROUPS section, the `restriction_groups` of `rmp.ksy`.
@@ -102,48 +103,12 @@ impl World {
     pub const MAX_VERSION: u32 = 28;
 
     pub fn parse(data: &[u8]) -> Result<Self> {
-        Cursor::whole(data, "GWORLD", |cur| {
-            let version = cur.version("world", 0..=Self::MAX_VERSION)?;
-            Ok(World {
-                version,
-                rng_seed: cur.u32()?,
-                game_ticks: cur.u32()?,
-                game_time_begin: cur.f32()?,
-                game_time_end: cur.f32()?,
-                game_time_per_tick: cur.f32()?,
-                next_player_id: cur.u32()?,
-                next_camera_id: cur.optional(version >= 4, Cursor::u32)?,
-                next_area_id: cur.optional(version >= 4, Cursor::u32)?,
-                next_structure_queue_item_id: cur.optional(version >= 27, Cursor::u32)?,
-                map_status: cur.optional(version >= 5, Cursor::u32)?,
-                mission_state: cur.optional(version >= 7, Cursor::u32)?,
-            })
-        })
+        Cursor::whole(data, "GWORLD", <World as Field>::parse)
     }
 
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         let mut w = Writer::default();
-        let v = self.version;
-        w.u32(v);
-        w.u32(self.rng_seed);
-        w.u32(self.game_ticks);
-        w.f32(self.game_time_begin);
-        w.f32(self.game_time_end);
-        w.f32(self.game_time_per_tick);
-        w.u32(self.next_player_id);
-        for (has, what, value) in [
-            (v >= 4, "next_camera_id", self.next_camera_id),
-            (v >= 4, "next_area_id", self.next_area_id),
-            (
-                v >= 27,
-                "next_structure_queue_item_id",
-                self.next_structure_queue_item_id,
-            ),
-            (v >= 5, "map_status", self.map_status),
-            (v >= 7, "mission_state", self.mission_state),
-        ] {
-            w.optional(has, what, value, Writer::u32)?;
-        }
+        Field::write(self, &mut w)?;
         Ok(w.0)
     }
 }
@@ -847,22 +812,16 @@ impl Ability {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::map::{Component, Properties, State, Trailer, TrailerLists, Updatable};
+    use crate::map::{Component, Properties, State, Trailer, Updatable};
 
     pub(in crate::map) fn world(version: u32) -> World {
         World {
-            version,
             rng_seed: 0x9e0b_05df,
-            game_ticks: 0,
-            game_time_begin: 0.0,
-            game_time_end: 0.0,
             game_time_per_tick: 0.0625,
-            next_player_id: 0,
             next_camera_id: Some(11),
             next_area_id: Some(4),
-            next_structure_queue_item_id: (version >= 27).then_some(0),
             map_status: Some(2),
-            mission_state: Some(0),
+            ..World::empty(version)
         }
     }
 
@@ -976,19 +935,7 @@ pub(super) mod tests {
                 })],
                 trailer: Box::new(Trailer {
                     main_component: -1,
-                    required_object: Some(0),
-                    old_stance: None,
-                    saved_group: Some(None),
-                    group: Some(None),
-                    map_string: Some(String::new()),
-                    map_text: None,
-                    towing: Some([0; 2]),
-                    number: Some(0),
-                    lists: Some(TrailerLists {
-                        lists: Default::default(),
-                        recent_attacks: Vec::new(),
-                    }),
-                    num_deploying: Some(0),
+                    ..Trailer::empty(14)
                 }),
             },
         }

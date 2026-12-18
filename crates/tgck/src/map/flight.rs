@@ -6,7 +6,7 @@
 
 use super::actor::Updatable;
 use super::mind::MindBase;
-use crate::{Cursor, Result, Writer};
+use crate::{Cursor, Field, Result, Writer, record};
 
 /// The Aircraft component: a plane.
 #[derive(Debug, Clone, PartialEq)]
@@ -73,7 +73,7 @@ impl Aircraft {
             f.sorties.iter().for_each(|&s| w.u32(s));
             w.optional(v < 3, "aircraft's old bytes", f.old2, |w, b| w.bytes(&b))
         })?;
-        self.updatable.write(w);
+        self.updatable.write(w)?;
         Ok(())
     }
 }
@@ -590,8 +590,8 @@ pub struct Layout {
     pub slots: Vec<String>,
 }
 
-impl Layout {
-    pub(super) fn parse(cur: &mut Cursor) -> Result<Self> {
+impl Field for Layout {
+    fn parse(cur: &mut Cursor) -> Result<Self> {
         let id = cur.string()?;
         cur.expect("layout version", 0)?;
         Ok(Layout {
@@ -601,7 +601,7 @@ impl Layout {
         })
     }
 
-    pub(super) fn write(&self, w: &mut Writer) -> Result<()> {
+    fn write(&self, w: &mut Writer) -> Result<()> {
         w.string(&self.id)?;
         w.u32(0);
         w.string(&self.layout)?;
@@ -620,95 +620,35 @@ pub(super) fn write_resource_amounts(w: &mut Writer, amounts: &[f32]) -> Result<
     w.f32_list("resource amounts", amounts)
 }
 
-/// The Transport component: a unit bringing others onto the map.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Transport {
-    pub version: u32,
-    /// The actor template it delivers, and the layout of an organization.
-    pub template: String,
-    pub layout: Option<Layout>,
-    /// Where to put them.
-    pub destination: [f32; 2],
-    /// Whether it has put down its first unit, and been given a delivery.
-    pub started: bool,
-    pub assigned: bool,
-    pub to_deliver: u32,
-    pub delivered: u32,
-    pub old: Option<Vec<u32>>,
-    /// The thing id of the last one it delivered.
-    pub last_delivered: Option<u32>,
-    /// The next layout slot to deliver.
-    pub next_slot: u32,
-    /// What the cargo cost, and its upkeep: one amount for each resource.
-    pub cargo_cost: Vec<f32>,
-    pub cargo_upkeep: Vec<f32>,
-    /// The point on the map's edge it came in from; the outer `None`
-    /// where the version lacks it.
-    pub summon: Option<Option<[f32; 2]>>,
-    /// The name triggers know what it delivers by.
-    pub delivered_name: Option<String>,
-    /// The thing id of the HQ what it delivers attaches to.
-    pub hq: Option<u32>,
-}
-
-impl Transport {
-    pub(super) fn parse(cur: &mut Cursor) -> Result<Self> {
-        let version = cur.version("transport", 0..=6)?;
-        Ok(Transport {
-            version,
-            template: cur.string()?,
-            layout: cur.flagged("transport's layout flag", Layout::parse)?,
-            destination: cur.f32s()?,
-            started: cur.bool("transport's started flag")?,
-            assigned: cur.bool("transport's assigned flag")?,
-            to_deliver: cur.u32()?,
-            delivered: cur.u32()?,
-            old: cur.optional(version == 0, Cursor::u32s)?,
-            last_delivered: cur.optional(version >= 4, Cursor::u32)?,
-            next_slot: cur.u32()?,
-            cargo_cost: resource_amounts(cur)?,
-            cargo_upkeep: resource_amounts(cur)?,
-            summon: cur.optional(version >= 3, |cur| {
-                cur.flagged("transport's summon flag", Cursor::f32s)
-            })?,
-            delivered_name: cur.optional(version >= 5, Cursor::string)?,
-            hq: cur.optional(version >= 6, Cursor::u32)?,
-        })
-    }
-
-    pub(super) fn write(&self, w: &mut Writer) -> Result<()> {
-        let v = self.version;
-        w.u32(v);
-        w.string(&self.template)?;
-        w.flagged(self.layout.as_ref(), |w, l| l.write(w))?;
-        w.f32s(&self.destination);
-        w.bool(self.started);
-        w.bool(self.assigned);
-        w.u32(self.to_deliver);
-        w.u32(self.delivered);
-        w.optional(
-            v == 0,
-            "transport's old ids",
-            self.old.as_deref(),
-            |w, ids| w.u32s("transport's old ids", ids),
-        )?;
-        w.optional(
-            v >= 4,
-            "transport's last delivered",
-            self.last_delivered,
-            Writer::u32,
-        )?;
-        w.u32(self.next_slot);
-        write_resource_amounts(w, &self.cargo_cost)?;
-        write_resource_amounts(w, &self.cargo_upkeep)?;
-        w.optional(v >= 3, "transport's summon", self.summon, |w, summon| {
-            w.flagged(summon, |w, at| w.f32s(&at))
-        })?;
-        let name = self.delivered_name.as_deref();
-        w.optional(v >= 5, "transport's delivered name", name, |w, n| {
-            w.string(n)
-        })?;
-        w.optional(v >= 6, "transport's HQ", self.hq, Writer::u32)
+record! {
+    /// The Transport component: a unit bringing others onto the map.
+    Transport(v) {
+        @version("transport", 0..=6),
+        /// The actor template it delivers, and the layout of an organization.
+        template: String,
+        layout: Option<Layout>,
+        /// Where to put them.
+        destination: [f32; 2],
+        /// Whether it has put down its first unit, and been given a delivery.
+        started: bool,
+        assigned: bool,
+        to_deliver: u32,
+        delivered: u32,
+        old: Vec<u32> where v == 0,
+        /// The thing id of the last one it delivered.
+        last_delivered: u32 where v >= 4,
+        /// The next layout slot to deliver.
+        next_slot: u32,
+        /// What the cargo cost, and its upkeep: one amount for each resource.
+        cargo_cost: Vec<f32> = (resource_amounts, |w, a| write_resource_amounts(w, a)),
+        cargo_upkeep: Vec<f32> = (resource_amounts, |w, a| write_resource_amounts(w, a)),
+        /// The point on the map's edge it came in from; the outer `None`
+        /// where the version lacks it.
+        summon: Option<[f32; 2]> where v >= 3,
+        /// The name triggers know what it delivers by.
+        delivered_name: String where v >= 5,
+        /// The thing id of the HQ what it delivers attaches to.
+        hq: u32 where v >= 6,
     }
 }
 
@@ -928,7 +868,6 @@ mod tests {
     fn transports_of_every_version_read_back_as_written() {
         for v in 0..=6 {
             let transport = Transport {
-                version: v,
                 template: "gbr_infantry".into(),
                 layout: Some(Layout {
                     id: "l".into(),
@@ -940,14 +879,10 @@ mod tests {
                 assigned: true,
                 to_deliver: 2,
                 delivered: 1,
-                old: (v == 0).then(Vec::new),
-                last_delivered: (v >= 4).then_some(55),
                 next_slot: 1,
-                cargo_cost: vec![],
                 cargo_upkeep: vec![1.0, 0.0],
                 summon: (v >= 3).then_some(Some([0.0, 30.0])),
-                delivered_name: (v >= 5).then(String::new),
-                hq: (v >= 6).then_some(0),
+                ..Transport::empty(v)
             };
             round_trip(&transport, Transport::write, Transport::parse);
         }

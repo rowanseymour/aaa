@@ -58,7 +58,7 @@ pub use scenery::{ReactiveScenery, Topple, ToppleState};
 pub use triggers::{Element, LOCALIZED_STRING, Parameter, Trigger, Triggers, Value};
 
 use crate::container::{Container, Section};
-use crate::{Context, Cursor, Error, Result, Writer};
+use crate::{Context, Cursor, Error, Field, Result, Writer};
 
 /// World units between adjacent height-map vertices.
 pub const CELL_SIZE: f32 = (1 << RESOLUTION_BITS) as f32;
@@ -691,7 +691,7 @@ impl Sun {
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         let mut w = Writer::default();
         w.u32(self.version);
-        self.updatable.write(&mut w);
+        self.updatable.write(&mut w)?;
         for v in [
             self.direction,
             self.diffuse,

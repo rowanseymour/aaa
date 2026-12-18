@@ -6,7 +6,7 @@
 
 use super::actor::Updatable;
 use super::flight::AircraftMind;
-use crate::{Cursor, Result, Writer};
+use crate::{Cursor, Field, Result, Writer, record};
 
 /// The Mind component of an organization, a unit or a plane.
 #[derive(Debug, Clone, PartialEq)]
@@ -194,7 +194,7 @@ impl MindBase {
 
     pub(super) fn write(&self, w: &mut Writer) -> Result<()> {
         let v = self.version;
-        self.updatable.write(w);
+        self.updatable.write(w)?;
         w.u32(v);
         w.u32(self.denizen_jobs);
         w.u32(self.target);
@@ -212,74 +212,6 @@ impl MindBase {
         w.optional(v >= 3, "mind's command", self.command.as_ref(), |w, c| {
             w.flagged(c.as_ref(), |w, c| c.write(w))
         })
-    }
-}
-
-/// A value of a mind's record, read and written alike.
-trait Field: Sized {
-    fn read(cur: &mut Cursor) -> Result<Self>;
-    fn put(&self, w: &mut Writer) -> Result<()>;
-}
-
-macro_rules! plain_fields {
-    ($($ty:ty: $read:expr, $put:expr;)*) => {$(
-        impl Field for $ty {
-            fn read(cur: &mut Cursor) -> Result<Self> {
-                $read(cur)
-            }
-            fn put(&self, w: &mut Writer) -> Result<()> {
-                $put(w, self);
-                Ok(())
-            }
-        }
-    )*};
-}
-
-plain_fields! {
-    u8: Cursor::u8, |w: &mut Writer, v: &u8| w.u8(*v);
-    u32: Cursor::u32, |w: &mut Writer, v: &u32| w.u32(*v);
-    i32: Cursor::i32, |w: &mut Writer, v: &i32| w.i32(*v);
-    f32: Cursor::f32, |w: &mut Writer, v: &f32| w.f32(*v);
-    [f32; 2]: Cursor::f32s, |w: &mut Writer, v: &[f32; 2]| w.f32s(v);
-}
-
-impl Field for String {
-    fn read(cur: &mut Cursor) -> Result<Self> {
-        cur.string()
-    }
-    fn put(&self, w: &mut Writer) -> Result<()> {
-        w.string(self)
-    }
-}
-
-impl Field for Vec<u32> {
-    fn read(cur: &mut Cursor) -> Result<Self> {
-        cur.u32s()
-    }
-    fn put(&self, w: &mut Writer) -> Result<()> {
-        w.u32s("ids", self)
-    }
-}
-
-impl Field for Vec<[u32; 2]> {
-    fn read(cur: &mut Cursor) -> Result<Self> {
-        cur.list(|cur| Ok([cur.u32()?, cur.u32()?]))
-    }
-    fn put(&self, w: &mut Writer) -> Result<()> {
-        w.list("pairs", self, |w, p| {
-            p.iter().for_each(|&v| w.u32(v));
-            Ok(())
-        })
-    }
-}
-
-impl<const N: usize> Field for [u8; N] {
-    fn read(cur: &mut Cursor) -> Result<Self> {
-        Ok(cur.bytes(N)?.try_into().expect("N bytes"))
-    }
-    fn put(&self, w: &mut Writer) -> Result<()> {
-        w.bytes(self);
-        Ok(())
     }
 }
 
@@ -302,35 +234,37 @@ impl Default for MovePath {
 }
 
 impl Field for MovePath {
-    fn read(cur: &mut Cursor) -> Result<Self> {
+    fn parse(cur: &mut Cursor) -> Result<Self> {
         cur.expect("path version", 0)?;
         Ok(MovePath {
-            points: cur.list(PathPoint::read)?,
+            points: Field::parse(cur)?,
             current: cur.i32()?,
         })
     }
-    fn put(&self, w: &mut Writer) -> Result<()> {
+    fn write(&self, w: &mut Writer) -> Result<()> {
         w.u32(0);
-        w.list("path points", &self.points, |w, p| p.put(w))?;
+        self.points.write(w)?;
         w.i32(self.current);
         Ok(())
     }
 }
 
-/// A `path_point` of `rmp.ksy`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PathPoint {
-    pub at: [f32; 2],
-    /// The way along the leg that ends here, a unit vector.
-    pub heading: [f32; 2],
-    /// [`PathPoint::PLANNED`], or another kind.
-    pub kind: u32,
-    /// How many times the unit has failed to reach it.
-    pub failures: u32,
-    pub unused: u32,
-    /// On a copy of a leader's route, the leader's point this one was
-    /// made from; on a route of its own, the point itself.
-    pub source: [f32; 2],
+record! {
+    /// A `path_point` of `rmp.ksy`.
+    #[derive(Copy)]
+    PathPoint {
+        at: [f32; 2],
+        /// The way along the leg that ends here, a unit vector.
+        heading: [f32; 2],
+        /// [`PathPoint::PLANNED`], or another kind.
+        kind: u32,
+        /// How many times the unit has failed to reach it.
+        failures: u32,
+        unused: u32,
+        /// On a copy of a leader's route, the leader's point this one was
+        /// made from; on a route of its own, the point itself.
+        source: [f32; 2],
+    }
 }
 
 impl PathPoint {
@@ -351,35 +285,15 @@ impl PathPoint {
     }
 }
 
-impl Field for PathPoint {
-    fn read(cur: &mut Cursor) -> Result<Self> {
-        Ok(PathPoint {
-            at: cur.f32s()?,
-            heading: cur.f32s()?,
-            kind: cur.u32()?,
-            failures: cur.u32()?,
-            unused: cur.u32()?,
-            source: cur.f32s()?,
-        })
+record! {
+    /// A unit's `move_blocked`: the last thing that blocked its move.
+    #[derive(Copy)]
+    Blocked {
+        kind: u32,
+        blocker: u32,
+        tile: [i32; 2],
+        direction: [f32; 2],
     }
-    fn put(&self, w: &mut Writer) -> Result<()> {
-        w.f32s(&self.at);
-        w.f32s(&self.heading);
-        w.u32(self.kind);
-        w.u32(self.failures);
-        w.u32(self.unused);
-        w.f32s(&self.source);
-        Ok(())
-    }
-}
-
-/// A unit's `move_blocked`: the last thing that blocked its move.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Blocked {
-    pub kind: u32,
-    pub blocker: u32,
-    pub tile: [i32; 2],
-    pub direction: [f32; 2],
 }
 
 impl Default for Blocked {
@@ -391,73 +305,6 @@ impl Default for Blocked {
             direction: NO_FACING,
         }
     }
-}
-
-impl Field for Blocked {
-    fn read(cur: &mut Cursor) -> Result<Self> {
-        Ok(Blocked {
-            kind: cur.u32()?,
-            blocker: cur.u32()?,
-            tile: [cur.i32()?, cur.i32()?],
-            direction: cur.f32s()?,
-        })
-    }
-    fn put(&self, w: &mut Writer) -> Result<()> {
-        w.u32(self.kind);
-        w.u32(self.blocker);
-        self.tile.iter().for_each(|&t| w.i32(t));
-        w.f32s(&self.direction);
-        Ok(())
-    }
-}
-
-/// Declares a record of [`Field`]s read in order, each either always there
-/// or there when its condition on the record's version `$v` (and the
-/// fields before it) holds, in which case it's an `Option`.
-macro_rules! record {
-    (
-        $(#[$meta:meta])*
-        $name:ident($v:ident) {
-            $($(#[$fmeta:meta])* $field:ident: $ty:ty $(where $cond:expr)?,)*
-        }
-    ) => {
-        $(#[$meta])*
-        #[derive(Debug, Clone, PartialEq)]
-        pub struct $name {
-            $($(#[$fmeta])* pub $field: record!(@type $ty $(, $cond)?),)*
-        }
-
-        impl $name {
-            fn parse(cur: &mut Cursor, $v: u32) -> Result<Self> {
-                $(let $field = record!(@read cur, $ty $(, $cond)?);)*
-                Ok($name { $($field,)* })
-            }
-
-            /// One of version `$v` with every field it has at its type's
-            /// default.
-            pub fn empty($v: u32) -> Self {
-                $name { $($field: record!(@empty $ty $(, $cond)?),)* }
-            }
-
-            fn write(&self, w: &mut Writer, $v: u32) -> Result<()> {
-                let $name { $($field,)* } = self;
-                $(record!(@write w, $field, $ty $(, $cond)?);)*
-                Ok(())
-            }
-        }
-    };
-    (@type $ty:ty) => { $ty };
-    (@type $ty:ty, $cond:expr) => { Option<$ty> };
-    (@empty $ty:ty) => { <$ty>::default() };
-    (@empty $ty:ty, $cond:expr) => { ($cond).then(<$ty>::default) };
-    (@read $cur:ident, $ty:ty) => { <$ty as Field>::read($cur)? };
-    (@read $cur:ident, $ty:ty, $cond:expr) => {
-        $cur.optional($cond, <$ty as Field>::read)?
-    };
-    (@write $w:ident, $field:ident, $ty:ty) => { Field::put($field, $w)? };
-    (@write $w:ident, $field:ident, $ty:ty, $cond:expr) => {
-        $w.optional($cond, stringify!($field), $field.as_ref(), |w, f| Field::put(f, w))?
-    };
 }
 
 record! {
