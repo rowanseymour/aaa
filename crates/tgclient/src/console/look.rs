@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 
 use crate::fog::{Fog, Look};
-use crate::messages::MessageLog;
+use crate::messages::{About, MessageLog};
 use crate::{Local, Orders, Selection, Sim};
 
 use super::verbs::{developing, usage};
@@ -36,14 +36,24 @@ pub(crate) fn hear(mut said: ResMut<Said>, log: Option<Res<MessageLog>>, sim: Op
     };
     let next = said.next;
     for line in log.lines.iter().filter(|l| l.serial >= next) {
-        let heard = format!(
-            "message {}: {}",
-            line.kind.as_str().to_lowercase(),
-            line.text
+        let about = line.place.and_then(|p| p.about);
+        said.hear(
+            sim.0.time,
+            &heard(&sim.0, line.kind.as_str(), &line.text, about),
         );
-        said.hear(sim.0.time, &heard);
         said.next = line.serial + 1;
     }
+}
+
+/// A message as `look` says it, with the id of what it's about, which
+/// clicking it in the log goes to.
+fn heard(sim: &tgsim::World, kind: &str, text: &str, about: Option<About>) -> String {
+    let id = about.map(|about| match about {
+        About::Organization(r) => sim.organizations[r].id,
+        About::Building(b) => sim.buildings[b].id,
+    });
+    let about = id.map_or(String::new(), |id| format!(" about {id}"));
+    format!("message {}{about}: {text}", kind.to_lowercase())
 }
 
 /// Hears a subtitle the screen shows only in its own panel.
@@ -275,6 +285,24 @@ mod tests {
         assert_eq!(
             said(&mut world, &objective("completed")),
             ["said 0.0 objective take completed: Take the town"]
+        );
+    }
+
+    #[test]
+    fn a_message_says_what_it_is_about() {
+        let sim = crate::orders::testing::fresh();
+        assert_eq!(
+            heard(
+                &sim,
+                "COMPANY_RECRUITED",
+                "Squad recruited",
+                Some(About::Organization(0))
+            ),
+            "message company_recruited about 1: Squad recruited"
+        );
+        assert_eq!(
+            heard(&sim, "TUTORIAL", "Welcome", None),
+            "message tutorial: Welcome"
         );
     }
 

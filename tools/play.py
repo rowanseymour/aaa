@@ -53,8 +53,6 @@ MIN_STEP = 0.1
 SHOWN_WITHIN = 5
 # Game seconds `wait` allows for what it waits on unless told otherwise.
 WAIT_LIMIT = 60
-# Game seconds a recruit or build is given to come out or be laid.
-MADE_WITHIN = 600
 # Where beside a place to click, in metres, when something stands on it:
 # the place itself, then a ring around it, then a wider one.
 BESIDE = [(0, 0)] + [(round(r * math.cos(a * math.pi / 4), 1), round(r * math.sin(a * math.pi / 4), 1))
@@ -252,23 +250,35 @@ class Match:
     def recruit(self, template, building, at=None):
         """Has a building recruit a template, as its menu offers it, or
         deliver one to a place or thing, failing if the money's short.
-        Answers, once it's come out or been delivered, with its id."""
+        Answers once it's paid for, as the money shows, without waiting for
+        it to come out: a later look says so, with its id."""
         self.select([building])
         menu = "recruit-location" if at is not None else "recruit"
-        before = self._mine(template)
-        self._choose(f"action.{menu}", slug(template))
+        before = self._money()
+        after = self._choose(f"action.{menu}", slug(template))
         if at is not None:
             self._click_on("left", at)
-        return self._made(template, before)
+        # Past halfway to what the hovered entry said it would leave, so
+        # neither income nor upkeep is taken for paying.
+        paid = (before + after) / 2 if after is not None else before
+        self._play_on(SHOWN_WITHIN, lambda: self._money() < paid,
+                      f"{template} wasn't paid for")
 
     def build(self, template, builder, at):
-        """Has a builder put up a template at a place [x, y]. Answers, once
-        the site's laid, with its id."""
-        self.select([builder])
+        """Has a builder put up a template at a place [x, y]. Answers once
+        the order shows: with the site's id once it's laid, or with none
+        while the builder goes there to lay it."""
+        selected = self.select([builder])
         before = self._mine(template)
         self._choose("action.construct", slug(template))
         self._click_on("left", at)
-        return self._made(template, before)
+        laid = set()
+
+        def shown():
+            laid.update(self._mine(template) - before)
+            return bool(laid) or self._moving(selected)
+        self._play_on(SHOWN_WITHIN, shown, f"{builder} didn't take up building {template}")
+        return min(laid, key=int) if laid else None
 
     def research(self, technology, building):
         """Has a building research a technology, as its menu offers it."""
@@ -433,7 +443,8 @@ class Match:
     def _press(self, button, afford=False, mouse="left"):
         """Presses a button that's there and not dimmed, failing with why if
         it isn't. One that buys something is hovered first, as a player
-        would, to see what it costs, failing if the money's short."""
+        would, to see what it costs, failing if the money's short; answers
+        with the money it said would be left."""
         buttons = self._buttons()
         if button not in buttons:
             raise Failed(f"no {button} to press; there's {', '.join(buttons) or 'nothing'}")
@@ -443,14 +454,17 @@ class Match:
             self.console.say("hover")
             if after is not None and after < 0:
                 raise Failed(f"{button} costs {-after:.0f} more money than there is")
+        else:
+            after = None
         why = buttons.get(button)
         if why:
             raise Failed(f"{button} is dimmed: {why}")
         self.console.say(f"mouse {mouse} ui {button}")
+        return after
 
     def _choose(self, menu, entry):
         """Presses an entry of a menu, opening the menu first unless it's
-        open already."""
+        open already, and answers as pressing it did."""
         buttons = self._buttons()
         offered = [b.removeprefix(f"{menu}.") for b in buttons if b.startswith(f"{menu}.")]
         if offered and entry not in offered:
@@ -458,7 +472,7 @@ class Match:
         if not offered:
             self._back_out(menu)
             self._press(menu)
-        self._press(f"{menu}.{entry}", afford=True)
+        return self._press(f"{menu}.{entry}", afford=True)
 
     def _back_out(self, button):
         """Backs out of a menu left open, as a player would, when the button
@@ -475,6 +489,11 @@ class Match:
                 return float(line.split()[2])
         return None
 
+    def _money(self):
+        """The money the player has, as the screen shows it."""
+        return next(float(l.split()[1]) for l in self._seen()["resources"]
+                    if l.startswith("money ") and not l.endswith(" a minute"))
+
     def _things(self, named):
         """What the player knows of that a word names, as `look` says it:
         by id, that thing; by template, the player's."""
@@ -487,17 +506,6 @@ class Match:
         """The ids of the player's things of a template."""
         return {t["id"] for t in self._things(template)}
 
-    def _made(self, template, before):
-        """Waits for a thing of the template that isn't among `before` to
-        be the player's, and answers with its id."""
-        new = set()
-
-        def made():
-            new.update(self._mine(template) - before)
-            return bool(new)
-        self._play_on(MADE_WITHIN, made, f"no {template} within {MADE_WITHIN} game seconds")
-        return min(new, key=int)
-
     def _showing(self, ids):
         """What the screen shows that an order could change: whether each
         thing is there and moving, and the action buttons, which a dialog
@@ -506,9 +514,11 @@ class Match:
         things = {t["id"]: t["moving"] for t in seen["things"] if t["id"] in ids}
         return things, [b["id"] for b in seen["buttons"] if b["id"].startswith("action.")]
 
+    def _moving(self, ids):
+        return any(t["moving"] for t in self._seen()["things"] if t["id"] in ids)
+
     def _until_moving(self, ids):
-        moving = lambda: any(t["moving"] for t in self._seen()["things"] if t["id"] in ids)
-        self._play_on(SHOWN_WITHIN, moving, f"{' '.join(ids)} didn't move")
+        self._play_on(SHOWN_WITHIN, lambda: self._moving(ids), f"{' '.join(ids)} didn't move")
 
     def _awaited(self, until):
         """What tells whether what `until` names has come about."""

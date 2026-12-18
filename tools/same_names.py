@@ -38,7 +38,9 @@ def screens(match):
                 if not line.startswith("#")]
 
     seen = {"start": listed()}
-    division = match.recruit("regiment_usa_hq_infantry", corps["id"])
+    match.recruit("regiment_usa_hq_infantry", corps["id"])
+    match.wait(until="exists regiment_usa_hq_infantry", limit=300)
+    division = next(t["id"] for t in mine() if t["template"] == "regiment_usa_hq_infantry")
     console.say(f"placementkingdom {match.kingdom}")
     console.say(f"create regiment_usa_infantry {corps['x'] + 25} {corps['y'] + 25}")
     match.wait(seconds=0.5)

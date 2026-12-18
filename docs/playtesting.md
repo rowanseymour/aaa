@@ -26,12 +26,12 @@ what's asked of it, the way a person would.
 says how it ended. In between, it takes requests: an API of what a player does, such as
 `recruit` or `move`, and of what a player can see.
 
-Each request is synchronous. It answers once it's done, with what came of it or an error. It
-makes the presses a person would make, each through the console's `mouse` or `press`, and
-waits on the match where the request needs it. Buying, for example, is one request that gives
-back the id of what was bought. The waiting it takes (for the building to make it and for it
-to come out) is `tools/play.py`'s, not the caller's. It doesn't wait for money: a buy that's
-short fails at once, saying by how much.
+Each request is synchronous. It answers once what it did shows on the screen, or with an
+error. It makes the presses a person would make, each through the console's `mouse` or
+`press`, and plays the match on only as long as the screen takes to show them. It never waits
+for what takes a while to come about, so the caller decides how to spend that time: a buy
+that's short of money fails at once, saying by how much, and a recruit answers once it's paid
+for, without waiting for it to come out. A later `look` says when it has, with its id.
 
 | Request | Presses | Answers once |
 |---|---|---|
@@ -39,8 +39,8 @@ short fails at once, saying by how much.
 | `move <thing>... <thing\|x y>` | select them, `mouse right` on the target | the order shows on them |
 | `attack <thing>... <thing\|x y>` | select them, press `action.kill`, `mouse left` on the target | the order shows on them |
 | `order <action> <thing>... [<thing\|x y>]` | select them, press `action.<action>`, `mouse left` on the target if it takes one | the order shows on them: they move, or without a target, they stop, start or go, or the action buttons change |
-| `recruit <template> <building> [<thing\|x y>]` | select the building, press `action.recruit`, press `action.recruit.<template>`, a place if it's delivered | the new organization is on the map, with its id |
-| `build <template> <builder> <x y>` | select the builder, press `action.construct`, press `action.construct.<template>`, `mouse left` | the site is laid, with its id |
+| `recruit <template> <building> [<thing\|x y>]` | select the building, press `action.recruit`, press `action.recruit.<template>`, a place if it's delivered | it's paid for |
+| `build <template> <builder> <x y>` | select the builder, press `action.construct`, press `action.construct.<template>`, `mouse left` | the site is laid, with its id, or the builder sets out to lay it |
 | `research <technology> <building>` | select the building, press `action.research`, press `action.research.<technology>` | it's begun |
 | `press <button>`, `click <thing\|x y>` | the one press, for what nothing above covers | it's made |
 | `wait <seconds\|what>` | none | the time's gone, or what's named has come about |
@@ -54,7 +54,8 @@ limit in game time, and running out of it is an error too. What a request waits 
 learns from `look`, as the player would, never from what the fog hides.
 
 What the map places has the same id in every run, and what's made in play is known by the id
-its request answered with. The caller keeps those, as a player knows their own regiments.
+`look` gives it, in the message that it's out or among the player's things. The caller keeps
+those, as a player knows their own regiments.
 
 The API is a Python module, so a script can play a map, and it's served over stdin and stdout as
 lines of JSON, so anything else can, the model's loop included. It's Python because:
@@ -106,7 +107,7 @@ time 10.3 paused
 camera 52.0 376.0 zoom 1.00
 money 500
 oil +10 a minute
-said 10.3 message company_generic: Supply Depot Truck recruited
+said 10.3 message company_generic about 13399: Supply Depot Truck recruited
 selected 13392
 button action.recruit
 button action.pack  # dimmed: Cannot pack when deploying, researching, or when health is too low.
@@ -119,8 +120,9 @@ known building ger_bunker 1475 of kingdom 2 at 42 148, health 40%, last seen 180
 - **mine**: what the player has.
 - **seen**: others' things in sight, as `select` decides what can be selected.
 - **known**: buildings the fog shows as they were last seen, with when.
-- **said**: what the screen has said since the last look: the message log's lines, subtitles
-  shown only in their panel, and objectives as they come and change.
+- **said**: what the screen has said since the last look: the message log's lines, each with
+  the id of what it's about, which clicking it in the log goes to, subtitles shown only in their
+  panel, and objectives as they come and change.
 - **button**: `ui` for the screen as it stands, with why each dimmed one is dimmed.
 
 `look` isn't a developing verb, since it only says what the screen already shows. `look hidden`
