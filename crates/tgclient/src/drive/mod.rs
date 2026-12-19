@@ -1,5 +1,5 @@
 //! Driving the game as a person playing would, through the
-//! [driving port](remote): pressing buttons and keys, clicking the map and
+//! [driving port](remote) or [MCP](mcp): pressing buttons and keys, clicking the map and
 //! looking at the screen. [`requests`] says what can be asked.
 //!
 //! Requests run in turn, each once the one before has finished: a
@@ -11,6 +11,7 @@ mod cheats;
 mod input;
 mod interface;
 mod look;
+mod mcp;
 mod play;
 mod remote;
 mod requests;
@@ -22,6 +23,7 @@ pub(crate) use input::press;
 pub(crate) use input::{Over, Refused, hold_over, mouse, release};
 pub(crate) use interface::shot_taken;
 pub(crate) use look::{Said, subtitle};
+pub(crate) use mcp::Game;
 pub(crate) use remote::Remote;
 
 use std::collections::VecDeque;

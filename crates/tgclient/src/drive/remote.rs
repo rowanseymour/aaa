@@ -1,8 +1,9 @@
-//! The driving port (`--drive`), which a script plays a match through as a
-//! person would: JSON lines, a request a line from the client, answered in
-//! turn with a reply a line once it has run, and between them, lines of
-//! what the screen says as it says it. [`super::driving`] says what's asked
-//! and answered.
+//! Where requests come from to wait their turn: the driving port
+//! (`--drive`), which a script plays a match through as a person would, and
+//! [MCP](super::mcp). The port speaks JSON lines, a request a line from the
+//! client, answered in turn with a reply a line once it has run, and between
+//! them, lines of what the screen says as it says it. [`super::requests`]
+//! says what's asked and answered.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -22,18 +23,37 @@ pub struct Remote {
     lines: Mutex<Receiver<Asked>>,
     /// A request [`Remote::wait`] took early, for the next [`Remote::take`].
     early: Mutex<Option<Asked>>,
+    /// Where requests are sent from.
+    asking: Sender<Asked>,
     /// Where each client's lines go.
     clients: Arc<Mutex<Vec<Sender<String>>>>,
 }
 
 impl Remote {
-    /// Listens on `port` of this machine only.
-    pub fn listen(port: u16) -> Result<Remote, String> {
+    pub fn new() -> Remote {
+        let (asking, rx) = channel();
+        Remote {
+            lines: Mutex::new(rx),
+            early: Mutex::new(None),
+            asking,
+            clients: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    /// Where a client sends its requests from, and hears what the screen
+    /// says.
+    pub fn client(&self) -> (Sender<Asked>, Receiver<String>) {
+        let (out, heard) = channel();
+        self.clients.lock().expect("not poisoned").push(out);
+        (self.asking.clone(), heard)
+    }
+
+    /// Takes requests on `port` of this machine only.
+    pub fn listen(&self, port: u16) -> Result<(), String> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
             .map_err(|e| format!("driving port {port}: {e}"))?;
-        let (tx, rx) = channel();
-        let clients = Arc::new(Mutex::new(Vec::new()));
-        let told = clients.clone();
+        let tx = self.asking.clone();
+        let told = self.clients.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let tx = tx.clone();
@@ -46,11 +66,7 @@ impl Remote {
                 std::thread::spawn(move || read(stream, &tx, &out));
             }
         });
-        Ok(Remote {
-            lines: Mutex::new(rx),
-            early: Mutex::new(None),
-            clients,
-        })
+        Ok(())
     }
 
     /// The requests sent since last asked.
@@ -113,7 +129,8 @@ mod tests {
     #[test]
     fn replies_and_tells_what_is_heard() {
         let port = port();
-        let remote = Remote::listen(port).unwrap();
+        let remote = Remote::new();
+        remote.listen(port).unwrap();
         let stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
         let mut sending = stream.try_clone().unwrap();
         sending.write_all(b"{\"request\":\"ui\"}\n").unwrap();
@@ -135,7 +152,8 @@ mod tests {
     #[test]
     fn waiting_ends_with_a_request_that_take_then_gives() {
         let port = port();
-        let remote = Remote::listen(port).unwrap();
+        let remote = Remote::new();
+        remote.listen(port).unwrap();
         let started = std::time::Instant::now();
         remote.wait(Duration::from_millis(20));
         assert!(started.elapsed() >= Duration::from_millis(20));

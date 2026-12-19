@@ -33,6 +33,12 @@ toml = "1"
 directories = "6"
 ttf-parser = "0.25"
 jiff = "1"
+# MCP, on a runtime of its own beside Bevy's loop, serving HTTP with axum.
+rmcp = { version = "3.16", default-features = false, features = ["server", "transport-io", "transport-streamable-http-server"] }
+tokio = { version = "1", default-features = false, features = ["rt", "net", "io-std", "time"] }
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1"] }
+schemars = "1"
+base64 = "0.23"
 
 [dev-dependencies]
 # Names the systems and components a failing test reports.

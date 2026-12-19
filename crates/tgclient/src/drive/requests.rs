@@ -27,7 +27,7 @@ use super::interface::{self, Click, Lands};
 use super::{Driver, SETTLE_FRAMES, look, play, watch};
 
 /// A request, by what it's named in its `request`.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "request", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Request {
     /// Presses a button on screen, by its id, as `ui` lists them, refusing
@@ -99,7 +99,12 @@ pub(super) enum Request {
     /// Saves the match to a file, as the game menu's Save would.
     Save { file: String },
     /// Saves what the screen shows to a PNG file, replying once it's written.
-    Screenshot { file: String },
+    /// Over MCP it comes back as a picture too, kept in no file unless given
+    /// one.
+    Screenshot {
+        #[serde(default)]
+        file: Option<String>,
+    },
     /// Ends the program, as the game menu's Quit would.
     Quit {},
 
@@ -146,7 +151,7 @@ pub(super) enum Request {
 }
 
 /// A kingdom, by id or by name.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub(super) enum Kingdom {
     Id(u32),
@@ -163,7 +168,7 @@ impl Kingdom {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Mouse {
     #[default]
@@ -180,7 +185,7 @@ impl From<Mouse> for MouseButton {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Held {
     Shift,
@@ -190,7 +195,7 @@ pub(super) enum Held {
 
 /// Where a click lands: `{"object": id}`, `{"map": [x, y]}` or
 /// `{"minimap": [x, y]}`, the minimap where it draws that place.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Target {
     Object(u32),
@@ -313,7 +318,7 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
         Request::Pause { paused } => interface::game_pause(world, paused)?,
         Request::Advance { seconds } => {
             let time = play::play_for(world, seconds)?;
-            return Ok(format!(r#"{{"time":{}}}"#, data(&time)));
+            return Ok(data(&Played { time }));
         }
         Request::Outcome {} => {
             let sim = &world.resource::<crate::Sim>().0;
@@ -323,7 +328,12 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
             return Ok(data(&play::recorded(world, file.as_deref())?));
         }
         Request::Save { file } => play::save(world, &file)?,
-        Request::Screenshot { file } => interface::screenshot(world, &file),
+        Request::Screenshot { file: Some(file) } => interface::screenshot(world, &file),
+        Request::Screenshot { file: None } => {
+            return Err(Refused::BadRequest {
+                why: "a screenshot needs a file to save to".into(),
+            });
+        }
         Request::Quit {} => _ = world.write_message(AppExit::Success),
         Request::Create {
             template,
@@ -360,6 +370,31 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
         Request::Sun { preset } => play::sun(world, &preset)?,
     }
     Ok("null".into())
+}
+
+/// How far `advance` has played the match, in game seconds.
+#[derive(serde::Serialize, schemars::JsonSchema)]
+struct Played {
+    time: f32,
+}
+
+/// A JSON schema of what a request, by name, answers with when it's
+/// done, which is `null` unless it says.
+pub(super) fn answer_schema(request: &str) -> rmcp::model::JsonObject {
+    use crate::mcp::schema;
+    match request {
+        "look" => schema::<look::Look>(),
+        "ui" => schema::<interface::Ui>(),
+        "advance" => schema::<Played>(),
+        "outcome" | "decide" => schema::<play::Outcome>(),
+        "record" => schema::<play::Recorded>(),
+        "create" => schema::<play::Raised>(),
+        "objects" => schema::<Vec<play::Object>>(),
+        "triggers" => schema::<Vec<play::Trigger>>(),
+        "stuck" => schema::<Vec<watch::Stuck>>(),
+        "stranded" => schema::<String>(),
+        _ => schema::<()>(),
+    }
 }
 
 /// What a reply holds, as JSON, its fields in the order they're declared.

@@ -121,7 +121,7 @@ pub(super) fn trace(world: &mut World, id: Option<u32>) -> Result<(), String> {
 
 /// A unit stuck: its id, its organization's, and how its
 /// move stands, in words.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
 pub(crate) struct Stuck {
     pub(crate) unit: u32,
     pub(crate) organization: u32,

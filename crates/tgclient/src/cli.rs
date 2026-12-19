@@ -36,6 +36,8 @@ options:
   --drive <port>            take requests of what a player does and sees on a
                             port of this machine, as JSON lines, in a match no
                             other machine shares
+  --mcp [<port>]            take the same requests as MCP tools, on stdin and
+                            stdout, or over HTTP on a port of this machine
   --screenshot <file.png>   save a frame to a file and exit, without a window
                             or sound
   --shot-after <seconds>    with --screenshot, play that long into the match first
@@ -55,7 +57,7 @@ options:
   --log <filter>            what to log, as for RUST_LOG, e.g. \"debug\" or
                             \"tgclient=debug\"; RUST_LOG still applies on top
   --dev                     let the hotkeys for developing the game run, and
-                            the driving port take cheats, in a match no other
+                            the driving port and MCP take cheats, in a match no other
                             machine shares
   <name>=<value>            a user setting, over the one User/UVars.tgi or the
                             data gives, e.g. ViewShowSubtitles=false"
@@ -95,10 +97,29 @@ fn take_settings(args: &mut Vec<String>) -> Vec<(String, String)> {
     settings
 }
 
+/// How MCP clients reach the game.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Mcp {
+    Stdio,
+    Http(u16),
+}
+
+/// Removes `--mcp` from `args`, with the port after it if one is.
+fn take_mcp(args: &mut Vec<String>) -> Option<Mcp> {
+    let at = args.iter().position(|a| a == "--mcp")?;
+    args.remove(at);
+    let port = args.get(at).and_then(|p| p.parse().ok());
+    if port.is_some() {
+        args.remove(at);
+    }
+    Some(port.map_or(Mcp::Stdio, Mcp::Http))
+}
+
 /// What the command line asks for besides the game and map.
 pub(crate) struct Options {
     pub(crate) side: Option<usize>,
     pub(crate) drive: Option<u16>,
+    pub(crate) mcp: Option<Mcp>,
     pub(crate) screenshot: Option<String>,
     pub(crate) shot_after: f64,
     pub(crate) headless: bool,
@@ -133,6 +154,7 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
         Some(p) => Some(p.parse().ok()?),
         None => None,
     };
+    let mcp = take_mcp(args);
     let screenshot = take_option(args, "--screenshot")?;
     let shot_after = match take_option(args, "--shot-after")? {
         Some(s) => s.parse().ok().filter(|s: &f64| (0.0..=600.0).contains(s))?,
@@ -181,7 +203,7 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
     let settings = take_settings(args);
     // Its host set the match up.
     let hosted = side.is_some() || fog.is_some() || seed.is_some() || random.is_some();
-    if join.is_some() && (hosted || load.is_some() || drive.is_some()) {
+    if join.is_some() && (hosted || load.is_some() || drive.is_some() || mcp.is_some()) {
         return None;
     }
     // A saved game keeps its own map, fog and chances.
@@ -191,6 +213,7 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
     Some(Options {
         side,
         drive,
+        mcp,
         screenshot,
         shot_after,
         headless,
@@ -258,6 +281,27 @@ mod tests {
         ] {
             assert!(asked(words).is_none(), "{words:?}");
         }
+    }
+
+    #[test]
+    fn mcp_is_on_stdin_and_stdout_unless_given_a_port() {
+        let asked = |words: &[&str]| {
+            let mut args = words.iter().map(|w| w.to_string()).collect();
+            parse(&mut args).map(|o| (o.mcp, args))
+        };
+        let (mcp, left) = asked(&["game", "--mcp", "tutorial02"]).unwrap();
+        assert_eq!(
+            (mcp, left),
+            (Some(Mcp::Stdio), vec!["game".into(), "tutorial02".into()])
+        );
+        let (mcp, left) = asked(&["game", "--mcp", "4000"]).unwrap();
+        assert_eq!(
+            (mcp, left),
+            (Some(Mcp::Http(4000)), vec!["game".to_string()])
+        );
+        assert_eq!(asked(&["game", "--mcp"]).unwrap().0, Some(Mcp::Stdio));
+        assert_eq!(asked(&["game"]).unwrap().0, None);
+        assert!(asked(&["game", "--join", "127.0.0.1:4000", "--mcp"]).is_none());
     }
 
     #[test]
