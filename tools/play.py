@@ -331,11 +331,19 @@ class Match:
         self.select([building])
         self._choose("action.research", slug(technology))
 
-    def click(self, at, button="left", held=None):
+    def click(self, at, button="left", held=None, on="map"):
         """Clicks the map at a place or thing with a mouse button, "left" or
-        "right", with keys held, such as "shift" or "ctrl"."""
+        "right", with keys held, such as "shift" or "ctrl"; or, on
+        "minimap", the minimap where it draws that place or thing, which
+        moves the view there, or gives the order being aimed there."""
+        held = [held] if held else []
+        if on == "minimap":
+            self.port.ask("click", mouse=button, held=held, on={"minimap": self._place(at)})
+            return
+        if on != "map":
+            raise Failed(f"a click is on the map or the minimap, not {on!r}")
         before = self._seen()["selected"]
-        self._click_on(button, at, held=[held] if held else [])
+        self._click_on(button, at, held=held)
         if self._seen()["selected"] != before:
             self._play_on(CLICK_GAP, lambda: False, None)
 
@@ -602,6 +610,15 @@ class Match:
 
         if not clicked():
             self._play_on(SHOWN_WITHIN, clicked, str(blocked))
+
+    def _place(self, at):
+        """Where a place or thing is, as [x, y]."""
+        if isinstance(at, (list, tuple)):
+            return list(at)
+        found = self._things(at)
+        if not found:
+            raise Failed(f"the player knows of no {at}; a template names only the player's")
+        return found[0]["at"]
 
     def _buttons(self):
         """The buttons on screen, by id, each with why it's dimmed or None."""

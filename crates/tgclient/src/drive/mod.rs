@@ -66,7 +66,10 @@ impl Plugin for DrivePlugin {
             .add_observer(shot_taken)
             .add_systems(
                 PreUpdate,
-                hold_over.after(bevy::picking::PickingSystems::Hover),
+                (
+                    hold_over.after(bevy::picking::PickingSystems::Hover),
+                    crate::pointing::hold_on_minimap.after(bevy::ui::UiSystems::Focus),
+                ),
             )
             .add_systems(Startup, |mut driver: ResMut<Driver>| {
                 // The first screen isn't laid out yet.
@@ -105,6 +108,9 @@ pub struct Driver {
     held_mouse: Option<MouseButton>,
     /// A click given once the screen has settled.
     click: Option<interface::Click>,
+    /// Where across the minimap the click held down is dragged to before
+    /// it's let go.
+    dragged: Option<Vec2>,
     /// When, on the clock that never pauses, `skip_scene` began waiting
     /// for the scripted scene to end.
     scene_since: Option<f64>,
@@ -166,7 +172,9 @@ pub(crate) fn run(world: &mut World) {
     // A frame after they went down, so they were seen held together. A
     // click is answered as its button comes up, so the keys held with it
     // stay down a frame longer.
-    if let Some(button) = world.resource_mut::<Driver>().held_mouse.take() {
+    if let Some(across) = world.resource_mut::<Driver>().dragged.take() {
+        world.resource_mut::<crate::pointing::OnMinimap>().0 = Some(across);
+    } else if let Some(button) = world.resource_mut::<Driver>().held_mouse.take() {
         mouse(world, button, bevy::input::ButtonState::Released);
     } else {
         let held = std::mem::take(&mut world.resource_mut::<Driver>().held);
