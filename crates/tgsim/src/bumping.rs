@@ -583,6 +583,9 @@ impl World {
                 unit.course.sources.push(source);
             }
         }
+        if unit.course.detours == 0 && !points.is_empty() {
+            unit.course.rejoin = Some(unit.from);
+        }
         unit.course.detours = unit.course.detours.saturating_add(points.len() as u8);
         (unit.from, unit.course.leg) = (unit.position, None);
     }
@@ -595,7 +598,8 @@ impl World {
         unit.course.path.truncate(keep);
         unit.course.sources.truncate(keep);
         unit.course.detours = 0;
-        (unit.from, unit.course.leg) = (unit.position, None);
+        let from = unit.course.rejoin.take().unwrap_or(unit.position);
+        (unit.from, unit.course.leg) = (from, None);
     }
 }
 
@@ -1032,6 +1036,49 @@ mod tests {
             }
         }
         pathing
+    }
+
+    /// [movement#beside-destination-settles]: going round a soldier of
+    /// another regiment standing beside its place leaves that place behind,
+    /// so a member sent there settles within a few seconds rather than
+    /// circling it ([movement#blocked-beside-destination]).
+    ///
+    /// [movement#beside-destination-settles]: ../../../docs/spec/movement.toml
+    /// [movement#blocked-beside-destination]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_member_blocked_beside_its_place_by_one_standing_settles() {
+        for side in [[0.45, 0.38], [-0.45, 0.38], [0.3, 0.51], [0.55, 0.22]] {
+            let place = [11.0, 14.0];
+            let mut squad = organization(1, "squad", 7, member(2, [9.0, 10.0], 3.0));
+            squad.members.push(member(3, [11.0, 10.0], 2.0));
+            squad.formations[0].offsets = vec![[-1.0, 0.0], [1.0, 0.0]];
+            let standing = [place[0] + side[0], place[1] + side[1]];
+            let other = organization(4, "squad", 7, member(5, standing, 3.0));
+            let mut w = World::from_organizations(
+                crate::Sides::default(),
+                Pathing::uniform(20, Domain::Land),
+                &[squad, other],
+            );
+            for unit in &mut w.units {
+                unit.shape = Some(MAN);
+            }
+            w.take_place(1, place, [0.0, 1.0], false);
+            run_until(&mut w, 6.0, |w| {
+                w.units[1].course.detours > 0 || !w.units[1].moving()
+            });
+            assert!(w.units[1].course.detours > 0, "{side:?}: never went round");
+            // Each time round leaves its place behind, and it plans again
+            // from where it stands, until it has arrived or tried enough.
+            run_until(&mut w, 6.0, |w| !w.units[1].moving());
+            let unit = &w.units[1];
+            // Planned no more than three times ([movement#plan-limit]).
+            //
+            // [movement#plan-limit]: ../../../docs/spec/movement.toml
+            assert!(unit.ways <= 3, "{side:?}: {}", unit.ways);
+            // Arrived, or given up where it stopped, clear of the other.
+            let apart = distance(unit.position, w.units[2].position);
+            assert!(apart >= 1.0 - 1e-3, "{side:?}: {apart}");
+        }
     }
 
     #[test]
