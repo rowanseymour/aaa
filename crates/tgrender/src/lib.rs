@@ -4,6 +4,7 @@
 pub mod blend;
 mod cache;
 pub mod camera;
+mod compiling;
 pub mod decals;
 mod glow;
 pub mod light;
@@ -25,6 +26,7 @@ pub mod stored;
 mod team;
 pub mod terrain;
 pub mod textures;
+pub mod warm;
 pub mod water;
 
 pub use rig::Playing;
@@ -114,6 +116,7 @@ impl Plugin for MapRenderPlugin {
             .add_plugins(MaterialPlugin::<decals::DecalMaterial>::default())
             .add_plugins(MaterialPlugin::<particles::ParticleMaterial>::default())
             .add_plugins(FullscreenMaterialPlugin::<stored::StoredColours>::default())
+            .add_plugins(warm::WarmPlugin)
             .insert_resource(ClearColor(beyond))
             .insert_resource(self.edge)
             .insert_resource(MeshPicking(self.pickable))

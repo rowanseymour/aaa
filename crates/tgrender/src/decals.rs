@@ -116,6 +116,26 @@ fn laid_at(placed: &Transform) -> ([f32; 2], [f32; 2]) {
     (map_point(placed.translation), map_point(*placed.forward()))
 }
 
+/// A material of every kind a decal can be drawn with, as far as drawing
+/// tells them apart, for [`crate::warm`].
+pub(crate) fn every_kind() -> impl Iterator<Item = DecalMaterial> {
+    let layers = 0..tgdata::DECAL_LAYERS.len() as u8;
+    layers.flat_map(|layer| {
+        [false, true].map(|additive| {
+            let decal = Decal {
+                texture: String::new(),
+                size: 1.0,
+                colour: [1.0; 3],
+                lit: false,
+                additive,
+                fade: [0.0; 2],
+                layer,
+            };
+            material(&decal, Handle::default(), 1.0)
+        })
+    })
+}
+
 impl MapAssets<'_> {
     /// What draws `decal` laid where `placed` puts it, with its picture's
     /// top toward where it faces, shown as much as `opacity`; `None` where

@@ -5,18 +5,17 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::RenderTarget;
 use bevy::prelude::*;
-use bevy::render::render_resource::{
-    Extent3d, PipelineCache, TextureDimension, TextureFormat, TextureUsages,
-};
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages};
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
-use bevy::render::{Render, RenderApp};
 use bevy::ui::IsDefaultUiCamera;
 use bevy::window::ExitCondition;
+
+use crate::compiling::Compiling;
 
 /// The size of the picture unless one is given, the default window's.
 pub const SIZE: UVec2 = UVec2::new(1280, 720);
@@ -67,10 +66,6 @@ pub struct Taken(pub Result<PathBuf, String>);
 /// this set a run condition to hold the count off until it is.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Capture;
-
-/// How many pipelines the render world is still compiling.
-#[derive(Resource, Clone, Default)]
-struct Compiling(Arc<AtomicUsize>);
 
 #[derive(Resource)]
 struct Shot {
@@ -144,24 +139,18 @@ impl Wanted {
 
 impl Plugin for ShotPlugin {
     fn build(&self, app: &mut App) {
-        let compiling = Compiling::default();
+        Compiling::install(app);
         let target = app
             .world_mut()
             .resource_mut::<Assets<Image>>()
             .add(target(self.size));
-        app.insert_resource(compiling.clone())
-            .insert_resource(Frame(self.size))
+        app.insert_resource(Frame(self.size))
             .insert_resource(Shot {
                 target,
                 once: self.path.clone().map(Wanted::new),
                 asked: default(),
             })
             .add_systems(Update, (aim_cameras, capture.in_set(Capture), serve));
-        if let Some(render) = app.get_sub_app_mut(RenderApp) {
-            render
-                .insert_resource(compiling)
-                .add_systems(Render, count_compiling);
-        }
     }
 }
 
@@ -213,11 +202,6 @@ fn aim_cameras(
     }
 }
 
-fn count_compiling(cache: Res<PipelineCache>, compiling: Res<Compiling>) {
-    let waiting = cache.waiting_pipelines().count();
-    compiling.0.store(waiting, Ordering::Relaxed);
-}
-
 fn capture(mut commands: Commands, mut shot: ResMut<Shot>, compiling: Res<Compiling>) {
     let shot = &mut *shot;
     if let Some(once) = &mut shot.once {
@@ -251,7 +235,7 @@ fn advance(
 ) {
     let path = wanted.path.clone();
     let done = wanted.done.clone();
-    match wanted.tick(compiling.0.load(Ordering::Relaxed)) {
+    match wanted.tick(compiling.count()) {
         Step::Wait => {}
         Step::GiveUp if done.swap(true, Ordering::Relaxed) => {}
         Step::GiveUp => {

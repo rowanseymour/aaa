@@ -91,7 +91,7 @@ pub struct Decal {
 }
 
 /// The kinds of picture laid on the ground, the lowest first.
-const DECAL_LAYERS: [&str; 6] = ["terrain", "scorch", "track", "generic", "ui", "shadow"];
+pub const DECAL_LAYERS: [&str; 6] = ["terrain", "scorch", "track", "generic", "ui", "shadow"];
 
 /// How a [`Vfx`] tints what it's on, which pulses from untinted up to a
 /// strength and back down, each way at a steady pace.

@@ -123,18 +123,22 @@ pub(crate) struct Readying {
 /// tick has been played. Its map's triggers first run then, and may change
 /// how it looks from the start (its sun, say), so nothing before that is
 /// shown. A host elsewhere may hold that tick until every copy is set up.
+/// It also waits for the pipelines models are drawn with to compile, which
+/// can hold up a frame.
 #[derive(Component)]
 pub(crate) struct AwaitingPlay;
 
 /// Takes down a loading screen that's [`AwaitingPlay`] once the match's
-/// first tick has been played, or its host has gone.
+/// first tick has been played and nothing is left warming, or its host has
+/// gone.
 pub(crate) fn stop_awaiting(
     mut commands: Commands,
     sim: Res<Sim>,
     orders: Res<Orders>,
     awaiting: Query<Entity, With<AwaitingPlay>>,
+    warming: Query<(), With<tgrender::warm::Warming>>,
 ) {
-    if sim.0.steps > 0 || orders.gone() {
+    if (sim.0.steps > 0 && warming.is_empty()) || orders.gone() {
         awaiting.iter().for_each(|e| commands.entity(e).despawn());
     }
 }
@@ -802,6 +806,28 @@ mod tests {
         app.update();
         assert!(app.world().get_entity(screen).is_ok());
         app.world_mut().resource_mut::<Sim>().0.tick();
+        app.update();
+        assert!(app.world().get_entity(screen).is_err());
+    }
+
+    #[test]
+    fn the_loading_screen_stays_up_while_pipelines_warm() {
+        let pathing = tgmap::Pathing::uniform(4, tgmap::Domain::Land);
+        let sim = World::from_organizations(Default::default(), pathing, &[]);
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Sim(sim))
+            .init_resource::<Orders>()
+            .add_systems(Update, stop_awaiting);
+        let screen = app.world_mut().spawn((LoadingScreen, AwaitingPlay)).id();
+        let warming = app
+            .world_mut()
+            .spawn(tgrender::warm::Warming::default())
+            .id();
+        app.world_mut().resource_mut::<Sim>().0.tick();
+        app.update();
+        assert!(app.world().get_entity(screen).is_ok());
+        app.world_mut().despawn(warming);
         app.update();
         assert!(app.world().get_entity(screen).is_err());
     }
