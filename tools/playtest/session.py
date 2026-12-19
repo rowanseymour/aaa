@@ -5,6 +5,7 @@ found, with a line in its map's history."""
 
 import json
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -15,7 +16,23 @@ sys.path.insert(0, str(HERE.parent))
 
 import play  # noqa: E402
 
-RUNS = ROOT / "target" / "playtest"
+
+
+def main_checkout():
+    """The repository's main checkout, which a worktree shares its git
+    folder with, or this one's if it can't tell."""
+    try:
+        common = subprocess.run(
+            ["git", "-C", ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ROOT
+    return Path(common).parent
+
+
+# Runs, and each map's history of them, are kept in the main checkout's
+# build output, so a history goes on across worktrees and outlasts each.
+RUNS = main_checkout() / "target" / "playtest"
 # A folder per game, with its notes, and in it a folder per map played,
 # with the map's own notes.
 GAMES = HERE

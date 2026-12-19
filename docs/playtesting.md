@@ -195,14 +195,15 @@ for a person to sort, and don't fail the run.
 ### Running one
 
 In a session here, `/playtest tutorial01`, or `/playtest tutorial01 original` for the original
-interface. With no one watching:
+interface. A session in a worktree plays that worktree's code. With no one watching:
 
 ```sh
 claude -p "/playtest tutorial01" --mcp-config .mcp.json --strict-mcp-config \
   --allowedTools mcp__playtest "Bash(python3 tools/spec.py:*)" --max-budget-usd 10
 ```
 
-A run leaves a folder under its map's in `target/playtest/`, such as
+A run leaves a folder under its map's in the main checkout's `target/playtest/`, even from a
+worktree, such as
 `target/playtest/aa/tutorial01/`, which `start` names. The map's folder also has its
 `history.md`, a row per run of how it went, kept out of the repository since every run adds to
 it. The run's folder has:

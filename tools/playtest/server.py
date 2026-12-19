@@ -5,8 +5,11 @@ report for findings. docs/playtesting.md says how a run goes and what it
 leaves."""
 
 import json
+import os
+import subprocess
 import sys
 import traceback
+from pathlib import Path
 
 from session import TOOLS, Run, play
 
@@ -64,7 +67,36 @@ def serve(run, lines, out):
             print(json.dumps(reply), file=out, flush=True)
 
 
+def checkout(folder):
+    """The top of the git checkout a folder is in, or None."""
+    try:
+        top = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"],
+                             capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return Path(top).resolve()
+
+
+def session_copy(here=__file__, folder=None):
+    """This server in the checkout the session works in, if that's another
+    one. Claude Code starts a project's servers in its main checkout, even
+    for a session in a worktree of it, and says the session's own folder
+    only in PWD; the worktree's copy plays the worktree's code."""
+    here = Path(here).resolve()
+    folder = folder or os.environ.get("PWD", ".")
+    ours, theirs = checkout(here.parent), checkout(folder)
+    if ours is None or theirs is None or ours == theirs:
+        return None
+    copy = theirs / here.relative_to(ours)
+    return (theirs, copy) if copy.exists() else None
+
+
 def main():
+    found = session_copy()
+    if found:
+        folder, copy = found
+        os.chdir(folder)
+        os.execv(sys.executable, [sys.executable, str(copy)])
     run = Run()
     try:
         serve(run, sys.stdin, sys.stdout)
