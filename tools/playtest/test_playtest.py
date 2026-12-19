@@ -76,7 +76,7 @@ class Match:
             Path(file).write_bytes(b"film")
         return self.port.ask("record")
 
-    def wait(self, seconds=None, until=None, limit=None):
+    def wait(self, seconds=None, until=None, said=False):
         self.time += seconds
         self.steps += int(seconds * 16)
         if self.won:
@@ -137,6 +137,63 @@ class Looks(unittest.TestCase):
         self.assertEqual([t["id"] for t in later["things"]], [3])
         self.assertEqual(later["gone"], [2])
         self.assertEqual(later["unchanged"], 1)
+
+
+class GamePort:
+    """Stands in for a game's driving port: advance plays time on, saying
+    what's due by then, and a click takes or leaves what's being aimed."""
+
+    def __init__(self, says=(), takes=True):
+        self.time, self.says, self.takes = 0.0, list(says), takes
+        self.aiming, self.heard = True, []
+
+    def ask(self, request, **fields):
+        if request == "outcome":
+            return {"over": False, "kingdoms": []}
+        if request == "advance":
+            self.time += fields["seconds"]
+            while self.says and self.says[0]["at"] <= self.time:
+                self.heard.append(self.says.pop(0))
+            return {"time": self.time}
+        if request == "click":
+            self.aiming = self.aiming and not self.takes
+            return None
+        if request == "look":
+            return {"time": self.time, "things": [], "selected": [], "objectives": [],
+                    "aiming": self.aiming,
+                    "tip": {"title": "Left click where to unpack"} if self.aiming else None}
+        raise AssertionError(request)
+
+
+def played(port):
+    match = object.__new__(play.Match)
+    match.port, match.ended, match.limit, match.realtime = port, None, None, False
+    match.dev, match.stood = False, {}
+    return match
+
+
+class Requests(unittest.TestCase):
+    def test_a_wait_answers_early_once_something_is_said_if_asked(self):
+        said = {"event": "message", "at": 3.0, "text": "Click a formation button"}
+        self.assertGreaterEqual(played(GamePort([dict(said)])).wait(seconds=10), 10)
+        self.assertLess(played(GamePort([dict(said)])).wait(seconds=10, said=True), 4)
+        match = played(GamePort([dict(said)]))
+        self.assertLess(match.wait(until="objective objective_11 completed", seconds=300,
+                                   said=True), 4)
+        self.assertTrue(match.woken)
+        match.wait(seconds=2, said=True)
+        self.assertFalse(match.woken)
+
+    def test_a_wait_until_runs_out_after_its_seconds(self):
+        match = played(GamePort())
+        with self.assertRaisesRegex(play.Failed, "within 20 game seconds"):
+            match.wait(until="objective objective_11 completed", seconds=20)
+        self.assertLess(match.now(), 21)
+
+    def test_a_click_while_aiming_fails_if_it_isnt_taken(self):
+        with self.assertRaisesRegex(play.Failed, "wasn't taken.*where to unpack"):
+            played(GamePort(takes=False)).click([158, 110])
+        played(GamePort(takes=True)).click([150, 128])
 
 
 class Runs(unittest.TestCase):

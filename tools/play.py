@@ -290,6 +290,7 @@ class Match:
                           f"nothing showed of {button} on {' '.join(map(str, selected))}")
         else:
             self._click_on("left", target)
+            self._taken(target)
             self._until_moving(selected)
         return selected
 
@@ -304,6 +305,7 @@ class Match:
         after = self._choose(f"action.{menu}", slug(template))
         if at is not None:
             self._click_on("left", at)
+            self._taken(at)
         # Past halfway to what the hovered entry said it would leave, so
         # neither income nor upkeep is taken for paying.
         paid = (before + after) / 2 if after is not None else before
@@ -318,6 +320,7 @@ class Match:
         before = self._mine(template)
         self._choose("action.construct", slug(template))
         self._click_on("left", at)
+        self._taken(at)
         laid = set()
 
         def shown():
@@ -334,9 +337,11 @@ class Match:
     def click(self, at, button="left", held=None):
         """Clicks the map at a place or thing with a mouse button, "left" or
         "right", with keys held, such as "shift" or "ctrl"."""
-        before = self._seen()["selected"]
+        seen = self._seen()
         self._click_on(button, at, held=[held] if held else [])
-        if self._seen()["selected"] != before:
+        if seen.get("aiming") and button == "left" and not held:
+            self._taken(at, seen)
+        if self._seen()["selected"] != seen["selected"]:
             self._play_on(CLICK_GAP, lambda: False, None)
 
     def press(self, button, mouse="left"):
@@ -358,17 +363,26 @@ class Match:
         """Presses a key as a hotkey file writes it, such as "esc" or "ctrl-s"."""
         self.port.ask("key", key=chord)
 
-    def wait(self, seconds=None, until=None, limit=WAIT_LIMIT):
+    def wait(self, seconds=None, until=None, said=False):
         """Plays on for seconds of game time, or until what's named comes
-        about, within limit game seconds: "end", "objective <name>
-        active|completed|failed", "exists <thing>", "gone <thing>" or "still
-        <thing>". Answers with the game time."""
-        if (seconds is None) == (until is None):
-            raise Failed("wait takes seconds or until")
-        if seconds is not None:
-            self._play_on(float(seconds), lambda: False, None)
+        about, within seconds (WAIT_LIMIT if not given): "end", "objective
+        <name> active|completed|failed", "exists <thing>", "gone <thing>" or
+        "still <thing>". With said, answers early once the screen says
+        something new, as a player stops to read it, and keeps in `woken`
+        whether it did. Answers with the game time."""
+        if seconds is None and until is None:
+            raise Failed("wait takes seconds, until or both")
+        heard, self.woken = len(self.port.heard), False
+
+        def woke():
+            self.woken = said and len(self.port.heard) > heard
+            return self.woken
+        if until is None:
+            self._play_on(float(seconds), woke, None)
         else:
-            self._play_on(float(limit), self._awaited(until),
+            limit = WAIT_LIMIT if seconds is None else float(seconds)
+            awaited = self._awaited(until)
+            self._play_on(limit, lambda: awaited() or woke(),
                           f"not {until} within {limit:g} game seconds")
         return self.now()
 
@@ -602,6 +616,17 @@ class Match:
 
         if not clicked():
             self._play_on(SHOWN_WITHIN, clicked, str(blocked))
+
+    def _taken(self, at, seen=None):
+        """Fails if a click that aims something, such as where to unpack,
+        wasn't taken: the screen is still aiming it, as it is where the
+        game won't have it."""
+        after = self._seen()
+        if not after.get("aiming"):
+            return
+        tip = (after.get("tip") or (seen or {}).get("tip") or {}).get("title")
+        raise Failed(f"the click at {at} wasn't taken: still aiming"
+                     + (f" ({tip})" if tip else ""))
 
     def _buttons(self):
         """The buttons on screen, by id, each with why it's dimmed or None."""

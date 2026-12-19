@@ -42,7 +42,7 @@ def screens(match):
     match.move([regiment], [corps["x"] + 25, corps["y"] + 25])
     match.wait(until=f"still {regiment}")
     match.recruit("regiment_usa_hq_infantry", corps["id"])
-    match.wait(until="exists regiment_usa_hq_infantry", limit=300)
+    match.wait(until="exists regiment_usa_hq_infantry", seconds=300)
     division = next(t["id"] for t in mine() if t["template"] == "regiment_usa_hq_infantry")
     # Two of a kind queued, to name the second by its number.
     match.select([corps["id"]])

@@ -116,17 +116,22 @@ TOOLS = {
     "press": tool("Presses a button on screen by its id, as look lists it.", ["button"],
                   button={"type": "string"},
                   mouse={"type": "string", "enum": ["left", "right"], "default": "left"}),
-    "click": tool("Clicks the map at a place or thing.", ["at"], at=PLACE,
+    "click": tool("Clicks the map at a place or thing. While aiming something, such as where "
+                  "to unpack, it fails if the click isn't taken.", ["at"], at=PLACE,
                   button={"type": "string", "enum": ["left", "right"], "default": "left"},
                   held={"type": "string", "enum": ["shift", "ctrl", "alt"]}),
     "key": tool("Presses a key as a hotkey file writes it, such as esc or ctrl-s.", ["chord"],
                 chord={"type": "string"}),
     "wait": tool(
-        "Plays the match on, which is paused otherwise, for game seconds or until what's named "
-        "comes about: \"end\", \"objective NAME active|completed|failed\", \"exists THING\", "
-        "\"gone THING\" or \"still THING\", within limit game seconds. Answers with a look.",
+        "Plays the match on, which is paused otherwise, for game seconds, or until what's named "
+        "comes about within seconds (%g if not given): \"end\", \"objective NAME "
+        "active|completed|failed\", \"exists THING\", \"gone THING\" or \"still THING\", "
+        "such as \"objective objective_2 completed\" or \"exists 4097\". Answers with a look, "
+        "early once the screen says something new, such as a message or an objective, with woke "
+        "saying so, unless said is false." % play.WAIT_LIMIT,
         seconds={"type": "number"}, until={"type": "string"},
-        limit={"type": "number", "default": play.WAIT_LIMIT}),
+        said={"type": "boolean", "default": True,
+              "description": "answer early once the screen says something new"}),
     "report": tool(
         "Writes down a finding, as a playtester would tell it: a press refused for no reason "
         "the screen gave, an order not followed, a mission waiting on something it never said. "
@@ -292,11 +297,14 @@ class Run:
         self.since_look = []
         return seen if full or not before else changes(seen, before)
 
-    def _wait(self, seconds=None, until=None, limit=play.WAIT_LIMIT):
-        self.match.wait(seconds=seconds, until=until, limit=limit)
+    def _wait(self, seconds=None, until=None, said=True):
+        self.match.wait(seconds=seconds, until=until, said=said)
         if not (self.dir / "start.png").exists() and self.match.now() >= FADED_IN:
             self._shot("start.png", "The start", must=False)
-        return self._look()
+        seen = self._look()
+        if getattr(self.match, "woken", False):
+            seen["woke"] = "said" if until is None else f"said, before {until}"
+        return seen
 
     def _report(self, finding, at=None):
         seen = shown(self.match._seen())
