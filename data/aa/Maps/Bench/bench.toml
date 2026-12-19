@@ -4,7 +4,7 @@
 #
 # `bench.rmp` is made from this with:
 #
-#     cargo run -p tgmake -- data/aa/Maps/Bench/bench.toml data/aa/Maps/Bench/bench.rmp
+#     cargo run -p tgmap --bin makemap -- data/aa/Maps/Bench/bench.toml data/aa/Maps/Bench/bench.rmp
 
 title = "Bench"
 description = "Two armies meet beside a pond."

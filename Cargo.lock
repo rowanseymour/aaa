@@ -6130,17 +6130,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tgmake"
-version = "0.1.0"
-dependencies = [
- "serde",
- "tgck",
- "tgdata",
- "tgmap",
- "toml",
-]
-
-[[package]]
 name = "tgmap"
 version = "0.1.0"
 dependencies = [
@@ -6148,6 +6137,7 @@ dependencies = [
  "serde",
  "tgck",
  "tgdata",
+ "toml",
 ]
 
 [[package]]
