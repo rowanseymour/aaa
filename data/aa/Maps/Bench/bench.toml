@@ -13,7 +13,7 @@ biome = "temperate_grassland"
 ground = "temperate_grass01"
 height = 4.0
 # Seconds of game time from the start to the end of the match.
-ends_after = 180.0
+ends_after = 30.0
 
 # The view looks across the map's diagonal, so the armies face each other
 # along it: the near one to the south-east, the far one to the north-west,

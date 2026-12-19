@@ -1,21 +1,19 @@
 #!/usr/bin/env python3
-"""Times a battle, for comparing how long the game takes before and after a
-change: the match on this project's bench map, whose own triggers send two
-armies at each other as it loads and end it at a set time, so every run
-plays the same battle. Prints how long its ticks took, from the file the
-game's --perf kept.
+"""Times a battle, for comparing how fast the game plays and draws before
+and after a change: the match on this project's bench map, whose own
+triggers send two armies at each other as it loads and end it at a set
+time, so every run plays the same battle. It plays in a window in real
+time and prints how fast frames came and how long ticks took, from the
+file the game's --perf kept.
 
-    tools/bench.py DATA [SECONDS] [--window | --tracy]
+    tools/bench.py DATA [SECONDS] [--tracy]
 
 It plays to the match's end, or only SECONDS of game time if given. With
-no window, it plays as fast as it can, timing the sim alone. With
---window, it plays in real time in a window, and also says how fast
-frames came. With
---tracy, it does that from a build for Tracy while Tracy's tracy-capture
-records it into target/bench.tracy, then lists the slowest frames and what
-took most of each, from tools/slowest_frames.py. Both Tracy tools come
-with the profiler, which has to be the version the game's tracy-client
-pairs with.
+--tracy, it plays a build for Tracy while Tracy's tracy-capture records
+it into target/bench.tracy, then lists the slowest frames and what took
+most of each, from tools/slowest_frames.py. Both Tracy tools come with
+the profiler, which has to be the version the game's tracy-client pairs
+with.
 """
 
 import argparse
@@ -37,9 +35,9 @@ MAP = "bench"
 # How many of the slowest parts of a tick the summary lists.
 SLOWEST = 10
 
-# Game seconds played between asking whether the match is over, which is
-# as long as it might play on past its end.
-STEP = 1
+# Real seconds between asking whether the match is over, which is as long
+# as it might play on past its end.
+POLL = 1
 
 TRACE = play.ROOT / "target/bench.tracy"
 
@@ -59,14 +57,14 @@ def rates(frames_ms):
             f"1% low {1000 * len(slowest) / sum(slowest):.1f}")
 
 
-def summary(lines, last, frames):
-    """Says how long the ticks in a --perf file's lines took up to a step,
-    for each copy of the match, and with frames, how long frames took."""
+def summary(lines, last):
+    """Says how long the frames in a --perf file's lines took, and the
+    ticks up to a step, for each copy of the match."""
     rows = [json.loads(line) for line in lines if line.strip()]
     ticks = [r for r in rows if "copy" in r and r["steps"] <= last]
     out = []
     begun = [r["frame"] for r in ticks if "frame" in r]
-    if frames and begun:
+    if begun:
         # A frame has a line for each tick it played, or one of its own.
         seen = {r["frame"]: r for r in rows
                 if min(begun) <= r.get("frame", -1) <= max(begun)}
@@ -100,11 +98,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("data")
     parser.add_argument("seconds", type=float, nargs="?")
-    shown = parser.add_mutually_exclusive_group()
-    shown.add_argument("--window", action="store_true", help="play in a window, in real time")
-    shown.add_argument("--tracy", action="store_true", help="as --window, recorded by Tracy")
+    parser.add_argument("--tracy", action="store_true", help="record it with Tracy")
     args = parser.parse_args()
-    window = args.window or args.tracy
     scratch = tempfile.mkdtemp(prefix="bench-")
     perf = os.path.join(scratch, "perf.jsonl")
     capture, log = None, os.path.join(scratch, "capture.log")
@@ -114,8 +109,8 @@ def main():
         TRACE.parent.mkdir(exist_ok=True)
         TRACE.unlink(missing_ok=True)
     try:
-        match = play.Match(MAP, data=os.path.abspath(args.data), seed=1, realtime=window,
-                           headless=not window, features=["tracy"] if args.tracy else [],
+        match = play.Match(MAP, data=os.path.abspath(args.data), seed=1, realtime=True,
+                           headless=False, features=["tracy"] if args.tracy else [],
                            args=["--perf", perf])
         if args.tracy:
             # Connecting before the game is listening fails its handshake.
@@ -129,10 +124,7 @@ def main():
             while not match.port.ask("outcome")["over"]:
                 if args.seconds is not None and match.now() >= args.seconds:
                     break
-                if window:
-                    time.sleep(1)
-                else:
-                    match.port.ask("advance", seconds=STEP)
+                time.sleep(POLL)
             last = match.record()["steps"]
         except (play.Failed, play.Ended):
             match.close()
@@ -152,9 +144,7 @@ def main():
         if capture:
             capture.kill()
         shutil.rmtree(scratch, ignore_errors=True)
-    # Its frames say nothing without a window, as advancing plays every
-    # tick in one.
-    print(summary(lines, last, frames=window))
+    print(summary(lines, last))
     if args.tracy:
         sys.stdout.flush()
         subprocess.run([sys.executable, "-I", play.ROOT / "tools/slowest_frames.py", TRACE])
