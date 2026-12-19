@@ -42,7 +42,7 @@ impl Said {
 }
 
 /// Something the screen said, and when, in game seconds.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub(crate) enum Heard {
     /// A line of the message log, with the id of what it's about, which
@@ -67,7 +67,7 @@ pub(crate) enum Heard {
 impl Heard {}
 
 /// An objective of the side played.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 pub(crate) struct Objective {
     pub(crate) name: String,
     /// active, completed or failed.
@@ -136,7 +136,7 @@ pub(crate) fn subtitle(said: &mut Said, at: f32, text: &str) {
 }
 
 /// What the screen tells the person playing.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 pub(crate) struct Look {
     pub(crate) time: f32,
     pub(crate) paused: bool,
@@ -162,7 +162,7 @@ pub(crate) struct Look {
 
 /// A tooltip's words: the button's name, what it does, rows such as its
 /// cost, the lines under them and why it can't be pressed.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 pub(crate) struct Tooltip {
     pub(crate) title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -286,7 +286,7 @@ fn selected(world: &World) -> Vec<u32> {
 }
 
 /// A building, organization or minimap marker the player knows of.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 pub(crate) struct Thing {
     /// mine, seen, known (as the fog shows it, last seen) or hidden.
     pub(crate) section: &'static str,

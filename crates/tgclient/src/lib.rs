@@ -71,6 +71,7 @@ mod leaving;
 mod loading;
 mod lobby;
 mod marks;
+mod mcp;
 mod menu;
 mod messages;
 mod minimap;
@@ -470,6 +471,7 @@ pub fn run(program: Program) -> ExitCode {
     let Some(Options {
         side,
         drive,
+        mcp: mcp_asked,
         screenshot,
         shot_after,
         headless,
@@ -496,13 +498,25 @@ pub fn run(program: Program) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let remote = match drive.map(drive::Remote::listen).transpose() {
-        Ok(r) => r,
-        Err(e) => {
+    let remote = (drive.is_some() || mcp_asked.is_some()).then(drive::Remote::new);
+    if let Some(remote) = &remote {
+        let served = drive
+            .map(|port| remote.listen(port))
+            .transpose()
+            .and_then(|_| {
+                let game = || drive::Game::new(program.name, remote);
+                match mcp_asked {
+                    Some(cli::Mcp::Stdio) => mcp::serve_stdio(game()),
+                    Some(cli::Mcp::Http(port)) => _ = mcp::serve_http(port, game())?,
+                    None => {}
+                }
+                Ok(())
+            });
+        if let Err(e) = served {
             eprintln!("{}: {e}", program.name);
             return ExitCode::FAILURE;
         }
-    };
+    }
     let perf = match perf.as_deref().map(perf::Recording::create).transpose() {
         Ok(p) => p,
         Err(e) => {
@@ -559,7 +573,7 @@ pub fn run(program: Program) -> ExitCode {
     // window or driven, neither takes nor changes: unless
     // given somewhere else to keep it, it keeps things in a folder of its
     // own for the run, so saving and loading still work.
-    let testing = windowless || drive.is_some();
+    let testing = windowless || remote.is_some();
     let scratch = (saved.is_none() && testing).then(|| saved::Scratch::new(program.name));
     let options: Option<std::path::PathBuf> = match (saved, &scratch) {
         (Some(path), _) => Some(path.into()),

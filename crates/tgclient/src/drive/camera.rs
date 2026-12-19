@@ -34,7 +34,7 @@ pub(crate) fn on_map(ground: &tgmap::Ground, [x, y]: [f32; 2]) -> Result<[f32; 2
 
 /// Where the camera points, how far it's zoomed in and whether the map's
 /// script is moving it.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
 pub(crate) struct View {
     pub(crate) at: [f32; 2],
     pub(crate) zoom: f32,

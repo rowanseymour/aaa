@@ -18,7 +18,7 @@ file of their own so the run leaves your settings and campaign progress alone:
 ./run.sh aa tutorial02 --headless --drive 4517 --options /tmp/drive/options.toml
 ```
 
-Add `--dev` for the cheats. `run.sh` builds the game and hands it the map and options, with the game folder from
+Add `--dev` for the cheats, on the port and over MCP alike. `run.sh` builds the game and hands it the map and options, with the game folder from
 `AA_INSTALL` (or `K2_INSTALL`) or `--data`. Run the built program (`target/release/aa`) with no
 arguments for every option it takes. Requests can be sent as soon as the port accepts a
 connection. The port isn't offered in a match another machine shares.
@@ -38,6 +38,22 @@ Some builds of `nc` need `-N` to finish once their input ends. A connection can 
 many requests. They're run in the order they arrive, each once the one before has finished, so
 a client that reads every answer before sending its next request always knows where the match
 stands.
+
+## Driving it over MCP
+
+The game also takes the same requests as [MCP](https://modelcontextprotocol.io) tools, one for
+each request, so an MCP client, such as a model's, can drive it. With `--mcp` alone it serves
+the client that started it on stdin and stdout, and ends when that client goes:
+
+```json
+{"mcpServers": {"aa": {"command": "target/release/aa",
+  "args": ["/path/to/Axis and Allies", "tutorial02", "--headless", "--mcp"]}}}
+```
+
+With a port, `--mcp 4518`, it serves a client attaching to it running, over HTTP at
+`http://127.0.0.1:4518/mcp`. [The MCP module](../crates/tgclient/src/drive/mcp.rs) says what
+a result holds, such as what the screen said since the call before, which the port sends as
+lines between replies.
 
 ## Finding your way
 

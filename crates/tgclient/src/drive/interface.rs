@@ -47,7 +47,7 @@ pub(crate) fn shot_taken(taken: On<Taken>, mut driver: ResMut<Driver>) {
 }
 
 /// A button on screen that can be pressed, as `ui` lists it.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
 pub(crate) struct UiButton {
     pub(crate) id: String,
     /// The current choice of its group, or switched on.
@@ -60,7 +60,7 @@ pub(crate) struct UiButton {
 
 /// What `ui` says: the buttons on screen, in reading order, and how many
 /// more have no id to press them by.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
 pub(crate) struct Ui {
     pub(crate) buttons: Vec<UiButton>,
     pub(crate) unnamed: usize,
