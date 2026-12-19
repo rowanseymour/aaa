@@ -824,6 +824,22 @@ If neither option works:
 '''
 
 [[topic.rule]]
+id = "blocked-beside-destination"
+tags = ["code"]
+text = '''
+A unit standing still beside a unit's destination, close enough that nobody could stand on it, never has that destination pulled back or given up: those are for buildings, scenery and tiles ([blocked-step](#blocked-step)), and a unit in the way is gone round ([unit-in-the-way](#unit-in-the-way)). Being near the destination doesn't end the move either, since arrival is judged only with no route left ([arrival-check](#arrival-check)). What ends it is that going round leaves the destination behind:
+- Going round takes the unit on in the way it was going, and past its temporary points it drives on along its destination's heading. The destination is dropped as passed the moment the unit is level with it or past it along that heading ([passed-points-skipped](#passed-points-skipped)): as it reaches a temporary point, or when its leg runs out as usual ([leg-end](#leg-end)).
+- With no route left it is judged. On a move that isn't exact (a member sent to its place among them, [exact-arrival-moves](#exact-arrival-moves)), within 0.5 of the destination it has arrived, wherever it ended up, and a member then faces its regiment's facing.
+- Further off, it plans again from where it stands ([replan-if-not-arrived](#replan-if-not-arrived)): on a move that isn't exact, straight at the destination, so it comes at it from the new side; on an exact one with the destination under 3 away, a short-range route, whose goal is moved back off the standing unit ([close-exact-destination](#close-exact-destination), [short-range-route](#short-range-route)). Either is a plan like any other, counted towards [plan-limit](#plan-limit), and after the third the move is given up ([unit-move-failure](#unit-move-failure)): it stays where it stopped, keeping its facing, and a member's regiment sends it to its place at most once more.
+- Where neither way round works, it does as [going-round](#going-round) has it: a unit standing still and not fighting, that it can't attack, while it isn't fighting itself, is driven through ([ignored-units](#ignored-units)) and the destination reached; otherwise it works out a short-range route.
+'''
+
+[[topic.rule]]
+id = "beside-destination-settles"
+tags = ["guess"]
+text = '''So two regiments stopped on the same spot settle within a few seconds. A soldier blocked 0.15 short of his place by a soldier of the other regiment standing 0.59 from it usually finds himself past the place after going round once, and has arrived if that left him within 0.5. Otherwise he comes at it again, and after one to three rounds in all he has arrived or given up. He never circles for long.'''
+
+[[topic.rule]]
 id = "short-range-route"
 tags = ["code", "data"]
 text = '''
@@ -972,7 +988,7 @@ text = '''If it hasn't arrived it plans again from where it stands and drives ag
 [[topic.rule]]
 id = "plan-limit"
 tags = ["code"]
-text = '''A move is planned at most 3 times; when a fourth would be needed the move is given up. The count starts again each time the unit finishes a stage of a chain of areas ([area-stages](#area-stages)), and when the aim of its move to a thing changes ([move-to-thing-aim](#move-to-thing-aim)); reaching the end of a route cut short ([tile-route-limit](#tile-route-limit)) isn't finishing a stage.'''
+text = '''A move is planned at most 3 times; when a fourth would be needed the move is given up. The count starts again each time the unit finishes a stage of a chain of areas ([area-stages](#area-stages)), and when the aim of its move to a thing changes ([move-to-thing-aim](#move-to-thing-aim)); reaching the end of a route cut short ([tile-route-limit](#tile-route-limit)) isn't finishing a stage. Going round isn't a plan: how a move kept going round a unit beside its destination ends is [blocked-beside-destination](#blocked-beside-destination).'''
 
 [[topic.rule]]
 id = "stopping-facing"
