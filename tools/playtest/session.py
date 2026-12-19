@@ -70,7 +70,7 @@ TOOLS = {
                    ["things", "target"], things=THINGS, target=PLACE),
     "order": tool(
         "Selects things and presses an order's action button by its command, such as guard "
-        "(the button action.guard), then clicks a target if given.",
+        "(the button action.guard), then clicks a target if given and the button waits for one.",
         ["action", "things"], action={"type": "string"}, things=THINGS, target=PLACE),
     "recruit": tool(
         "Has a building recruit a template from its Deploy menu, or deliver one to a place "
