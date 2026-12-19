@@ -7,6 +7,7 @@ schemas, how looks are cut down, and what a run leaves.
 import inspect
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -252,6 +253,21 @@ class Runs(unittest.TestCase):
 
 
 class Server(unittest.TestCase):
+    def test_it_finds_its_copy_in_the_sessions_worktree(self):
+        main = Path(tempfile.mkdtemp()).resolve() / "main"
+        served = main / "tools" / "playtest" / "server.py"
+        served.parent.mkdir(parents=True)
+        served.write_text("")
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+        for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "server"],
+                     ["worktree", "add", "-q", "../worktree"]):
+            subprocess.run([*git, "-C", main, *args], check=True)
+        worktree = main.parent / "worktree"
+        self.assertEqual(server.session_copy(served, worktree / "tools"),
+                         (worktree, worktree / "tools" / "playtest" / "server.py"))
+        self.assertIsNone(server.session_copy(served, main))
+        self.assertIsNone(server.session_copy(served, tempfile.mkdtemp()))
+
     def test_it_answers_mcp_requests(self):
         lines = [
             {"jsonrpc": "2.0", "id": 1, "method": "initialize",
