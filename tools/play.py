@@ -533,7 +533,8 @@ class Match:
     def _click_on(self, mouse, at, held=()):
         """Clicks a thing or place on the map, as a person would: a place
         where nothing stands, beside it if something does; a thing once
-        whatever's in the way has moved off it, waiting a little."""
+        whatever's in the way has moved off it, waiting a little; a marker
+        at its place."""
         held = list(held)
         if isinstance(at, (list, tuple)):
             x, y = at
@@ -549,6 +550,9 @@ class Match:
         found = self._things(at)
         if not found:
             raise Failed(f"the player knows of no {at}; a template names only the player's")
+        # A minimap marker has nothing on the map to click but its place.
+        if found[0]["kind"] == "marker":
+            return self._click_on(mouse, found[0]["at"], held)
         on = {"object": found[0]["id"]}
         blocked = None
 

@@ -92,6 +92,11 @@ impl Displays {
         }
     }
 
+    /// The panel that's up, if one is.
+    pub fn open(&self) -> Option<Panel> {
+        self.open
+    }
+
     pub fn is_open(&self, panel: Panel) -> bool {
         self.open == Some(panel)
     }

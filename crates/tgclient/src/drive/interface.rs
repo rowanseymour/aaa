@@ -167,6 +167,10 @@ impl Click {
         if crate::pointing::placed_out_of_view(world) {
             return Err(Refused::OutOfView);
         }
+        // A panel takes the click, whatever stands on the map beneath it.
+        if let Some(panel) = covered(world) {
+            return Err(Refused::Covered { panel });
+        }
         // The match may have ended while the screen settled.
         let (Some(&under), Some(sim)) = (
             world.get_resource::<crate::Focus>(),
@@ -205,6 +209,19 @@ impl Click {
         driver.settling = SETTLE_FRAMES;
         Ok(())
     }
+}
+
+/// What panel would take a click on the map, if one would: the display
+/// panel that's up, by the button that opens it, else `None` for one under
+/// the cursor.
+fn covered(world: &mut World) -> Option<Option<String>> {
+    use bevy::ecs::system::RunSystemOnce;
+    let up = (world.get_resource::<crate::displays::Displays>()).and_then(|d| d.open());
+    if let Some(panel) = up {
+        return Some(Some(panel.called().to_string()));
+    }
+    let under = world.run_system_once(|panels: crate::ui::Panels| panels.under_cursor());
+    under.unwrap_or(false).then_some(None)
 }
 
 /// The id of what the cursor's over, if it has one.
@@ -348,6 +365,48 @@ mod tests {
                 by: Some(3),
                 under: "organization squad 3 is".into()
             }
+        );
+    }
+
+    #[test]
+    fn a_click_a_panel_would_take_is_refused() {
+        let mut world = World::new();
+        world.insert_resource(crate::Sim(crate::orders::testing::fresh()));
+        world.insert_resource(crate::Local(Some(1)));
+        world.insert_resource(crate::Focus::Nothing);
+        world.init_resource::<Driver>();
+        world.spawn((
+            crate::ui::Blocks,
+            bevy::ui::RelativeCursorPosition {
+                cursor_over: true,
+                normalized: Some(Vec2::ZERO),
+            },
+            InheritedVisibility::VISIBLE,
+            bevy::ui::ComputedStackIndex(1),
+        ));
+        for lands in [Lands::Clear([10.0, 20.0]), Lands::On("squad".into())] {
+            let click = Click {
+                button: MouseButton::Left,
+                keys: Vec::new(),
+                lands,
+            };
+            assert_eq!(
+                click.press(&mut world),
+                Err(Refused::Covered { panel: None })
+            );
+        }
+        // A display panel that's up keeps every click off the map.
+        let log = crate::displays::Displays::showing(crate::displays::Panel::MessageLog);
+        world.insert_resource(log);
+        let click = Click {
+            button: MouseButton::Left,
+            keys: Vec::new(),
+            lands: Lands::Clear([10.0, 20.0]),
+        };
+        let refused = click.press(&mut world).unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            "panel.messages is open over the map; close it first"
         );
     }
 }

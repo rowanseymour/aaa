@@ -7,13 +7,15 @@ What a player knows going in. The rules behind each point are in `docs/spec`, wh
 
 - `look` lists what's yours (`mine`), others' things in sight (`seen`), and buildings the fog
   shows as last seen (`known`), each with its id and place in metres. Click things by id.
+  Among them are `marker`s, what the minimap marks with nothing on the map to click, such as
+  where an objective wants you: give one's id as a place to go.
 - What the screen says (messages, subtitles, objectives) comes in `said`. Tutorials and
   missions say what they want there, and often wait for you to press what they name, such as
   the message log's button (`panel.messages`).
 - Buttons are named for what they do. A dimmed one says why. Hover one to read its tooltip:
   name, cost, upkeep and what it's for.
-- An open panel, such as the message log, covers the map under it, so clicks there miss: close
-  it (`panel.close`) once you've read it.
+- While a panel such as the message log is up, the map takes no clicks: close it
+  (`panel.close`) once you've read it.
 - A mission can hand you things it placed: until it does, they show as neutral, but can still be
   selected.
 - Missions also give timed prompts, such as to retreat before a regiment routs. Wait in short
@@ -23,7 +25,8 @@ What a player knows going in. The rules behind each point are in `docs/spec`, wh
 
 - A button that asks for a place next, such as UNPACK, says so in `tip`: `order` with a target
   presses it and clicks there in one go.
-- A special operation is aimed at the ground: click beside the regiment it's for, not on it.
+- A special operation goes on what it's clicked on if it works on that, else on the ground
+  there.
 
 ## Money and supply
 

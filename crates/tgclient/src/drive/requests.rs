@@ -420,7 +420,7 @@ mod tests {
         };
         assert_eq!(
             reply(Err(blocked)),
-            r#"{"error":"not_clear","at":[10.0,20.0],"by":13392}"#
+            r#"{"error":"not_clear","at":[10.0,20.0],"by":13392,"under":"building usa_corps 13392 is"}"#
         );
         assert_eq!(reply(Ok("null".into())), r#"{"ok":null}"#);
     }

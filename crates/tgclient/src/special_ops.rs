@@ -430,7 +430,7 @@ fn clicked(
     Some(tgsim::Command::Operate {
         operation: i,
         at: to,
-        on,
+        on: sim.operation_catches(player, i, on),
     })
 }
 
@@ -668,8 +668,12 @@ pub(crate) mod tests {
             clicked(&sim, 1, 0, ground, crate::Focus::Nothing),
             operate([3.0, 4.0])
         );
-        // A building isn't an organization, so the click gives nothing.
-        assert_eq!(clicked(&sim, 1, 0, ground, crate::Focus::Building(0)), None);
+        // A building isn't an organization, so the click goes through to
+        // the ground.
+        assert_eq!(
+            clicked(&sim, 1, 0, ground, crate::Focus::Building(0)),
+            operate([3.0, 4.0])
+        );
         // On the minimap, what's under the cursor on the map plays no part.
         let minimap = crate::pointing::Pointing::Minimap([5.0, 6.0]);
         assert_eq!(

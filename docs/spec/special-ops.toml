@@ -134,7 +134,7 @@ title = "Using an operation"
 [[topic.rule]]
 id = "operation-ready"
 tags = ["code", "data"]
-text = '''An operation can be used when it has recharged and the side's experience is at least its `cost_faction_experience` (from `Templates/template_ability_special_op_aa.tgi`; equal is enough). Using it takes the cost from the side's experience at once. Experience can't go below 0 this way, since a side short of the cost can't use it.'''
+text = '''An operation can be used when it has recharged and the side's experience is at least its `cost_faction_experience` (from `Templates/template_ability_special_op_aa.tgi`; equal is enough). Using it takes the cost from the side's experience at once, as it's carried out, before anything it sends arrives: a Supply Drop's experience is gone while its plane is still on the way, and the [experience display](#experience-refresh) shows it at its next refresh. Experience can't go below 0 this way, since a side short of the cost can't use it.'''
 
 [[topic.rule]]
 id = "not-ready-refused"
@@ -200,11 +200,21 @@ id = "target-click"
 tags = ["code"]
 text = '''
 The click:
-- On a thing that matches the operation's `targets`, judged from the side's point of view (`+FRIEND +ORGANIZATION +ORG_TANK` for Armored Resupply: a friendly armour regiment), it's used on that thing.
-- On a thing that doesn't match, nothing is given.
-- On the ground (no thing under the cursor), it's used at the clicked point if the operation has an area or `target_location` (Supply Drop, whose `targets` is `NULL`, is always given this way). An operation with neither gives nothing.
+- While an operation is armed, the only things a click (or the cursor's hover) can pick are targetable ones its `targets` accept, judged from the side's point of view (`+FRIEND +ORGANIZATION +ORG_TANK` for Armored Resupply: a friendly armour regiment). As for any click, a seen or remembered picture counts, and a regiment's member stands for its regiment ([selection](selection.toml#what-click-selects)), so it's the regiment that has to match. Any other thing doesn't catch the click: it goes through to what lies beneath, a thing the operation accepts or the ground.
+- On a thing it accepts, it's used on that thing ([What an operation reaches](#what-an-operation-reaches)).
+- On the ground, it's used at the clicked point if the operation has an `area` or `volley_area` above 0 or `target_location`. An operation with none of these gives nothing.
 - Either way the cursor is disarmed by the click. A click that gives nothing spends nothing and shows no message.
 '''
+
+[[topic.rule]]
+id = "null-targets-accept-all"
+tags = ["code", "data"]
+text = '''An operation whose `targets` is `NULL` (empty text) accepts every thing: its own side's, an ally's or an enemy's, a regiment or a building alike. These are the summons and economy operations given by aiming (Supply Drop, Economic Aid, Military Gear Up, Lend Lease, Assembly Line, Rapid Deployment, Reorganization, Maskirovka, Panzer Hohle), so a click on any targetable thing gives them on that thing, and a click on the ground gives them at the clicked point. Supply Drop clicked on the player's own infantry regiment, as Tutorial 1 asks, goes to that regiment.'''
+
+[[topic.rule]]
+id = "clicked-thing-refused"
+tags = ["code"]
+text = '''Given onto a thing, an operation is called off, costing nothing, starting no recharge and showing no message, when that thing is no longer targetable by the time it's carried out, or is disabled (a building brought to 0 health without being destroyed, [combat](combat.toml#death)) and the operation has no healing effect. So Supply Drop clicked on a disabled building does nothing, where a click on the ground beside it works.'''
 
 [[topic.rule]]
 id = "checks-repeated"
@@ -217,7 +227,7 @@ title = "What an operation reaches"
 [[topic.rule]]
 id = "operation-centre"
 tags = ["code", "data"]
-text = '''An operation works around its centre: the clicked point, or the clicked thing's centre when the click lands on a thing that matches its `targets`. `range` plays no part: an operation can be given anywhere on the map (a trigger's use is different, [triggers](triggers.toml#ability-used-by-kingdom)).'''
+text = '''An operation works around its centre: the clicked point on the ground, or, given onto a thing, that thing's position. A regiment's is [its own position](movement.toml#regiment-position), which follows its leader, except that an unpacked Division HQ regiment's is its HQ building's. `range` plays no part: an operation can be given anywhere on the map (a trigger's use is different, [triggers](triggers.toml#ability-used-by-kingdom)).'''
 
 [[topic.rule]]
 id = "target-matching"
@@ -490,7 +500,7 @@ text = '''All recharge in 300 seconds. The three Carpet Bombs differ only in the
 [[topic.rule]]
 id = "strike-aiming"
 tags = ["code", "data"]
-text = '''Aiming: at a point on the ground, or at a thing matching `targets` (`+ACTOR -ORGANIZATION -AIR`; the Atomic Bomb without `-AIR`): any unit or building, the user's own included, but not an aircraft for the first three.'''
+text = '''Aiming: at a point on the ground, or at a thing matching `targets` (`+ACTOR -ORGANIZATION -AIR`; the Atomic Bomb without `-AIR`): a building or a unit in no regiment, the user's own included, but not an aircraft for the first three. A regiment doesn't match, so a click on one of its units goes through to the ground beneath ([target-click](#target-click)).'''
 
 [[topic.rule]]
 id = "strike-landing-time"
@@ -579,7 +589,7 @@ text = '''What's summoned belongs to the side that used the operation. It costs 
 [[topic.rule]]
 id = "summon-placement"
 tags = ["code"]
-text = '''It's placed at the aimed point, facing the map's default direction (0, −1). It keeps that facing wherever the search below moves it, and its shape is tested for room at that facing.'''
+text = '''It's placed at the operation's [centre](#operation-centre), facing the map's default direction (0, −1). It keeps that facing wherever the search below moves it, and its shape is tested for room at that facing.'''
 
 [[topic.rule]]
 id = "ethereal-placement"

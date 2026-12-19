@@ -41,16 +41,18 @@ pub enum Refused {
     NotClear {
         at: [f32; 2],
         by: Option<u32>,
-        #[serde(skip)]
         under: String,
     },
     /// Something other than the thing clicked is under the cursor.
     NotUnderCursor {
         thing: String,
         by: Option<u32>,
-        #[serde(skip)]
         under: String,
     },
+    /// A panel would take the click meant for the map: the display panel
+    /// that's up, by the button that opens it, which keeps the map from
+    /// clicks, or else one under the cursor.
+    Covered { panel: Option<String> },
     /// The cursor is off the screen.
     OutOfView,
     /// The player knows of no such thing.
@@ -82,6 +84,12 @@ impl std::fmt::Display for Refused {
             } => write!(f, "{x} {y} isn't clear: {under}"),
             Refused::NotUnderCursor { thing, under, .. } => {
                 write!(f, "{thing} isn't under the cursor: {under}")
+            }
+            Refused::Covered { panel: Some(panel) } => {
+                write!(f, "{panel} is open over the map; close it first")
+            }
+            Refused::Covered { panel: None } => {
+                write!(f, "a panel covers the map there")
             }
             Refused::OutOfView => write!(f, "the cursor is out of view; lookat it first"),
             Refused::Unknown { thing } => write!(f, "the player knows of no {thing}"),

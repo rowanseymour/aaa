@@ -143,7 +143,7 @@ title = "Supply Drop crates"
 [[topic.rule]]
 id = "supply-drop-operation"
 tags = ["code", "data"]
-text = '''The Supply Drop special operation (`<nation>_supply_drop`: 400 faction experience, 600 seconds to recharge) is aimed at a point on the ground. The nation's transport aircraft flies in and releases one crate (`<nation>_provisions`), which comes down by parachute and lands at the point, or at the nearest clear spot to it.'''
+text = '''The Supply Drop special operation (`<nation>_supply_drop`: 400 faction experience, 600 seconds to recharge) is aimed at a point on the ground, or at any thing a click can pick, a regiment of either side or a building included ([special operations](special-ops.toml#null-targets-accept-all)). The nation's transport aircraft flies in and releases one crate (`<nation>_provisions`), which comes down by parachute and lands at the point (for a regiment, the regiment's position), or at the nearest clear spot to it. A regiment's leader usually stands on its position, so a drop on a regiment lands just beside it.'''
 
 [[topic.rule]]
 id = "supply-drop-aim"
@@ -558,7 +558,7 @@ Three special operations give supply directly:
 id = "resupply-op-targets"
 tags = ["code", "data"]
 text = '''
-Each is aimed at a point on the ground and works on regiments of the user's own side or an ally's within 15 of it, at most 4 of them, the nearest to the point first. Artillery and HQ regiments are in none of the three classes, so no operation works on them; nor on lone units, ships, aircraft or buildings.
+Each is aimed at a point on the ground, or at a regiment it works on (centred on that regiment, [special operations](special-ops.toml#operation-centre)), and works on regiments of the user's own side or an ally's within 15 of it, at most 4 of them, the nearest to the point first. Artillery and HQ regiments are in none of the three classes, so no operation works on them; nor on lone units, ships, aircraft or buildings.
 - The class is the regiment's own property: `org_infantry` (`AAOrganizationInfantry`, `AAOrganizationParatrooper`, `AAOrganizationEngineer`), `org_mechanized` (`AAOrganizationMobile`) or `org_tank` (`AAOrganizationArmor`).
 - The distance is from the point to the regiment's own position (its leader's, as for the zone test), not to its nearest member: where the other members stand doesn't matter. The regiment has a `soft_radius` of 1 and that is allowed for, so it's caught when the distance is 16 or less; exactly 16 is in.
 - When more than 4 are caught, the 4 whose positions are nearest the point are taken, by that same centre-to-point distance without the radius.

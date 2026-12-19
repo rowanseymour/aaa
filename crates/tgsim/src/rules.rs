@@ -216,6 +216,9 @@ pub struct Rules {
     /// How far each of `operations` reaches from where it's used, by id,
     /// which counts only when a trigger uses one.
     pub operation_ranges: HashMap<Id, f32>,
+    /// What a click can give each of `operations` on, by id; one missing
+    /// takes anything.
+    pub operation_targets: HashMap<Id, tgdata::Targets>,
     /// What those operations drop, by template, each standing anywhere and
     /// owned by nobody.
     pub drops: HashMap<Id, tgmap::Building>,
@@ -422,6 +425,7 @@ impl Default for Rules {
             difficulty: None,
             operations: HashMap::new(),
             operation_ranges: HashMap::new(),
+            operation_targets: HashMap::new(),
             drops: HashMap::new(),
             markers: HashMap::new(),
             buildable: HashMap::new(),

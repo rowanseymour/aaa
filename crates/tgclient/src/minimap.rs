@@ -688,11 +688,10 @@ pub fn update(
         }
     }
     minimap.props = sim.0.props.len();
+    minimap.see_props(&sim.0, &fog);
     if minimap.marks_clock.due(now) {
         blink(&mut minimap.blips);
-        let mut seen_props = std::mem::take(&mut minimap.seen_props);
-        minimap.marks = take_marks(minimap, &mut seen_props, &sim.0, &fog, local.0, &selection);
-        minimap.seen_props = seen_props;
+        minimap.marks = take_marks(minimap, &sim.0, &fog, local.0, &selection);
         redrawn = true;
     }
     let warn = minimap.marks_clock.first_half(now);
@@ -774,7 +773,6 @@ fn radius(shape: Shape) -> f32 {
 /// things, each taking the pixels it outranks.
 fn take_marks(
     minimap: &Minimap,
-    seen_props: &mut Vec<bool>,
     sim: &tgsim::World,
     fog: &crate::fog::Fog,
     local: Option<u32>,
@@ -878,15 +876,8 @@ fn take_marks(
     }
     // Props with icons, such as objective markers, are marked whoever's
     // they are, as last seen.
-    seen_props.resize(sim.props.len(), false);
     for (p, prop) in sim.props.iter().enumerate() {
-        let marked = minimap.icons.contains_key(&prop.template);
-        if prop.gone || !marked || !minimap.radar.contains(&prop.template) {
-            continue;
-        }
-        let seen = &mut seen_props[p];
-        *seen |= revealed || fog.at(prop.position) == tgsim::Seen::Visible;
-        if *seen {
+        if minimap.seen_props.get(p) == Some(&true) && minimap.marks_prop(prop) {
             let ink = Ink {
                 rgb: neutral,
                 warning: None,
@@ -1338,6 +1329,35 @@ fn spot(size: f32, over: Option<Vec2>) -> Spot {
 }
 
 impl Minimap {
+    /// The props it marks, such as objective markers, by index into the
+    /// sim's: each it has an icon for and has seen, as it last drew them.
+    pub(crate) fn marked_props<'a>(
+        &'a self,
+        sim: &'a tgsim::World,
+    ) -> impl Iterator<Item = usize> + 'a {
+        (self.seen_props.iter().enumerate())
+            .filter(|&(p, &seen)| seen && sim.props.get(p).is_some_and(|o| self.marks_prop(o)))
+            .map(|(p, _)| p)
+    }
+
+    /// Whether it marks `prop`, once seen: one with an icon that's on
+    /// the radar, still on the map.
+    fn marks_prop(&self, prop: &tgsim::Prop) -> bool {
+        !prop.gone && self.icons.contains_key(&prop.template) && self.radar.contains(&prop.template)
+    }
+
+    /// Notes each prop it marks that's in sight now, every frame rather
+    /// than as the marks are redrawn, so one only glimpsed is kept.
+    fn see_props(&mut self, sim: &tgsim::World, fog: &crate::fog::Fog) {
+        self.seen_props.resize(sim.props.len(), false);
+        for (p, prop) in sim.props.iter().enumerate() {
+            let seen = self.revealed || fog.at(prop.position) == tgsim::Seen::Visible;
+            if seen && self.marks_prop(prop) {
+                self.seen_props[p] = true;
+            }
+        }
+    }
+
     /// The map drawn as it's shown, for a node to show it in.
     pub fn view(&self) -> impl Bundle {
         (
