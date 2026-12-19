@@ -57,6 +57,10 @@ STEP = 0.5
 MIN_STEP = 0.1
 # Game seconds a request waits for the match to show it was done.
 SHOWN_WITHIN = 5
+# Game seconds played after a click that changes what's selected, as a
+# person takes at least that before their next click: the map's triggers
+# see the selection only once a tick has passed.
+CLICK_GAP = MIN_STEP
 # Game seconds `wait` allows for what it waits on unless told otherwise.
 WAIT_LIMIT = 60
 # Game seconds something of the player's that's moving stays in one place
@@ -236,10 +240,13 @@ class Match:
         Answers with the ids selected."""
         if not things:
             raise Failed("select what?")
+        before = self._seen()["selected"]
         self._click_on("left", things[0])
         for other in things[1:]:
             self._click_on("left", other, held=["shift"])
         selected = self._seen()["selected"]
+        if selected != before:
+            self._play_on(CLICK_GAP, lambda: False, None)
         if not selected:
             raise Failed(f"clicking {' '.join(map(str, things))} selected nothing")
         missed = [t for t in things if ident(t) is not None and ident(t) not in selected]
@@ -272,6 +279,10 @@ class Match:
         self._back_out(button)
         before = self._showing(selected)
         self._press(button)
+        if target is not None and not self._seen().get("aiming"):
+            self._play_on(SHOWN_WITHIN, lambda: self._showing(selected) != before, None)
+            raise Failed(f"{button} takes no target: it was given at once, "
+                         f"and {target} wasn't clicked")
         if target is None:
             self._play_on(SHOWN_WITHIN, lambda: self._showing(selected) != before,
                           f"nothing showed of {button} on {' '.join(map(str, selected))}")
@@ -321,7 +332,10 @@ class Match:
     def click(self, at, button="left", held=None):
         """Clicks the map at a place or thing with a mouse button, "left" or
         "right", with keys held, such as "shift" or "ctrl"."""
+        before = self._seen()["selected"]
         self._click_on(button, at, held=[held] if held else [])
+        if self._seen()["selected"] != before:
+            self._play_on(CLICK_GAP, lambda: False, None)
 
     def press(self, button, mouse="left"):
         """Presses a button on screen, by the id look lists it by, failing

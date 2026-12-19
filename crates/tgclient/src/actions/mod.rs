@@ -266,6 +266,20 @@ impl Page {
             _ => None,
         }
     }
+
+    /// Whether it's waiting for a click on the map.
+    pub fn aiming(self) -> bool {
+        matches!(
+            self,
+            Page::Aiming(_)
+                | Page::Rally
+                | Page::AirAttack
+                | Page::AirRecon
+                | Page::Delivering(_)
+                | Page::Placing(_)
+                | Page::Flaring(..)
+        )
+    }
 }
 
 /// Whom the team commands are for.
@@ -394,16 +408,7 @@ pub struct Face {
 pub struct Refusal(Option<(usize, tgsim::Refused)>);
 
 pub fn aiming(page: Res<Page>) -> bool {
-    matches!(
-        *page,
-        Page::Aiming(_)
-            | Page::Rally
-            | Page::AirAttack
-            | Page::AirRecon
-            | Page::Delivering(_)
-            | Page::Placing(_)
-            | Page::Flaring(..)
-    )
+    page.aiming()
 }
 
 /// Goes back to the orders on Escape, and when what the page is for is

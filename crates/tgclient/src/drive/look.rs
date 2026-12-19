@@ -153,6 +153,10 @@ pub(crate) struct Look {
     /// button's, or any other part's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) tip: Option<Tooltip>,
+    /// Whether a button pressed is waiting for a click on the map, as the
+    /// cursor shows.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) aiming: bool,
     pub(crate) things: Vec<Thing>,
 }
 
@@ -229,6 +233,10 @@ impl Look {
                 .or_else(|| Some((None, crate::ui::tooltip_words(world)?)))
                 .and_then(Tooltip::hinted),
         };
+        let page = world.get_resource::<crate::actions::Page>().copied();
+        let armed =
+            (world.get_resource::<crate::special_ops::Armed>()).is_some_and(|a| a.0.is_some());
+        let aiming = armed || page.is_some_and(crate::actions::Page::aiming);
         Ok(Look {
             time,
             paused,
@@ -239,6 +247,7 @@ impl Look {
             selected,
             buttons,
             tip,
+            aiming,
             things: things(world, hidden),
         })
     }
