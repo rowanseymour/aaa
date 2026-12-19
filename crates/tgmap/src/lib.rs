@@ -5,6 +5,7 @@ mod areas;
 mod buildings;
 mod cameras;
 mod cutting;
+pub mod described;
 #[cfg(test)]
 mod fixtures;
 pub mod generator;

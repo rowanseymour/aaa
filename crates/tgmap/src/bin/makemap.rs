@@ -2,7 +2,7 @@
 
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: tgmake <description.toml> <map.rmp>
+const USAGE: &str = "usage: makemap <description.toml> <map.rmp>
 
 Makes the map a description says, every section written from it alone.";
 
@@ -14,7 +14,7 @@ fn main() -> ExitCode {
     };
     let made = std::fs::read_to_string(from)
         .map_err(|e| e.to_string())
-        .and_then(|text| tgmake::Description::parse(&text))
+        .and_then(|text| tgmap::described::Description::parse(&text))
         .and_then(|d| d.make())
         .and_then(|map| map.save(to).map_err(|e| e.to_string()));
     match made {

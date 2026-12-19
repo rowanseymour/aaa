@@ -1372,6 +1372,12 @@ impl Minimap {
         spot(self.size, over(views))
     }
 
+    /// Where `at` on the map falls across the minimap's node, -0.5 to 0.5
+    /// from its centre each way.
+    pub(crate) fn across(&self, at: [f32; 2]) -> Vec2 {
+        to_image(self.size, at) - 0.5
+    }
+
     /// How far from a click on the minimap a unit may be and still be
     /// clicked, in world units: a little past the edge of its mark.
     pub fn reach(&self) -> f32 {
@@ -1436,6 +1442,10 @@ mod tests {
         // The node's corner, outside the disc.
         assert_eq!(at(0.45, 0.45), Spot::Off);
         assert_eq!(spot(10.0, None), Spot::Off);
+        // A place on the map is found where it falls across the node.
+        let back = |p: [f32; 2]| spot(10.0, Some(to_image(10.0, p) - 0.5));
+        assert_eq!(back([3.0, 7.0]), Spot::At([3.0, 7.0]));
+        assert_eq!(back([10.0, 0.0]), Spot::At([10.0, 0.0]));
     }
 
     #[test]

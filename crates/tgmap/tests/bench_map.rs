@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use tgdata::GameData;
-use tgmake::Description;
+use tgmap::described::Description;
 use tgmap::{Map, Recruits};
 
 /// The map's archive path, as the game finds it among this project's data.
@@ -29,7 +29,7 @@ fn the_bench_map_is_made_from_its_description() {
     let saved = std::fs::read(data().join("aa").join(MAP)).unwrap();
     assert!(
         made() == saved,
-        "{MAP} isn't what its description makes: run tgmake on it again"
+        "{MAP} isn't what its description makes: run makemap on it again"
     );
 }
 

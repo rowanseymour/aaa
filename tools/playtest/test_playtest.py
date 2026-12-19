@@ -118,6 +118,24 @@ class Schemas(unittest.TestCase):
         self.assertEqual(offered, play.REQUESTS - {"record"})
 
 
+class Clicks(unittest.TestCase):
+    def test_a_click_on_the_minimap_is_where_it_draws_a_place_or_thing(self):
+        match = object.__new__(play.Match)
+        asked = []
+        match.port = type("Port", (), {"ask": lambda _, r, **f: asked.append((r, f))})()
+        match._seen = lambda: {"things": [thing(2, [50.0, 60.0])], "selected": []}
+        match.click([5, 6], on="minimap")
+        match.click(2, button="right", held="shift", on="minimap")
+        self.assertEqual(asked, [
+            ("click", {"mouse": "left", "held": [], "on": {"minimap": [5, 6]}}),
+            ("click", {"mouse": "right", "held": ["shift"], "on": {"minimap": [50.0, 60.0]}}),
+        ])
+        with self.assertRaises(play.Failed):
+            match.click(3, on="minimap")
+        with self.assertRaises(play.Failed):
+            match.click([5, 6], on="sky")
+
+
 class Looks(unittest.TestCase):
     def test_a_look_is_rounded_and_has_only_what_the_game_said(self):
         seen = shown({"time": 1.234, "things": [thing(1, [10.04, 20.06], mine=True)],

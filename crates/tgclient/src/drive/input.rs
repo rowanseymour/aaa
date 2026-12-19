@@ -91,7 +91,10 @@ impl std::fmt::Display for Refused {
             Refused::Covered { panel: None } => {
                 write!(f, "a panel covers the map there")
             }
-            Refused::OutOfView => write!(f, "the cursor is out of view; lookat it first"),
+            Refused::OutOfView => write!(
+                f,
+                "the cursor is out of view; click the minimap there first"
+            ),
             Refused::Unknown { thing } => write!(f, "the player knows of no {thing}"),
             Refused::NotInMatch => write!(f, "only during a match"),
             Refused::Shared => write!(f, "only in a match no other machine shares"),

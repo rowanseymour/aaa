@@ -334,14 +334,23 @@ class Match:
         self.select([building])
         self._choose("action.research", slug(technology))
 
-    def click(self, at, button="left", held=None):
+    def click(self, at, button="left", held=None, on="map"):
         """Clicks the map at a place or thing with a mouse button, "left" or
-        "right", with keys held, such as "shift" or "ctrl"."""
+        "right", with keys held, such as "shift" or "ctrl"; or, on
+        "minimap", the minimap where it draws that place or thing, which
+        moves the view there, or gives the order being aimed there. While
+        aiming, a left click fails if it isn't taken."""
+        held = [held] if held else []
+        if on not in ("map", "minimap"):
+            raise Failed(f"a click is on the map or the minimap, not {on!r}")
         seen = self._seen()
-        self._click_on(button, at, held=[held] if held else [])
+        if on == "minimap":
+            self.port.ask("click", mouse=button, held=held, on={"minimap": self._place(at)})
+        else:
+            self._click_on(button, at, held=held)
         if seen.get("aiming") and button == "left" and not held:
             self._taken(at, seen)
-        if self._seen()["selected"] != seen["selected"]:
+        if on == "map" and self._seen()["selected"] != seen["selected"]:
             self._play_on(CLICK_GAP, lambda: False, None)
 
     def press(self, button, mouse="left"):
@@ -627,6 +636,15 @@ class Match:
         tip = (after.get("tip") or (seen or {}).get("tip") or {}).get("title")
         raise Failed(f"the click at {at} wasn't taken: still aiming"
                      + (f" ({tip})" if tip else ""))
+
+    def _place(self, at):
+        """Where a place or thing is, as [x, y]."""
+        if isinstance(at, (list, tuple)):
+            return list(at)
+        found = self._things(at)
+        if not found:
+            raise Failed(f"the player knows of no {at}; a template names only the player's")
+        return found[0]["at"]
 
     def _buttons(self):
         """The buttons on screen, by id, each with why it's dimmed or None."""
