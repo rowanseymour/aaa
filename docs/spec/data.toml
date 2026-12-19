@@ -174,13 +174,28 @@ A section written inside a definition, where the enclosing section's template ha
 '''
 
 [[topic.rule]]
+id = "template-must-be-loaded"
+tags = ["code", "data"]
+text = '''A block can take only from a template that is already loaded when its `Template=` or `Inherit=` is read: one defined higher up in its own file, or one still loaded from a file read before it ([how long templates last](#template-lifetime)). Naming any other, whether it's defined lower down in the same file or in a file that loads later (one of nothing but templates included), is a load error that [rejects the whole file](#rejected-file-defines-nothing). Later files never make a template visible to an earlier one. Every kind of block is treated alike, computer-player profiles (`SAI`) and scoring blocks as much as things and properties, since what a block's template gives it is settled as its file is read, before the game looks at what kind of block it is. The order that counts is the order files load: the [`index*.lst` lists](#index-lists) for the data load, preceded by the [interface lists](#interface-files-stay-loaded). The shipped lists put every template file before the files that use it (`Templates/template_sai*.tgi` before `SAI/*.tgi`, `Templates/template_scoring.tgi` before `Scoring/*.tgi`), and no shipped file names a template that isn't loaded yet.'''
+
+[[topic.rule]]
 id = "template-lifetime"
-tags = ["code", "guess"]
-text = '''A `[Template]` lasts only as long as its file stays loaded. A file that holds any definitions (things, terrains and the like) is let go once read, and its templates go with it; a file of nothing but templates stays loaded for the rest of the data load, so its templates serve every file after it. That files let go are dropped at once, not kept in a cache, is inferred from the shipped data loading cleanly.'''
+tags = ["code"]
+text = '''A `[Template]` lasts only as long as its file stays loaded. In the data load, a file that holds any definitions (things, terrains and the like) is let go once read, and its templates go with it; a file of nothing but templates stays loaded until every `index*.lst` has been read, so its templates serve every file after it in the data load, and then goes too. Files read after the data load can't use them.'''
+
+[[topic.rule]]
+id = "template-dropped-at-once"
+tags = ["guess"]
+text = '''A file let go is dropped at once, not kept in a cache, so its templates are gone before the next file is read. This is inferred from the shipped data loading cleanly ([same-template-two-files](#same-template-two-files)).'''
+
+[[topic.rule]]
+id = "interface-files-stay-loaded"
+tags = ["code", "game", "data"]
+text = '''The interface's layout files load before the data load, from four lists that app settings name, in this order: `InterfaceSharedTemplates`, `InterfaceEditorTemplates`, `InterfaceGameTemplates`, `InterfaceMenuTemplates` (stock `UI/shared.lst`, `UI/editor.lst`, `UI/game.lst`, `UI/menus.lst`). Each list is read like an `index*.lst`, top to bottom, a list named inside it read where it's named. Every file they name stays loaded for the whole run, whether or not it holds definitions, so its templates serve every later file in those lists and every file of the data load. Each of the four stock lists names `Templates/ui_templates.lst` first; naming a file again in a later list loads cleanly, without reading it again as a [template redefinition](#template-redefined).'''
 
 [[topic.rule]]
 id = "same-template-two-files"
-tags = ["code", "guess"]
+tags = ["data"]
 text = '''So the same template name in two files that both hold definitions is no conflict: each file uses its own. In shipped data `AAUSAAttackBattleShipBombard` (in `usa_battleship.tgi` and the cutscene's `hires_usa_battleship_texas.tgi`) and `AARUSRegimentParatrooper` (in `regiment_rus_paratrooper.tgi` and `_heavy.tgi`) are of this kind, and each file's things take that file's version.'''
 
 [[topic.rule]]
@@ -258,6 +273,21 @@ How a value is written decides its kind, whatever field it's for:
 
 A line that names its type (`float x = 2`) gives the value that type instead, or is a load error rejecting the file when the value can't be one.
 '''
+
+[[topic.rule]]
+id = "typed-true-false"
+tags = ["code"]
+text = '''A line typed `bool`, `flag` or `boolean` (`flag CameraRotate = false`) takes only `true` or `false`, in any case, so `TRUE` and `True` are accepted. `1` or `0` there is a load error that [rejects the whole file](#rejected-file-defines-nothing). An untyped line takes `1` and `0` as whole numbers instead, which a true/false field reads as true for any number but 0 ([reading-across-kinds](#reading-across-kinds)), or as true/false outright under a template that holds true/false there ([text-into-template-number](#text-into-template-number)). This is the same in every data file: interface layouts, fonts (a font's `bold`), widgets (`visible`) and settings files alike.'''
+
+[[topic.rule]]
+id = "settings-value-kinds"
+tags = ["code"]
+text = '''Each setting the game itself defines has a kind of its own: on/off, whole number, number with a fraction, text or point. A settings file (`AVars*.tgi`, `UVars*.tgi`, `Game/SVars*.tgi`) that gives such a setting a number or true/false of another kind still sets it, converted to the setting's kind, and only reports the mismatch in the log: a number for an on/off setting turns it on unless it's 0, so untyped `CameraRotate = 1` turns camera rotation on, and true/false for a number setting gives 1 or 0. This holds only where the file may change the setting at all: a setting the game fixes in its own code isn't changed by any file (the log reports the attempt), and the player's own `User/UVars.tgi` changes only the settings kept between runs. A setting the game doesn't define takes the kind its first value has.'''
+
+[[topic.rule]]
+id = "words-ignore-case"
+tags = ["code"]
+text = '''A field that takes one of a set of words (an effect command's `type`, such as `CREATE_RFX`; a position such as `MAP_CENTER`; an ability effect's `type`, such as `MAIN_DAMAGE`; an interface part's `when` or a texture's `filtering_type`) matches the word ignoring ASCII letter case, so `main_damage` and `Main_Damage` are `MAIN_DAMAGE`. Letters outside A to Z (accented ones) must match exactly. Every such field reads its word the same way. The exceptions are two special words, matched exactly as written: `this` in a random map group's `search_relative_group_ids` and `search_relative_kingdom_ids`, and `none` as a company template's unit.'''
 
 [[topic.rule]]
 id = "reading-across-kinds"

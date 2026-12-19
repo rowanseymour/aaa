@@ -1241,10 +1241,8 @@ impl GameData {
     /// The computer player profiles of `ids` that are defined, with their
     /// moods.
     pub fn profiles<'a>(&self, ids: impl IntoIterator<Item = &'a Id>) -> Vec<Profile> {
-        let mut files =
+        let files =
             self.parse_tgis(|n| n.starts_with("sai/") || n.starts_with("templates/template_sai"));
-        // The templates first, so that every profile sees them.
-        files.sort_by_key(|(n, _)| !crate::starts_with_ignore_case(n, "templates/"));
         let files = scoped(&files);
         let sends_air_attacks = self.svar_or(|v| v.use_air_attacks, true);
         let stops_when_lost = self.svar_or(|v| v.disable_sai_when_game_lost, true);

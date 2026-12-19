@@ -482,7 +482,7 @@ fn widget(block: &tgi::Block, templates: &tgi::Templates) -> Option<Widget> {
     Some(Widget {
         name: Id::from(block.kind().unwrap_or("")),
         kind: value(block, "type"),
-        visible: value(block, "visible").is_none_or(|v| !v.eq_ignore_ascii_case("false")),
+        visible: value(block, "visible").is_none_or(|v| tgi::parse_bool(&v) != Some(false)),
         view,
         parts,
         children,
@@ -694,5 +694,18 @@ mod tests {
              \t\t[Decal Template=DecalVE]\n\t\ttexture = no.png\n\t}\n}\n",
         );
         assert_eq!(read[0].resting(), ["border.png", "icon.png"]);
+    }
+
+    #[test]
+    fn a_widget_s_visibility_may_be_written_as_a_number() {
+        let read = widgets(
+            "[Shown Inherit=Widget]\n{\n\tvisible = 1\n}\n\
+             [Hidden Inherit=Widget]\n{\n\tvisible = 0\n}\n\
+             [Plain Inherit=Widget]\n{\n\tvisible = FALSE\n}\n",
+        );
+        assert_eq!(
+            read.iter().map(|w| w.visible).collect::<Vec<_>>(),
+            [true, false, false]
+        );
     }
 }
