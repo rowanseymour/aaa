@@ -276,12 +276,13 @@ fn selected(world: &World) -> Vec<u32> {
     }
 }
 
-/// A building or organization the player knows of.
+/// A building, organization or minimap marker the player knows of.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct Thing {
     /// mine, seen, known (as the fog shows it, last seen) or hidden.
     pub(crate) section: &'static str,
-    /// building or organization.
+    /// building, organization or marker: a mark on the minimap with
+    /// nothing on the map to click, such as an objective's.
     pub(crate) kind: &'static str,
     pub(crate) template: String,
     pub(crate) id: u32,
@@ -309,8 +310,8 @@ pub(crate) fn knows(world: &World, id: u32) -> bool {
 }
 
 /// Each building and organization the player knows of: theirs, then
-/// others' in sight, then the buildings the fog shows as they were last
-/// seen; and with `hidden`, the rest.
+/// others' in sight with what the minimap marks, then the buildings the
+/// fog shows as they were last seen; and with `hidden`, the rest.
 fn things(world: &World, hidden: bool) -> Vec<Thing> {
     let sim = &world.resource::<Sim>().0;
     let player = world.resource::<Local>().0;
@@ -362,6 +363,24 @@ fn things(world: &World, hidden: bool) -> Vec<Thing> {
             Shows::Hidden if hidden => unseen.push(thing("hidden", health, building.owner)),
             Shows::Hidden => {}
         }
+    }
+    // What the minimap marks of the rest is in sight as it's drawn there.
+    let minimap = world.get_resource::<crate::minimap::Minimap>();
+    for p in minimap.into_iter().flat_map(|m| m.marked_props(sim)) {
+        let prop = &sim.props[p];
+        seen.push(Thing {
+            section: "seen",
+            kind: "marker",
+            template: prop.template.to_string(),
+            id: prop.id,
+            kingdom: prop.owner.unwrap_or_default(),
+            at: prop.position,
+            units: None,
+            health: 1.0,
+            moving: false,
+            last_seen: None,
+            relation: None,
+        });
     }
     for r in 0..sim.organizations.len() {
         if sim.destroyed(r) || scenery.is_some_and(|s| s.unpickable(sim, r)) {
