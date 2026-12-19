@@ -71,6 +71,8 @@ STUCK_AFTER = 60
 # the place itself, then a ring around it, then a wider one.
 BESIDE = [(0, 0)] + [(round(r * math.cos(a * math.pi / 4), 1), round(r * math.sin(a * math.pi / 4), 1))
                      for r in (3, 6) for a in range(8)]
+# Real seconds a mission that's over is given to show its debriefing.
+DEBRIEF_WAIT = 30
 # How many lines of the game's log are shown when it ends unasked.
 LOG_SHOWN = 20
 
@@ -447,12 +449,29 @@ class Match:
         said = ", ".join(f'"{k["name"]}" ({k["id"]}) {k["outcome"]}' for k in outcome["kingdoms"])
         won = over and any(k["id"] == self.kingdom and k["outcome"] == "won"
                            for k in outcome["kingdoms"])
-        self._end(f"match over: {said}" if over else f"out of time: {said}", at, won)
+        self._end(f"match over: {said}" if over else f"out of time: {said}", at, won, over)
 
-    def _end(self, outcome, at, won=False):
-        """Ends the mission, saying how."""
-        self.ended = {"outcome": outcome, "won": won, "time": at}
+    def _end(self, outcome, at, won=False, over=False):
+        """Ends the mission, saying how, and whether the match itself is
+        over, rather than given up on."""
+        self.ended = {"outcome": outcome, "won": won, "time": at, "over": over}
         raise Ended(self.ended)
+
+    def debriefing(self, file):
+        """Leaves a match that's over for its debriefing, as a player would,
+        pressing End Mission, and saves the debriefing, which says how each
+        objective came out, to a PNG file. The match can't be played after."""
+        until = time.monotonic() + DEBRIEF_WAIT
+        # A mission a scripted scene ends goes to its debriefing unasked, and
+        # the dialog that asks comes a frame after the match is over.
+        while "debriefing.exit" not in (buttons := self._buttons()):
+            if time.monotonic() > until:
+                raise Failed(f"no debriefing came up; there's {', '.join(buttons) or 'nothing'}")
+            if "outcome.end" in buttons:
+                self.port.ask("press", button="outcome.end")
+            else:
+                time.sleep(self.poll)
+        self.port.ask("screenshot", file=str(file))
 
     def close(self, leave=None):
         """Quits the game, leaving what to look into a match with, unless

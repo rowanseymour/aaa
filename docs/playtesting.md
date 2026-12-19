@@ -173,9 +173,10 @@ look → model → requests → look → …
 - **Notes**: besides the briefing and the screen, the model is given notes, so it plays well
   enough to reach the parts of a map worth testing. What the templates on the map are called,
   cost and are for, it reads from their buttons' tooltips, as a player does, which the game
-  makes from the data. The rest are written by hand, a file per game in
-  [`tools/playtest/notes/`](../tools/playtest/notes), from this project's specs: how the game is
-  played, such as supply, what HQs do and how to take a city.
+  makes from the data. The rest are a game's, written by hand from this project's specs, such
+  as [AA's](../tools/playtest/aa/notes.md): how the game is played, such as supply, what HQs do
+  and how to take a city. A map's own, in a folder of its own such as
+  `tools/playtest/aa/tutorial01/`, are what earlier runs of it noted with `note`.
 - **Time**: to start with, the match is paused while the model thinks, and its `wait` requests
   play it on with the driving interface's `advance`. Pausing is a crutch, and the aim
   is to drop it and play in real time, as a person does (a later step).
@@ -201,14 +202,20 @@ claude -p "/playtest tutorial01" --mcp-config .mcp.json --strict-mcp-config \
   --allowedTools mcp__playtest "Bash(python3 tools/spec.py:*)" --max-budget-usd 10
 ```
 
-A run leaves a folder in `target/playtest/`, which `start` names:
+A run leaves a folder under its map's in `target/playtest/`, such as
+`target/playtest/aa/tutorial01/`, which `start` names. The map's folder also has its
+`history.md`, a row per run of how it went, kept out of the repository since every run adds to
+it. The run's folder has:
 
-- `report.md`, and the same as `report.json`: whether it passed, how the match ended, and the
-  findings.
+- `report.md`, and the same as `report.json`: whether it passed, how the match ended, the
+  objectives, the screenshots and the findings.
 - `log.jsonl`: a line per tool call, with what the model said it meant it to do, what the call
   sent the game and what came back, and the match's `record` hash after it.
+- Screenshots: of the start, once it's faded in, each finding, the end, the debriefing a match
+  that's over goes on to, which shows how its objectives came out, and whatever the model asked
+  for with `screenshot`.
 - `match.film`, the match as a film that `tgserver` can show.
-- For a run that didn't pass, the screenshot, save and game log `tools/play.py` leaves.
+- For a run that didn't pass, the save and game log `tools/play.py` leaves.
 
 `python3 -m unittest discover tools/playtest` tests what needs neither the game nor a model.
 
