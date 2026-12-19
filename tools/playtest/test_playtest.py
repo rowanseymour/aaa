@@ -241,8 +241,22 @@ class Runs(unittest.TestCase):
         rows = (self.run.dir.parent / "history.md").read_text().splitlines()
         first, second = rows[-2], rows[-1]
         self.assertIn("| claude-opus-5-5 | modern | given up |", first)
+        self.assertIn("modern-", first)
         self.assertIn("| 1/2 | 0 |", first)
         self.assertIn("| unknown |", second)
+
+    def test_a_history_with_fewer_columns_takes_the_new_ones(self):
+        played = Path(self.dir) / "aa" / "tutorial01"
+        played.mkdir(parents=True)
+        old = "| 2026-12-18 | claude-opus-5-5 | modern | won | 1 s | 1 | 1 | 0/0 | 0 | run |"
+        (played / "history.md").write_text(
+            "# History\n\n| Began | Model |\n|---|---|\n" + old + "\n")
+        self.run.start("tutorial01", judge="claude-opus-5-5")
+        self.run.call("end", {})
+        rows = (played / "history.md").read_text().splitlines()
+        self.assertIn("| Judge |", rows[4])
+        self.assertEqual(rows[6], old)
+        self.assertTrue(rows[7].endswith("| claude-opus-5-5 |"))
 
     def test_a_maps_notes_follow_the_games_at_start(self):
         (self.games / "aa" / "tutorial01").mkdir(parents=True)
