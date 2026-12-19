@@ -113,9 +113,12 @@ TOOLS = {
     "press": tool("Presses a button on screen by its id, as look lists it.", ["button"],
                   button={"type": "string"},
                   mouse={"type": "string", "enum": ["left", "right"], "default": "left"}),
-    "click": tool("Clicks the map at a place or thing.", ["at"], at=PLACE,
-                  button={"type": "string", "enum": ["left", "right"], "default": "left"},
-                  held={"type": "string", "enum": ["shift", "ctrl", "alt"]}),
+    "click": tool(
+        "Clicks the map at a place or thing, or the minimap where it draws one, which moves "
+        "the view there, or gives the order being aimed there.", ["at"], at=PLACE,
+        button={"type": "string", "enum": ["left", "right"], "default": "left"},
+        held={"type": "string", "enum": ["shift", "ctrl", "alt"]},
+        on={"type": "string", "enum": ["map", "minimap"], "default": "map"}),
     "key": tool("Presses a key as a hotkey file writes it, such as esc or ctrl-s.", ["chord"],
                 chord={"type": "string"}),
     "wait": tool(

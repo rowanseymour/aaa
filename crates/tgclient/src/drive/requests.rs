@@ -43,13 +43,16 @@ pub(super) enum Request {
         button: Option<String>,
     },
     /// Clicks the map, on a thing the player knows of or the ground at a
-    /// place, with keys held.
+    /// place, or the minimap at a place, with keys held; on the minimap,
+    /// with `to`, drags across it to there before letting go.
     Click {
         #[serde(default)]
         mouse: Mouse,
         #[serde(default)]
         held: Vec<Held>,
         on: Target,
+        #[serde(default)]
+        to: Option<[f32; 2]>,
     },
     /// Presses a key as a hotkey file writes it, such as `esc`.
     Key { key: String },
@@ -185,12 +188,14 @@ pub(super) enum Held {
     Alt,
 }
 
-/// Where a click lands: `{"object": id}` or `{"map": [x, y]}`.
+/// Where a click lands: `{"object": id}`, `{"map": [x, y]}` or
+/// `{"minimap": [x, y]}`, the minimap where it draws that place.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Target {
     Object(u32),
     Map([f32; 2]),
+    Minimap([f32; 2]),
 }
 
 impl Request {
@@ -273,11 +278,18 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
             super::input::hover(world, button.as_deref())?;
             settle(world);
         }
-        Request::Click { mouse, held, on } => {
-            let lands = match on {
-                Target::Object(id) if look::knows(world, id) => Lands::On(id.to_string()),
-                Target::Object(id) => return Err(Refused::Unknown { thing: id }),
-                Target::Map(at) => Lands::Clear(at),
+        Request::Click {
+            mouse,
+            held,
+            on,
+            to,
+        } => {
+            let lands = match (on, to) {
+                (Target::Minimap(at), to) => Lands::Minimap { at, to },
+                (_, Some(_)) => return Err("only a click on the minimap drags".into()),
+                (Target::Object(id), _) if look::knows(world, id) => Lands::On(id.to_string()),
+                (Target::Object(id), _) => return Err(Refused::Unknown { thing: id }),
+                (Target::Map(at), _) => Lands::Clear(at),
             };
             let keys = held.iter().map(|held| match held {
                 Held::Shift => KeyCode::ShiftLeft,
@@ -375,6 +387,7 @@ mod tests {
                 mouse: Mouse::Right,
                 held: Vec::new(),
                 on: Target::Map([10.0, 20.5]),
+                to: None,
             })
         );
         assert_eq!(
@@ -383,6 +396,16 @@ mod tests {
                 mouse: Mouse::Left,
                 held: vec![Held::Shift],
                 on: Target::Object(13392),
+                to: None,
+            })
+        );
+        assert_eq!(
+            Request::parse(r#"{"request":"click","on":{"minimap":[5,6]},"to":[7,8]}"#),
+            Ok(Request::Click {
+                mouse: Mouse::Left,
+                held: Vec::new(),
+                on: Target::Minimap([5.0, 6.0]),
+                to: Some([7.0, 8.0]),
             })
         );
         assert_eq!(

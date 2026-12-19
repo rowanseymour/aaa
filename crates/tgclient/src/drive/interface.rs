@@ -116,7 +116,25 @@ pub(super) fn aim(world: &mut World, click: Click) -> Result<(), Refused> {
                 .ok_or(Refused::NotInMatch)?;
             super::camera::on_map(&loaded.map.ground, *at)?
         }
+        Lands::Minimap { at, to } => {
+            let loaded = world
+                .get_resource::<crate::Loaded>()
+                .ok_or(Refused::NotInMatch)?;
+            for at in std::iter::once(at).chain(to) {
+                super::camera::on_map(&loaded.map.ground, *at)?;
+            }
+            let minimap =
+                (world.get_resource::<crate::minimap::Minimap>()).ok_or("there's no minimap")?;
+            let across = minimap.across(*at);
+            world.resource_mut::<crate::pointing::Placed>().0 = None;
+            world.resource_mut::<crate::pointing::OnMinimap>().0 = Some(across);
+            let mut driver = world.resource_mut::<Driver>();
+            driver.click = Some(click);
+            driver.settling = SETTLE_FRAMES;
+            return Ok(());
+        }
     };
+    world.resource_mut::<crate::pointing::OnMinimap>().0 = None;
     world.resource_mut::<crate::pointing::Placed>().0 = Some(at);
     if crate::pointing::placed_out_of_view(world) {
         super::camera::aim(world, Some(at), None, None)?;
@@ -158,6 +176,9 @@ pub(super) enum Lands {
     On(String),
     /// The ground, at x y, with nothing standing on it there.
     Clear([f32; 2]),
+    /// The minimap, where it draws x y, dragged across it to `to` if
+    /// that's given.
+    Minimap { at: [f32; 2], to: Option<[f32; 2]> },
 }
 
 impl Click {
@@ -199,11 +220,21 @@ impl Click {
                     under: described(sim, under),
                 });
             }
+            Lands::Minimap { .. } if !on_minimap(world) => {
+                return Err("the minimap isn't on screen to click".into());
+            }
             _ => {}
         }
+        let dragged = match &self.lands {
+            Lands::Minimap { to: Some(to), .. } => {
+                (world.get_resource::<crate::minimap::Minimap>()).map(|m| m.across(*to))
+            }
+            _ => None,
+        };
         super::input::hold(world, &self.keys);
         super::input::mouse(world, self.button, bevy::input::ButtonState::Pressed);
         let mut driver = world.resource_mut::<Driver>();
+        driver.dragged = dragged;
         driver.held.extend(self.keys);
         driver.held_mouse = Some(self.button);
         driver.settling = SETTLE_FRAMES;
@@ -222,6 +253,20 @@ fn covered(world: &mut World) -> Option<Option<String>> {
     }
     let under = world.run_system_once(|panels: crate::ui::Panels| panels.under_cursor());
     under.unwrap_or(false).then_some(None)
+}
+
+/// Whether the cursor is on the map the minimap draws, and not on what
+/// covers it.
+fn on_minimap(world: &mut World) -> bool {
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::ui::RelativeCursorPosition;
+    let spot = world.run_system_once(
+        |minimap: Option<Res<crate::minimap::Minimap>>,
+         views: Query<&RelativeCursorPosition, With<crate::minimap::MinimapView>>| {
+            minimap.map(|m| m.spot(&views))
+        },
+    );
+    matches!(spot, Ok(Some(crate::minimap::Spot::At(_))))
 }
 
 /// The id of what the cursor's over, if it has one.
