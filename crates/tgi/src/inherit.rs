@@ -98,6 +98,12 @@ impl<'a> Templates<'a> {
         out
     }
 
+    /// Whether these and `other` count the same kinds as lists, which
+    /// [`Templates::scoped`] finds across all the files it's given.
+    pub fn same_lists(&self, other: &Templates) -> bool {
+        self.lists == other.lists
+    }
+
     /// Whether a file's templates are seen by the files after it: it holds
     /// templates and nothing else.
     pub fn shared_by(root: &Block) -> bool {

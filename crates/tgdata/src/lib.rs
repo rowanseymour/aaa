@@ -349,7 +349,9 @@ impl Scoped<'_> {
 /// thing of no category the data defines, or a kind told apart by `name`
 /// without one. A file a template's values [reject](rejected) is read as
 /// empty.
-fn cut_short<P: Borrow<tgi::Parsed>>(files: &[(String, P)]) -> HashMap<String, Arc<tgi::Parsed>> {
+fn cut_short<P: Borrow<tgi::Parsed> + Sync>(
+    files: &[(String, P)],
+) -> HashMap<String, Arc<tgi::Parsed>> {
     let rejected = rejected(files);
     let empty = Arc::new(tgi::parse(""));
     let mut out = HashMap::new();
@@ -363,13 +365,23 @@ fn cut_short<P: Borrow<tgi::Parsed>>(files: &[(String, P)]) -> HashMap<String, A
         })
         .collect();
     let scopes = scoped(&files);
+    // Why the game refuses each definition, worked out for them all at once
+    // as each depends only on its own file's templates.
+    let refusals = in_parallel(&scopes, |scope| {
+        (scope.root.items.iter())
+            .map(|item| match item {
+                tgi::Item::Block(b) if defines(b) => reads::refusal(b, &scope.templates),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    });
     let categories: HashSet<Id> = (scopes.iter())
         .flat_map(|s| s.root.blocks_of("ThingCategory"))
         .filter_map(|b| b.value("ids").map(Id::from))
         .collect();
     // Whether each id's definition so far has an empty `name`.
     let mut defined: HashMap<(String, Id), bool> = HashMap::new();
-    for scope in &scopes {
+    for (scope, refusals) in scopes.iter().zip(refusals) {
         for (i, item) in scope.root.items.iter().enumerate() {
             let tgi::Item::Block(block) = item else {
                 continue;
@@ -420,13 +432,13 @@ fn cut_short<P: Borrow<tgi::Parsed>>(files: &[(String, P)]) -> HashMap<String, A
             }
             // Its id is taken either way, and the block stays, holding what
             // was read of it before the error.
-            if let Some(e) = reads::refusal(block, &scope.templates) {
+            if let Some(e) = &refusals[i] {
                 log::warn!(
                     "{}, the rest of the file skipped",
-                    warning(scope.file, block, &e)
+                    warning(scope.file, block, e)
                 );
                 let mut parsed = cut(scope.root, i + 1);
-                if let Some(kept) = kept(block, &scope.templates, &e) {
+                if let Some(kept) = kept(block, &scope.templates, e) {
                     parsed.root.items[i] = tgi::Item::Block(kept);
                 }
                 out.insert(scope.file.to_ascii_lowercase(), Arc::new(parsed));
@@ -437,32 +449,96 @@ fn cut_short<P: Borrow<tgi::Parsed>>(files: &[(String, P)]) -> HashMap<String, A
     out
 }
 
+/// Whether `block` defines something: it has a kind and an id, and isn't a
+/// template.
+fn defines(block: &tgi::Block) -> bool {
+    let kind = block.kind().filter(|k| !k.eq_ignore_ascii_case("Template"));
+    kind.is_some() && block.value("ids").is_some()
+}
+
 /// Which of `files`, in the order they load, the game rejects whole for a
 /// value a block gives a field its template holds. A rejected file's
 /// templates serve no later file, so each is found with those of the files
 /// before it that aren't.
-fn rejected<P: Borrow<tgi::Parsed>>(files: &[(String, P)]) -> Vec<bool> {
+///
+/// Files are checked many at once, in batches that grow while none is
+/// rejected, as most are kept. A file left out changes what the files after
+/// it see only where it lent them templates or held the only declaration of
+/// a list, and only then is what was checked after it checked again.
+fn rejected<P: Borrow<tgi::Parsed> + Sync>(files: &[(String, P)]) -> Vec<bool> {
     let empty = tgi::Block::default();
     let mut rejected = vec![false; files.len()];
-    let mut from = 0;
-    loop {
-        let roots = (files.iter().zip(&rejected))
+    let scopes_with = |rejected: &[bool]| {
+        let roots = (files.iter().zip(rejected))
             .map(|((_, p), &r)| if r { &empty } else { &p.borrow().root });
-        let scopes = tgi::Templates::scoped(roots);
-        let found = (files.iter().zip(scopes).enumerate().skip(from)).find_map(
-            |(i, ((name, parsed), templates))| {
-                let templates = templates?;
-                let why = (parsed.borrow().root.blocks()).find_map(|b| templates.rejection(b))?;
-                log::warn!("{name}: {why}, so the file is left out");
-                Some(i)
-            },
-        );
-        let Some(i) = found else {
-            return rejected;
+        tgi::Templates::scoped(roots)
+    };
+    // Why each of the files `at` is rejected, seen with `scopes`.
+    let check = |scopes: &[Option<tgi::Templates>], at: std::ops::Range<usize>| {
+        let at: Vec<usize> = at.collect();
+        in_parallel(&at, |&i| {
+            let templates = scopes[i].as_ref()?;
+            (files[i].1.borrow().root.blocks()).find_map(|b| templates.rejection(b))
+        })
+    };
+    let first_batch = 4 * std::thread::available_parallelism().map_or(1, |n| n.get());
+    let mut scopes = scopes_with(&rejected);
+    // Why each file from `from` on is rejected, as far as it's checked, and
+    // how many to check next.
+    let (mut from, mut why, mut batch) = (0, Vec::new(), first_batch);
+    for i in 0..files.len() {
+        if i == from + why.len() {
+            let to = (i + batch).min(files.len());
+            why.extend(check(&scopes, i..to));
+            batch *= 2;
+        }
+        let Some(reason) = why[i - from].clone() else {
+            continue;
         };
+        log::warn!("{}: {reason}, so the file is left out", files[i].0);
         rejected[i] = true;
-        from = i + 1;
+        let after = scopes_with(&rejected);
+        let same_lists = match (
+            scopes.iter().flatten().next(),
+            after.iter().flatten().next(),
+        ) {
+            (Some(a), Some(b)) => a.same_lists(b),
+            _ => false,
+        };
+        scopes = after;
+        if !same_lists || tgi::Templates::shared_by(&files[i].1.borrow().root) {
+            (from, why, batch) = (i + 1, Vec::new(), first_batch);
+        }
     }
+    rejected
+}
+
+/// `f` of each of `items`, in their order, worked out across the
+/// machine's cores.
+fn in_parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let mut done: Vec<(usize, R)> = std::thread::scope(|s| {
+        let workers: Vec<_> = (0..threads.min(items.len()))
+            .map(|_| {
+                s.spawn(|| {
+                    let mut done = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(item) = items.get(i) else {
+                            return done;
+                        };
+                        done.push((i, f(item)));
+                    }
+                })
+            })
+            .collect();
+        (workers.into_iter())
+            .flat_map(|w| w.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    });
+    done.sort_unstable_by_key(|(i, _)| *i);
+    done.into_iter().map(|(_, r)| r).collect()
 }
 
 /// A file's `root` read as far as its item `at`, the templates after it
