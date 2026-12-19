@@ -44,7 +44,9 @@ pub struct Terrain {
     pub water_doodad_offset_perpendicular: Option<f32>,
     /// Path of a water terrain's animation frames, numbered by a `%04d`.
     pub anim_textures_path_prefix: Option<String>,
-    pub anim_fps: Option<f32>,
+    /// See [`Terrain::anim_fps`].
+    #[serde(rename = "anim_fps")]
+    pub given_anim_fps: Option<f32>,
     /// The shared [`Property`]s it gives those standing on it.
     #[serde(default)]
     pub property: Vec<PropertyRef>,
@@ -54,6 +56,16 @@ pub struct Terrain {
 
 fn yes() -> bool {
     true
+}
+
+// Numbers the schema gives defaults, which its sections don't pass on to
+// the blocks that fill them in. They're read as optional, as a line that
+// names one with no value leaves it unset.
+
+impl Terrain {
+    pub fn anim_fps(&self) -> f32 {
+        self.given_anim_fps.unwrap_or(30.0)
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -628,8 +640,10 @@ pub struct ElementComponent {
 #[derive(Debug, Clone, Deserialize)]
 pub struct DenizenComponent {
     pub deployment_info: Option<DeploymentInfo>,
-    pub guard_range: Option<f32>,
-    pub guard_operational_range: Option<f32>,
+    #[serde(rename = "guard_range")]
+    pub given_guard_range: Option<f32>,
+    #[serde(rename = "guard_operational_range")]
+    pub given_guard_operational_range: Option<f32>,
     /// The places in its stock, a block for each kind.
     #[serde(default)]
     pub inventory: Vec<Inventory>,
@@ -689,23 +703,62 @@ pub struct Runway {
     /// axes, and the way it runs.
     pub offset: Option<[f32; 3]>,
     pub orientation: Option<[f32; 2]>,
-    pub length: Option<f32>,
+    #[serde(rename = "length")]
+    pub given_length: Option<f32>,
     /// Where its aircraft wait, the way they face there, and how far they
     /// taxi straight out from there.
     pub hangar_offset: Option<[f32; 3]>,
     pub hangar_orientation: Option<[f32; 2]>,
-    pub hangar_length: Option<f32>,
+    #[serde(rename = "hangar_length")]
+    pub given_hangar_length: Option<f32>,
     /// Seconds between aircraft taking off.
-    pub delay: Option<f32>,
+    #[serde(rename = "delay")]
+    pub given_delay: Option<f32>,
     /// Whether its aircraft land along a way of their own, as on a
     /// carrier, given by the `landing_` fields as the take-off's are.
     pub has_landing_runway: Option<bool>,
     pub landing_offset: Option<[f32; 3]>,
     pub landing_orientation: Option<[f32; 2]>,
-    pub landing_length: Option<f32>,
+    #[serde(rename = "landing_length")]
+    pub given_landing_length: Option<f32>,
     pub landing_hangar_offset: Option<[f32; 3]>,
     pub landing_hangar_orientation: Option<[f32; 2]>,
-    pub landing_hangar_length: Option<f32>,
+    #[serde(rename = "landing_hangar_length")]
+    pub given_landing_hangar_length: Option<f32>,
+}
+
+// The denizen schema's defaults, as [`Terrain::anim_fps`] says.
+
+impl DenizenComponent {
+    pub fn guard_range(&self) -> f32 {
+        self.given_guard_range.unwrap_or(10.0)
+    }
+
+    pub fn guard_operational_range(&self) -> f32 {
+        self.given_guard_operational_range.unwrap_or(0.0)
+    }
+}
+
+impl Runway {
+    pub fn length(&self) -> f32 {
+        self.given_length.unwrap_or(4.0)
+    }
+
+    pub fn hangar_length(&self) -> f32 {
+        self.given_hangar_length.unwrap_or(0.0)
+    }
+
+    pub fn delay(&self) -> f32 {
+        self.given_delay.unwrap_or(0.5)
+    }
+
+    pub fn landing_length(&self) -> f32 {
+        self.given_landing_length.unwrap_or(0.0)
+    }
+
+    pub fn landing_hangar_length(&self) -> f32 {
+        self.given_landing_hangar_length.unwrap_or(0.0)
+    }
 }
 
 /// What makes a thing a settlement: the invisible thing that groups a

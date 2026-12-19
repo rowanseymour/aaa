@@ -63,8 +63,8 @@ pub(crate) fn sight(t: &defs::Thing) -> Option<Sight> {
         .and_then(|s| s.supply_range)
         .unwrap_or(0.0);
     let denizen = t.denizen_component.as_ref();
-    let guard = denizen.and_then(|d| d.guard_range).unwrap_or(0.0);
-    let guarding = (denizen.and_then(|d| d.guard_operational_range)).unwrap_or(0.0);
+    let guard = denizen.map_or(0.0, |d| d.guard_range());
+    let guarding = denizen.map_or(0.0, |d| d.guard_operational_range());
     // A thing sees at least as far as it reaches.
     let reach = control.max(defends);
     if range < reach.max(supply).max(guard).max(guarding) {

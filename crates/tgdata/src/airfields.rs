@@ -174,17 +174,16 @@ fn airfield(denizens: &defs::DenizenComponent) -> Option<Airfield> {
         // Planes wait at the runway's start where it sets no hangar.
         let [hx, hy, hz] = r.hangar_offset.unwrap_or([x, y, z]);
         let point = |p: Option<[f32; 3]>| p.unwrap_or([0.0; 3]);
-        // Lengths and delay the runway leaves out take the schema's defaults.
         Runway {
             offset: [x, y],
             height: z,
             orientation: unit(r.orientation),
-            length: r.length.unwrap_or(4.0),
+            length: r.length(),
             hangar_offset: [hx, hy],
             hangar_height: hz,
             hangar_orientation: unit(r.hangar_orientation.or(r.orientation)),
-            hangar_length: r.hangar_length.unwrap_or(0.0),
-            delay: r.delay.unwrap_or(0.5),
+            hangar_length: r.hangar_length(),
+            delay: r.delay(),
             landing: r.has_landing_runway.unwrap_or(false).then(|| {
                 let [x, y, z] = point(r.landing_offset);
                 let [hx, hy, hz] = point(r.landing_hangar_offset);
@@ -192,11 +191,11 @@ fn airfield(denizens: &defs::DenizenComponent) -> Option<Airfield> {
                     offset: [x, y],
                     height: z,
                     orientation: unit(r.landing_orientation),
-                    length: r.landing_length.unwrap_or(0.0),
+                    length: r.landing_length(),
                     hangar_offset: [hx, hy],
                     hangar_height: hz,
                     hangar_orientation: unit(r.landing_hangar_orientation),
-                    hangar_length: r.landing_hangar_length.unwrap_or(0.0),
+                    hangar_length: r.landing_hangar_length(),
                 }
             }),
         }
@@ -213,9 +212,8 @@ fn airfield(denizens: &defs::DenizenComponent) -> Option<Airfield> {
         runway,
         attack_cost: cost(&denizens.air_attack_cost),
         recon_cost: cost(&denizens.air_recon_cost),
-        // The schema's default.
-        guard_range: denizens.guard_range.unwrap_or(10.0),
-        guard_operational_range: denizens.guard_operational_range.unwrap_or(0.0),
+        guard_range: denizens.guard_range(),
+        guard_operational_range: denizens.guard_operational_range(),
     })
 }
 

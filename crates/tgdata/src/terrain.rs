@@ -280,8 +280,7 @@ impl GameData {
                         .as_ref()
                         .map(|p| TextureAnimation {
                             frames: format!("{dir}/{}", p.trim_start_matches('/')),
-                            // The schema's default.
-                            fps: terrain.anim_fps.unwrap_or(30.0),
+                            fps: terrain.anim_fps(),
                         });
                 for (i, v) in terrain.variation.into_iter().enumerate() {
                     let (Some(ids), Some(texture)) = (v.ids, v.texture) else {
