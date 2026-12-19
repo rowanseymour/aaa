@@ -359,6 +359,16 @@ impl Unit {
         }
         self.course.sources.truncate(self.course.path.len());
         self.course.detours = self.course.detours.saturating_sub(1);
+        // Past its last point on the way round, it drives on along its
+        // route's own heading, so going round can leave the next point
+        // behind ([movement#blocked-beside-destination]).
+        //
+        // [movement#blocked-beside-destination]: ../../../docs/spec/movement.toml
+        if self.course.detours == 0
+            && let Some(from) = self.course.rejoin.take()
+        {
+            self.from = from;
+        }
     }
 
     /// Drops the use it has under way: a shot not yet gone off never

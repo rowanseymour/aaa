@@ -503,11 +503,12 @@ mod tests {
                 Some(aim) => assert!(aim[0] > -5.0 && (aim[1] + 5.0).abs() < 0.001, "{aim:?}"),
                 None => assert!(back < 7.0, "{facing:?}: {aims:?}"),
             }
-            // Against that side by its blocking circle of 0.65, near the
-            // corner it came round, its move over.
+            // Against that side by its blocking circle of 0.65, its move
+            // over. Meeting the side square, which way along it it goes
+            // round turns on how squarely it faces it.
             let [across, along] = tgmap::to_local(BLOCK, facing, w.units[0].position);
             assert!(along <= -5.65 && along > -5.85, "{facing:?}: {along}");
-            assert!((-6.5..-3.5).contains(&across), "{facing:?}: {across}");
+            assert!((-6.5..5.0).contains(&across), "{facing:?}: {across}");
             assert!(!w.underway(0));
             assert_eq!(w.organizations[0].task.follow, None);
             assert_eq!(w.carrying_out(0), "mind_resting");

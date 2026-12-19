@@ -1187,6 +1187,9 @@ struct Course {
     /// How many of its waypoints, the next first, are its own on its way
     /// round something, ahead of its route's.
     detours: u8,
+    /// While it's going round something, where the leg to its route's own
+    /// next point starts: going round leaves that leg's heading as it was.
+    rejoin: Option<[f32; 2]>,
     /// How much longer it stands before it drives on.
     wait: f32,
 }
@@ -1205,6 +1208,7 @@ impl Default for Course {
             onto: None,
             stage_area: None,
             detours: 0,
+            rejoin: None,
             wait: 0.0,
         }
     }
@@ -2331,6 +2335,7 @@ digest!(Course {
     onto,
     stage_area,
     detours,
+    rejoin,
     wait,
 });
 
