@@ -14,6 +14,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE.parent))
 
+import bench  # noqa: E402
 import play  # noqa: E402
 
 
@@ -79,7 +80,9 @@ TOOLS = {
         turns={"type": "integer", "default": TURNS,
                "description": "tool calls before the run ends unwon"},
         model={"type": "string",
-               "description": "the model playing, such as claude-opus-5-5, for the map's history"},
+               "description": "the model playing, such as claude-haiku-5-5, for the map's history"},
+        judge={"type": "string",
+               "description": "the model that judges the run afterwards, if another one does"},
     ),
     "look": tool(
         "What the player can see. After the first, things that haven't changed since the last "
@@ -115,18 +118,23 @@ TOOLS = {
                   mouse={"type": "string", "enum": ["left", "right"], "default": "left"}),
     "click": tool(
         "Clicks the map at a place or thing, or the minimap where it draws one, which moves "
-        "the view there, or gives the order being aimed there.", ["at"], at=PLACE,
+        "the view there, or gives the order being aimed there. While aiming something, such "
+        "as where to unpack, it fails if the click isn't taken.", ["at"], at=PLACE,
         button={"type": "string", "enum": ["left", "right"], "default": "left"},
         held={"type": "string", "enum": ["shift", "ctrl", "alt"]},
         on={"type": "string", "enum": ["map", "minimap"], "default": "map"}),
     "key": tool("Presses a key as a hotkey file writes it, such as esc or ctrl-s.", ["chord"],
                 chord={"type": "string"}),
     "wait": tool(
-        "Plays the match on, which is paused otherwise, for game seconds or until what's named "
-        "comes about: \"end\", \"objective NAME active|completed|failed\", \"exists THING\", "
-        "\"gone THING\" or \"still THING\", within limit game seconds. Answers with a look.",
+        "Plays the match on, which is paused otherwise, for game seconds, or until what's named "
+        "comes about within seconds (%g if not given): \"end\", \"objective NAME "
+        "active|completed|failed\", \"exists THING\", \"gone THING\" or \"still THING\", "
+        "such as \"objective objective_2 completed\" or \"exists 4097\". Answers with a look, "
+        "early once the screen says something new, such as a message or an objective, with woke "
+        "saying so, unless said is false." % play.WAIT_LIMIT,
         seconds={"type": "number"}, until={"type": "string"},
-        limit={"type": "number", "default": play.WAIT_LIMIT}),
+        said={"type": "boolean", "default": True,
+              "description": "answer early once the screen says something new"}),
     "report": tool(
         "Writes down a finding, as a playtester would tell it: a press refused for no reason "
         "the screen gave, an order not followed, a mission waiting on something it never said. "
@@ -217,6 +225,7 @@ class Run:
         except play.Closed as e:
             return self._finish({"outcome": str(e), "won": False, "time": None})
         except play.Failed as e:
+            self.failed += 1
             entry["error"] = str(e)
             if e.refused:
                 entry["refused"] = e.refused
@@ -236,7 +245,7 @@ class Run:
                 self._close_log()
 
     def start(self, map, game="aa", hud="modern", seed=1, limit=GAME_TIME, turns=TURNS,
-              model=None):
+              model=None, judge=None):
         if self.match and not self.ended:
             raise play.Failed("a match is being played: end it first")
         self.began = time.time()
@@ -253,14 +262,16 @@ class Run:
                 self.dir = self.played / f"{hud}-{stamp}-{n}"
         self.map_dir = self.games / game / map
         self.args = {"map": map, "game": game, "hud": hud, "seed": seed,
-                     "limit": limit, "turns": turns, "model": model}
+                     "limit": limit, "turns": turns, "model": model, "judge": judge}
         self.turn, self.turns = 0, turns
         self.findings, self.shots, self.since_look, self.last = [], [], [], {}
-        self.objectives = []
+        self.objectives, self.failed = [], 0
         self.ended, self.sent, self.match = None, [], None
         self.logged = open(self.dir / "log.jsonl", "w")
         self._log({"start": self.args})
-        self.match = self.opener(map, game=game, hud=hud, seed=seed, limit=limit)
+        # How long each frame and tick took, for how the game ran.
+        self.match = self.opener(map, game=game, hud=hud, seed=seed, limit=limit,
+                                 args=["--perf", str(self.dir / "perf.jsonl")])
         self._listen(self.match.port)
         notes = [f.read_text() for f in (self.games / game / "notes.md", self.map_dir / "notes.md")
                  if f.exists()]
@@ -289,11 +300,14 @@ class Run:
         self.since_look = []
         return seen if full or not before else changes(seen, before)
 
-    def _wait(self, seconds=None, until=None, limit=play.WAIT_LIMIT):
-        self.match.wait(seconds=seconds, until=until, limit=limit)
+    def _wait(self, seconds=None, until=None, said=True):
+        self.match.wait(seconds=seconds, until=until, said=said)
         if not (self.dir / "start.png").exists() and self.match.now() >= FADED_IN:
             self._shot("start.png", "The start", must=False)
-        return self._look()
+        seen = self._look()
+        if getattr(self.match, "woken", False):
+            seen["woke"] = "said" if until is None else f"said, before {until}"
+        return seen
 
     def _report(self, finding, at=None):
         seen = shown(self.match._seen())
@@ -382,7 +396,10 @@ class Run:
                 if not (self.dir / left.name).exists():
                     shutil.move(str(left), self.dir / left.name)
             shutil.rmtree(scratch, ignore_errors=True)
-        report = {**self.args, **how, "turns_used": self.turn,
+        perf = self.dir / "perf.jsonl"
+        ran = bench.summary(perf.read_text().splitlines(), float("inf")) if perf.exists() else ""
+        report = {**self.args, **how, "turns_used": self.turn, "failed_requests": self.failed,
+                  "perf": ran,
                   "minutes": round((time.time() - self.began) / 60, 1),
                   "began": time.strftime("%Y-%m-%d %H:%M", time.localtime(self.began)),
                   "run": self.dir.name, "objectives": self.objectives,
@@ -399,6 +416,13 @@ class Run:
         history = self.played / "history.md"
         if not history.exists():
             history.write_text(HISTORY)
+        else:
+            # A history begun with fewer columns takes the new ones, which
+            # come after the old.
+            had, header = history.read_text().splitlines(), HISTORY.splitlines()
+            if had[:len(header)] != header:
+                rows = [line for line in had if line.startswith("| ") and "---" not in line][1:]
+                history.write_text(HISTORY + "".join(row + "\n" for row in rows))
         with open(history, "a") as f:
             f.write(history_row(report) + "\n")
 
@@ -426,8 +450,8 @@ HISTORY = """# History
 
 A row per playtest of this map, which the run adds as it ends.
 
-| Began | Model | Interface | Outcome | Game time | Minutes | Turns | Objectives | Findings | Run |
-|---|---|---|---|---|---|---|---|---|---|
+| Began | Runner | Interface | Outcome | Game time | Minutes | Turns | Objectives | Findings | Run | Judge |
+|---|---|---|---|---|---|---|---|---|---|---|
 """
 
 
@@ -442,7 +466,7 @@ def history_row(report):
     at = f"{report['time']:.0f} s" if report.get("time") is not None else ""
     cells = [report["began"], report.get("model") or "unknown", report["hud"], outcome, at,
              f"{report['minutes']:g}", str(report["turns_used"]), done(report["objectives"]),
-             str(len(report["findings"])), report["run"]]
+             str(len(report["findings"])), report["run"], report.get("judge") or ""]
     return "| " + " | ".join(c.replace("|", "/") for c in cells) + " |"
 
 
@@ -451,6 +475,8 @@ def written(report):
     passed = "passed" if report["won"] else "didn't pass"
     at = f" at {report['time']:.0f} game seconds" if report.get("time") is not None else ""
     by = f" by {report['model']}" if report.get("model") else ""
+    if report.get("judge"):
+        by += f", judged by {report['judge']}"
     lines = [f"# {report['map']} under the {report['hud']} interface",
              "", f"{passed.capitalize()}: {report['outcome']}{at}, "
                  f"in {report['turns_used']} turns and {report['minutes']:g} minutes{by}.", ""]
@@ -466,6 +492,9 @@ def written(report):
         for shot in report["shots"]:
             lines += [f"At {shot['time']:.0f} game seconds: {shot['caption']}", "",
                       f"![{shot['caption']}]({shot['file']})", ""]
+    lines += [f"{report['failed_requests']} of the playtester's requests failed.", ""]
+    if report["perf"]:
+        lines += ["## How the game ran", "", "```", report["perf"], "```", ""]
     lines += ["## Findings", ""]
     if not report["findings"]:
         lines.append("No findings.")

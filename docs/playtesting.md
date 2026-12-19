@@ -166,8 +166,10 @@ look → model → requests → look → …
 
 - **Where it runs**: in a Claude Code session, so a map can be played from any session here,
   with someone watching and steering it or with no one watching. The session plays through an
-  MCP server, [`tools/playtest/server.py`](../tools/playtest/server.py), and the `/playtest`
-  skill tells it how to go about a run.
+  MCP server, [`tools/playtest/server.py`](../tools/playtest/server.py). The `/playtest`
+  skill splits a run in two: a [`playtester`](../.claude/agents/playtester.md) agent plays the
+  map, and the session judges what it leaves. So the playtester can be a cheaper model than
+  the judge, to see how well each plays a map from its notes.
 - **Tools**: the requests in section 1, `hover` to read a button's tooltip, and `report` for
   findings. Pure runs offer no cheats.
 - **Notes**: besides the briefing and the screen, the model is given notes, so it plays well
@@ -194,12 +196,14 @@ for a person to sort, and don't fail the run.
 
 ### Running one
 
-In a session here, `/playtest tutorial01`, or `/playtest tutorial01 original` for the original
-interface. A session in a worktree plays that worktree's code. With no one watching:
+In a session here, `/playtest tutorial01`, or `/playtest tutorial01 original haiku` for the
+original interface with Haiku playing. A session in a worktree plays that worktree's code. With
+no one watching:
 
 ```sh
-claude -p "/playtest tutorial01" --mcp-config .mcp.json --strict-mcp-config \
-  --allowedTools mcp__playtest "Bash(python3 tools/spec.py:*)" --max-budget-usd 10
+claude -p "/playtest tutorial01" --model opus --mcp-config .mcp.json --strict-mcp-config \
+  --allowedTools mcp__playtest Agent Read Write Edit "Bash(python3 tools/spec.py:*)" \
+  --max-budget-usd 10
 ```
 
 A run leaves a folder under its map's in the main checkout's `target/playtest/`, even from a
@@ -209,7 +213,10 @@ worktree, such as
 it. The run's folder has:
 
 - `report.md`, and the same as `report.json`: whether it passed, how the match ended, the
-  objectives, the screenshots and the findings.
+  objectives, the screenshots, how the game ran and the findings.
+- `summary.md`: the judge's verdict on the objectives, the findings and how the playtester
+  played.
+- `perf.jsonl`: how long each frame and tick took, which the game's `--perf` keeps.
 - `log.jsonl`: a line per tool call, with what the model said it meant it to do, what the call
   sent the game and what came back, and the match's `record` hash after it.
 - Screenshots: of the start, once it's faded in, each finding, the end, the debriefing a match
