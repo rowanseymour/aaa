@@ -12,6 +12,18 @@ What a player knows going in. The rules behind each point are in `docs/spec`, wh
   the message log's button (`panel.messages`).
 - Buttons are named for what they do. A dimmed one says why. Hover one to read its tooltip:
   name, cost, upkeep and what it's for.
+- An open panel, such as the message log, covers the map under it, so clicks there miss: close
+  it (`panel.close`) once you've read it.
+- A mission can hand you things it placed: until it does, they show as neutral, but can still be
+  selected.
+- Missions also give timed prompts, such as to retreat before a regiment routs. Wait in short
+  steps while one may come, rather than until a fight is over.
+
+## Orders
+
+- A button that asks for a place next, such as UNPACK, says so in `tip`: `order` with a target
+  presses it and clicks there in one go.
+- A special operation is aimed at the ground: click beside the regiment it's for, not on it.
 
 ## Money and supply
 
