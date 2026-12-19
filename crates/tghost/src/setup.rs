@@ -251,6 +251,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
     let rule = |id: &str| world_rules.get(&Id::from(id)).map(String::as_str);
     let mut operations = game.operations();
     let operation_ranges = game.ability_ranges();
+    let operation_targets = game.ability_targets();
     let raisable = raising.raisable();
     let airlifts = game.airlifts();
     // Only summons of regiments and units can be carried out.
@@ -385,6 +386,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         faction_groups: game.faction_groups(),
         operations,
         operation_ranges,
+        operation_targets,
         drops,
         markers,
         buildable,

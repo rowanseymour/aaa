@@ -109,10 +109,33 @@ impl World {
         self.first_clear(spots, facing, shape, &blocking)
     }
 
+    /// What of `on`, what's under the cursor, a click gives `player`'s
+    /// faction's `i`th operation on: it, if the operation works on it, else
+    /// nothing, as the click goes through to the ground
+    /// ([special-ops#target-click]).
+    ///
+    /// [special-ops#target-click]: ../../../docs/spec/special-ops.toml
+    pub fn operation_catches(&self, player: u32, i: usize, on: Option<Piece>) -> Option<Piece> {
+        let op = self.special_op(player, i)?;
+        let operation = self.rules.operations.get(&op.id)?;
+        on.filter(|&on| match operation {
+            Operation::Enchant(e) => match on {
+                Piece::Organization(r) => !self.destroyed(r) && self.enchantable(player, e, on),
+                Piece::Building(_) => self.enchantable(player, e, on),
+            },
+            Operation::Strike(s) => self.strikes_piece(player, &s.targets, on),
+            Operation::Drop(_) | Operation::Summon(_) => {
+                let everything = tgdata::Targets::default();
+                let targets = self.rules.operation_targets.get(&op.id);
+                self.strikes_piece(player, targets.unwrap_or(&everything), on)
+            }
+            Operation::Reveal { .. } => false,
+        })
+    }
+
     /// Where a click gives `player`'s faction's `i`th operation, if
-    /// anywhere: on `on`, what's under the cursor, when the operation works
-    /// on it, else at `at` on the ground for one that's aimed at a place.
-    /// A click on something it doesn't work on gives nothing.
+    /// anywhere: on what [catches](World::operation_catches) it of `on`,
+    /// else at `at` on the ground for one that's aimed at a place.
     pub fn operation_aim(
         &self,
         player: u32,
@@ -121,29 +144,15 @@ impl World {
         at: [f32; 2],
     ) -> Option<[f32; 2]> {
         let op = self.special_op(player, i)?;
-        match (self.rules.operations.get(&op.id)?, on) {
-            (Operation::Enchant(e), Some(Piece::Organization(r))) => {
-                let fits =
-                    !self.destroyed(r) && self.enchantable(player, e, Piece::Organization(r));
-                fits.then(|| self.leader_position(r))
-            }
-            (Operation::Enchant(e), Some(Piece::Building(b))) => {
-                let fits = self.enchantable(player, e, Piece::Building(b));
-                fits.then(|| self.buildings[b].position)
-            }
-            (Operation::Enchant(e), None) => (e.area > 0.0).then_some(at),
-            (Operation::Strike(s), Some(on)) => {
-                let fits = self.strikes_piece(player, &s.targets, on);
-                fits.then(|| match on {
-                    Piece::Organization(r) => self.leader_position(r),
-                    Piece::Building(b) => self.buildings[b].position,
-                })
-            }
-            (Operation::Strike(_), None) => Some(at),
-            (Operation::Drop(_), None) => Some(at),
-            // Wherever it's clicked, a summon goes to the ground there.
-            (Operation::Summon(_), _) => Some(at),
-            (Operation::Reveal { .. }, _) | (_, Some(_)) => None,
+        let operation = self.rules.operations.get(&op.id)?;
+        match self.operation_catches(player, i, on) {
+            Some(Piece::Organization(r)) => Some(self.leader_position(r)),
+            Some(Piece::Building(b)) => Some(self.buildings[b].position),
+            None => match operation {
+                Operation::Enchant(e) => (e.area > 0.0).then_some(at),
+                Operation::Strike(_) | Operation::Drop(_) | Operation::Summon(_) => Some(at),
+                Operation::Reveal { .. } => None,
+            },
         }
     }
 }

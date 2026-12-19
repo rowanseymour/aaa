@@ -1749,11 +1749,12 @@ mod tests {
             w.operation_aim(1, 0, infantry, at),
             Some(w.leader_position(1))
         );
-        // Not on what it doesn't work on: an enemy's, or not infantry.
-        assert_eq!(w.operation_aim(2, 0, infantry, at), None);
+        // What it doesn't work on, an enemy's or what's not infantry, lets
+        // the click through to the ground.
+        assert_eq!(w.operation_aim(2, 0, infantry, at), Some(at));
         assert_eq!(
             w.operation_aim(1, 0, Some(Piece::Organization(0)), at),
-            None
+            Some(at)
         );
         // On the ground, where it has an area.
         assert_eq!(w.operation_aim(1, 0, None, at), Some(at));
@@ -1900,6 +1901,33 @@ mod tests {
         };
         w.rules.falls.insert(Id::from("provisions"), fall);
         (w, drop)
+    }
+
+    #[test]
+    fn a_drop_clicked_on_a_regiment_goes_to_it() {
+        let (mut w, drop) = dropping();
+        w.lead(
+            1,
+            0.0,
+            None,
+            vec![crate::SpecialOp::new(drop.clone(), 0.0, 0.0)],
+        );
+        let at = [5.0, 5.0];
+        // With no targets of its own, it takes any regiment, an enemy's too.
+        for r in 0..w.organizations.len() {
+            let on = Some(Piece::Organization(r));
+            assert_eq!(w.operation_catches(1, 0, on), on);
+            assert_eq!(w.operation_aim(1, 0, on, at), Some(w.leader_position(r)));
+        }
+        // One whose targets rule a regiment out lets the click through.
+        let buildings = tgdata::Targets {
+            required: vec![Id::from("BUILDING")],
+            excluded: Vec::new(),
+        };
+        w.rules.operation_targets.insert(drop, buildings);
+        let on = Some(Piece::Organization(0));
+        assert_eq!(w.operation_catches(1, 0, on), None);
+        assert_eq!(w.operation_aim(1, 0, on, at), Some(at));
     }
 
     #[test]

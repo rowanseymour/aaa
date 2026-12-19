@@ -381,6 +381,15 @@ impl GameData {
         })
     }
 
+    /// What each ability can be given on, by id: everything for one whose
+    /// `targets` is `NULL` or missing.
+    pub fn ability_targets(&self) -> HashMap<Id, Targets> {
+        let definitions = self.definitions();
+        (definitions.abilities.iter())
+            .map(|(id, a)| (id.clone(), Targets::of(a.targets.as_deref())))
+            .collect()
+    }
+
     /// How far each ability reaches, by id, the template's 1 for one that
     /// sets no `range`.
     pub fn ability_ranges(&self) -> HashMap<Id, f32> {

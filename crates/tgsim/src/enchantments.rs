@@ -532,8 +532,10 @@ mod tests {
             w.operation_aim(1, 0, Some(Piece::Building(0)), at),
             Some([30.0, 10.0])
         );
-        assert_eq!(w.operation_aim(1, 0, Some(Piece::Building(1)), at), None);
-        assert_eq!(w.operation_aim(1, 0, Some(Piece::Building(9)), at), None);
+        // What it doesn't work on lets the click through to the ground.
+        let ground = Some(at);
+        assert_eq!(w.operation_aim(1, 0, Some(Piece::Building(1)), at), ground);
+        assert_eq!(w.operation_aim(1, 0, Some(Piece::Building(9)), at), ground);
         let on = Some(Piece::Building(0));
         w.operate(1, &Id::from("bags"), [30.0, 10.0], on).unwrap();
         assert_eq!(w.buildings[0].properties.len(), 1);

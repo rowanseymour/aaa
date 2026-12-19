@@ -25,7 +25,8 @@ What a player knows going in. The rules behind each point are in `docs/spec`, wh
 
 - A button that asks for a place next, such as UNPACK, says so in `tip`: `order` with a target
   presses it and clicks there in one go.
-- A special operation is aimed at the ground: click beside the regiment it's for, not on it.
+- A special operation goes on what it's clicked on if it works on that, else on the ground
+  there.
 
 ## Money and supply
 
