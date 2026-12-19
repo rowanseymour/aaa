@@ -254,49 +254,32 @@ impl Definitions {
 
     /// From files already cut short where they repeat an id
     /// ([`cut_short`]).
-    fn new<P: Borrow<tgi::Parsed>>(files: &[(String, P)]) -> Self {
+    ///
+    /// Each file is read on its own, many at once, and what they define is
+    /// then gathered, and their warnings given, in the order they load.
+    fn new<P: Borrow<tgi::Parsed> + Sync>(files: &[(String, P)]) -> Self {
         let mut things = Vec::new();
         let mut properties = HashMap::new();
         let mut property_files = HashMap::new();
         let mut abilities: Vec<(Id, defs::AbilityDefinition)> = Vec::new();
         let mut factions: Vec<defs::Faction> = Vec::new();
         let mut descriptions: Vec<defs::Description> = Vec::new();
-        for scope in scoped(files) {
-            let file = scope.file;
-            for block in scope.root.blocks() {
-                let kind = block.kind().unwrap_or("");
-                if is_thing(kind) {
-                    let Some(id) = block.value("ids").map(Id::from) else {
-                        continue;
-                    };
-                    if let Some(thing) = scope.deserialize(block) {
-                        things.push(Template {
-                            file: file.to_string(),
-                            id,
-                            thing,
-                            lineage: scope.templates.lineage(block),
-                        });
+        let scopes = scoped(files);
+        let read = in_parallel(&scopes, Self::read);
+        for (scope, (defined, warnings)) in scopes.iter().zip(read) {
+            for w in warnings {
+                log::warn!("{w}");
+            }
+            for d in defined {
+                match d {
+                    Defined::Thing(t) => things.push(*t),
+                    Defined::Property(id, p) => {
+                        property_files.insert(id.clone(), scope.file.to_string());
+                        properties.insert(id, p);
                     }
-                } else if kind.eq_ignore_ascii_case("Property")
-                    && let Some(p) = scope.deserialize::<defs::Property>(block)
-                    && let Some(id) = p.ids.clone()
-                {
-                    property_files.insert(id.clone(), file.to_string());
-                    properties.insert(id, p);
-                } else if kind.eq_ignore_ascii_case("AbilityDefinition")
-                    && let Some(a) = scope.deserialize::<defs::AbilityDefinition>(block)
-                    && let Some(id) = a.ids.clone()
-                {
-                    abilities.push((id, a));
-                } else if kind.eq_ignore_ascii_case("Faction")
-                    && let Some(g) = scope.deserialize::<defs::Faction>(block)
-                    && g.ids.is_some()
-                {
-                    factions.push(g);
-                } else if kind.eq_ignore_ascii_case("Description")
-                    && let Some(d) = scope.deserialize::<defs::Description>(block)
-                {
-                    descriptions.push(d);
+                    Defined::Ability(id, a) => abilities.push((id, a)),
+                    Defined::Faction(g) => factions.push(g),
+                    Defined::Description(d) => descriptions.push(d),
                 }
             }
         }
@@ -309,6 +292,63 @@ impl Definitions {
             descriptions,
         }
     }
+}
+
+impl Definitions {
+    /// What one file defines, in its order, and the warnings for the
+    /// blocks of it that don't read.
+    fn read(scope: &Scoped) -> (Vec<Defined>, Vec<String>) {
+        let mut warnings = Vec::new();
+        let mut defined = Vec::new();
+        for block in scope.root.blocks() {
+            let kind = block.kind().unwrap_or("");
+            if is_thing(kind) {
+                let Some(id) = block.value("ids").map(Id::from) else {
+                    continue;
+                };
+                if let Some(thing) = scope.noted(block, &mut warnings) {
+                    defined.push(Defined::Thing(Box::new(Template {
+                        file: scope.file.to_string(),
+                        id,
+                        thing,
+                        lineage: scope.templates.lineage(block),
+                    })));
+                }
+            } else if kind.eq_ignore_ascii_case("Property")
+                && let Some(p) = scope
+                    .noted(block, &mut warnings)
+                    .and_then(|p: defs::Property| Some((p.ids.clone()?, p)))
+            {
+                defined.push(Defined::Property(p.0, p.1));
+            } else if kind.eq_ignore_ascii_case("AbilityDefinition")
+                && let Some(a) = scope
+                    .noted(block, &mut warnings)
+                    .and_then(|a: defs::AbilityDefinition| Some((a.ids.clone()?, a)))
+            {
+                defined.push(Defined::Ability(a.0, a.1));
+            } else if kind.eq_ignore_ascii_case("Faction")
+                && let Some(g) = scope
+                    .noted(block, &mut warnings)
+                    .filter(|g: &defs::Faction| g.ids.is_some())
+            {
+                defined.push(Defined::Faction(g));
+            } else if kind.eq_ignore_ascii_case("Description")
+                && let Some(d) = scope.noted(block, &mut warnings)
+            {
+                defined.push(Defined::Description(d));
+            }
+        }
+        (defined, warnings)
+    }
+}
+
+/// One of the [`Definitions`] a file defines.
+enum Defined {
+    Thing(Box<Template>),
+    Property(Id, defs::Property),
+    Ability(Id, defs::AbilityDefinition),
+    Faction(defs::Faction),
+    Description(defs::Description),
 }
 
 /// A `.tgi` file that loads, with the templates its blocks see.
@@ -325,6 +365,18 @@ impl Scoped<'_> {
         kind: &'s str,
     ) -> impl Iterator<Item = T> + 's {
         (self.root.blocks_of(kind)).filter_map(|b| self.deserialize(b))
+    }
+
+    /// As [`Scoped::deserialize`], noting in `warnings` why the block
+    /// doesn't read in place of logging it.
+    fn noted<T: serde::de::DeserializeOwned + 'static>(
+        &self,
+        block: &tgi::Block,
+        warnings: &mut Vec<String>,
+    ) -> Option<T> {
+        let read = reads::decode(block, Some(&self.templates));
+        read.map_err(|e| warnings.push(warning(self.file, block, &e)))
+            .ok()
     }
 
     /// One of its blocks as `T`, resolved against its templates.
