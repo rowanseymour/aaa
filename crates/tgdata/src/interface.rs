@@ -328,7 +328,9 @@ impl GameData {
     pub fn created_blips(&self) -> HashMap<Id, Vec<Blip>> {
         self.by_template(|t| {
             let blips: Vec<Blip> = (t.view.as_ref()?.when_created.iter())
-                .filter(|c| c.kind.as_deref() == Some("CREATE_RFX"))
+                .filter(|c| {
+                    (c.kind.as_deref()).is_some_and(|k| k.eq_ignore_ascii_case("CREATE_RFX"))
+                })
                 .filter_map(Blip::of)
                 .collect();
             (!blips.is_empty()).then_some(blips)
@@ -681,7 +683,7 @@ impl GameData {
         let set = font.blocks_of("CharacterSet").next();
         let flag = |key| {
             set.and_then(|s| word(s, key))
-                .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+                .is_some_and(|v| tgi::parse_bool(&v) == Some(true))
         };
         let bold = flag("bold");
         let face = |key| -> Option<Typeface> {
@@ -958,7 +960,7 @@ fn switches(block: &tgi::Block, found: &mut impl FnMut(&tgi::Block)) {
             .is_some_and(|k| crate::starts_with_ignore_case(k, "ToggleEventFilter"));
         let hidden = b
             .value("visible")
-            .is_some_and(|v| v.trim().eq_ignore_ascii_case("false"));
+            .is_some_and(|v| tgi::parse_bool(v.trim()) == Some(false));
         match (hidden, named) {
             (true, _) => {}
             (false, true) => found(b),
@@ -1066,6 +1068,26 @@ mod tests {
     }
 
     #[test]
+    fn a_blip_s_position_and_a_font_s_flags_read_in_any_case_or_as_numbers() {
+        let fxc: defs::Fxc = crate::tests::read(
+            "[FXC]\n{\n\tradar_icon = Minimap/a.png\n\tat = map_center\n}\n",
+            "FXC",
+        );
+        assert!(Blip::of(&fxc).unwrap().centred);
+        let dir = crate::tests::folder(
+            "font-flags",
+            &[(
+                "Fonts/body.tgi",
+                "[Font]\n{\n\tids = body\n\t[CharacterSet]\n\t{\n\t\tbold = 1\n\t\toutline = TRUE\n\t\tshadow = 0\n\t}\n}\n",
+            )],
+        );
+        let mut game = crate::tests::empty();
+        game.add_depot(&dir).unwrap();
+        let font = game.font("body").unwrap();
+        assert_eq!((font.bold, font.outline, font.shadow), (true, true, None));
+    }
+
+    #[test]
     fn an_action_button_is_found_by_name_among_the_layout_s_blocks() {
         let parsed = tgi::parse(
             "[ActionButtons Inherit=PanelWidget]\n{\n\t[GoToTeamCommands]\n\t{\n\t}\n\
@@ -1128,7 +1150,7 @@ impl Blip {
     fn of(fxc: &defs::Fxc) -> Option<Blip> {
         Some(Blip {
             icon: ui_path(fxc.radar_icon.as_deref()?)?,
-            centred: fxc.at.as_deref() == Some("MAP_CENTER"),
+            centred: (fxc.at.as_deref()).is_some_and(|at| at.eq_ignore_ascii_case("MAP_CENTER")),
             from: fxc.src_color.unwrap_or([1.0, 1.0, 0.0]),
             to: fxc.dst_color.unwrap_or([1.0; 3]),
             blinks: fxc.blink_count.unwrap_or(3),

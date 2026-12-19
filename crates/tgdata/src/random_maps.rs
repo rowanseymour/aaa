@@ -767,7 +767,8 @@ fn group(
     strings: &Strings,
 ) -> ObjectGroup {
     let this = |named: &Option<Id>| {
-        crate::not_null(named.clone()).map(|n| match n == "this" {
+        // data#words-ignore-case: unlike other words, only as written.
+        crate::not_null(named.clone()).map(|n| match n.as_str() == "this" {
             true => None,
             false => Some(n),
         })

@@ -48,11 +48,9 @@ impl Statistic {
 impl GameData {
     /// The scoring statistics, by id.
     pub fn statistics(&self) -> Vec<(Id, Statistic)> {
-        let mut files = self.parse_tgis(|n| {
+        let files = self.parse_tgis(|n| {
             n.starts_with("scoring/") || n.starts_with("templates/template_scoring")
         });
-        // The templates first, so that every statistic sees them.
-        files.sort_by_key(|(n, _)| !crate::starts_with_ignore_case(n, "templates/"));
         let files = scoped(&files);
         let blocks: Vec<StatisticBlock> = files.iter().flat_map(|f| f.read("Statistic")).collect();
         (blocks.iter())
