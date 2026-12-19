@@ -45,13 +45,27 @@ class Match:
         self.time, self.steps, self.won = 0.0, 0, False
         self.things = [thing(1, [10.04, 20.0], mine=True), thing(2, [50.0, 50.0])]
         self.closed = None
+        self.objectives = [{"name": "objective_1", "standing": "completed", "text": "Move"},
+                           {"name": "objective_2", "standing": "active", "text": "Win"}]
+        self.at, self.cameras = {"at": [0.0, 0.0], "zoom": 0.5}, []
 
     def look(self):
         return self._seen()
 
     def _seen(self):
         return {"time": self.time, "things": [dict(t) for t in self.things],
-                "buttons": [], "said": []}
+                "buttons": [], "said": [], "objectives": list(self.objectives),
+                "camera": dict(self.at)}
+
+    def _things(self, named):
+        return [t for t in self._seen()["things"] if t["id"] == named]
+
+    def camera(self, at=None, zoom=None, pitch=None):
+        self.at["at"] = list(at)
+        self.cameras.append(list(at))
+
+    def screenshot(self, file):
+        Path(file).write_bytes(b"png")
 
     def now(self):
         return self.time
@@ -65,7 +79,11 @@ class Match:
         self.time += seconds
         self.steps += int(seconds * 16)
         if self.won:
-            raise play.Ended({"outcome": "match over", "won": True, "time": self.time})
+            raise play.Ended({"outcome": "match over", "won": True, "time": self.time,
+                              "over": True})
+
+    def debriefing(self, file):
+        Path(file).write_bytes(b"png")
 
     def press(self, button, mouse="left"):
         self.port.ask("press", button=button, mouse=mouse)
@@ -95,7 +113,7 @@ class Schemas(unittest.TestCase):
             json.dumps(t)
 
     def test_the_tools_are_the_requests_and_report(self):
-        offered = set(TOOLS) - {"start", "end", "report"}
+        offered = set(TOOLS) - {"start", "end", "report", "screenshot", "note"}
         self.assertEqual(offered, play.REQUESTS - {"record"})
 
 
@@ -123,7 +141,8 @@ class Looks(unittest.TestCase):
 class Runs(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
-        self.run = Run(runs=self.dir, opener=Match)
+        self.games = Path(tempfile.mkdtemp())
+        self.run = Run(runs=self.dir, opener=Match, games=self.games)
 
     def logged(self):
         return [json.loads(line) for line in (self.run.dir / "log.jsonl").read_text().splitlines()]
@@ -131,7 +150,6 @@ class Runs(unittest.TestCase):
     def test_a_run_logs_each_call_with_what_it_sent_and_the_hash(self):
         started = self.run.start("tutorial01")
         self.assertEqual(len(started["look"]["things"]), 2)
-        self.assertIn("Playing AA", started["notes"])
         self.run.call("select", {"things": [1], "why": "to see what it can do"})
         with self.assertRaises(play.Failed):
             self.run.call("press", {"button": "action.pack"})
@@ -163,6 +181,10 @@ class Runs(unittest.TestCase):
         report = json.loads((self.run.dir / "report.json").read_text())
         found, = report["findings"]
         self.assertEqual([r["tool"] for r in found["requests"]], ["select"])
+        self.assertEqual(found["screenshot"], "finding-1.png")
+        self.assertTrue((self.run.dir / "ended.png").exists())
+        self.assertIn("![The debriefing](debriefing.png)",
+                      (self.run.dir / "report.md").read_text())
         self.assertEqual(len(found["look"]["things"]), 2)
         self.assertIn("names no cost", (self.run.dir / "report.md").read_text())
         self.assertEqual(self.logged()[-1], {"ended": ended["ended"]})
@@ -178,6 +200,55 @@ class Runs(unittest.TestCase):
         self.assertEqual(ended["ended"]["outcome"], "out of turns: 2")
         self.assertFalse(ended["ended"]["won"])
         self.assertIs(self.run.match.closed, True)
+
+
+    def test_screenshots_go_into_the_report_with_the_camera_put_back(self):
+        self.run.start("tutorial01")
+        self.run.call("wait", {"seconds": 2})
+        self.assertFalse((self.run.dir / "start.png").exists())
+        self.run.call("wait", {"seconds": 4})
+        self.assertTrue((self.run.dir / "start.png").exists())
+        self.run.call("screenshot", {"caption": "the enemy's bunker", "at": 2})
+        self.assertEqual(self.run.match.cameras, [[50.0, 50.0], [0.0, 0.0]])
+        self.assertTrue((self.run.dir / "shot-1.png").exists())
+        self.run.call("end", {})
+        written = (self.run.dir / "report.md").read_text()
+        self.assertIn("![the enemy's bunker](shot-1.png)", written)
+        self.assertIn("![The start](start.png)", written)
+        self.assertIn("Objectives: 1/2 completed", written)
+
+    def test_a_finding_whose_screenshot_fails_is_kept(self):
+        self.run.start("tutorial01")
+        self.run.call("report", {"finding": "odd", "at": 99})
+        self.assertIsNone(self.run.findings[0]["screenshot"])
+        with self.assertRaises(play.Failed):
+            self.run.call("screenshot", {"caption": "nothing", "at": 99})
+
+    def test_a_run_not_over_has_no_debriefing(self):
+        self.run.start("tutorial01")
+        self.run.call("end", {})
+        self.assertFalse((self.run.dir / "debriefing.png").exists())
+
+    def test_a_run_adds_to_its_maps_history_and_notes(self):
+        self.run.start("tutorial01", model="claude-opus-5-5")
+        self.run.call("note", {"line": "the Corps HQ is north of the start"})
+        self.run.call("end", {})
+        self.run.start("tutorial01")
+        self.assertIn("north of the start", (self.games / "aa" / "tutorial01" / "notes.md").read_text())
+        self.run.call("end", {})
+        self.assertEqual(self.run.dir.parent, Path(self.dir) / "aa" / "tutorial01")
+        rows = (self.run.dir.parent / "history.md").read_text().splitlines()
+        first, second = rows[-2], rows[-1]
+        self.assertIn("| claude-opus-5-5 | modern | given up |", first)
+        self.assertIn("| 1/2 | 0 |", first)
+        self.assertIn("| unknown |", second)
+
+    def test_a_maps_notes_follow_the_games_at_start(self):
+        (self.games / "aa" / "tutorial01").mkdir(parents=True)
+        (self.games / "aa" / "notes.md").write_text("Playing AA")
+        (self.games / "aa" / "tutorial01" / "notes.md").write_text("Playing tutorial01")
+        started = self.run.start("tutorial01")
+        self.assertEqual(started["notes"], "Playing AA\nPlaying tutorial01")
 
 
 class Server(unittest.TestCase):

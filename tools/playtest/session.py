@@ -1,6 +1,7 @@
 """A playtest run: the tools a model plays a map with, which are
 tools/play.py's requests, plus report for findings, and what the run leaves:
-a log of every call and a report of how it went and what was found."""
+a log of every call, screenshots, and a report of how it went and what was
+found, with a line in its map's history."""
 
 import json
 import shutil
@@ -15,13 +16,17 @@ sys.path.insert(0, str(HERE.parent))
 import play  # noqa: E402
 
 RUNS = ROOT / "target" / "playtest"
-NOTES = HERE / "notes"
+# A folder per game, with its notes, and in it a folder per map played,
+# with the map's own notes.
+GAMES = HERE
 # What a run allows unless told otherwise: game seconds, and tool calls.
 GAME_TIME = 3600
 TURNS = 400
 # Requests that only read the screen, whose replies the log leaves out of
 # what a call sent, since they're large and the call's own look has them.
 READS = {"look", "ui", "outcome"}
+# Game seconds before the start's screenshot, once a match has faded in.
+FADED_IN = 5
 # How much of a request's answer report.md quotes.
 ANSWER_SHOWN = 200
 
@@ -56,6 +61,8 @@ TOOLS = {
                "description": "game seconds before the run ends unwon"},
         turns={"type": "integer", "default": TURNS,
                "description": "tool calls before the run ends unwon"},
+        model={"type": "string",
+               "description": "the model playing, such as claude-opus-5-5, for the map's history"},
     ),
     "look": tool(
         "What the player can see. After the first, things that haven't changed since the last "
@@ -103,8 +110,17 @@ TOOLS = {
     "report": tool(
         "Writes down a finding, as a playtester would tell it: a press refused for no reason "
         "the screen gave, an order not followed, a mission waiting on something it never said. "
-        "It goes into the run's report with this moment's look and requests; it doesn't end "
-        "the run.", ["finding"], finding={"type": "string"}),
+        "It goes into the run's report with this moment's look, requests and a screenshot, "
+        "taken with the camera at a place or thing if given; it doesn't end the run.",
+        ["finding"], finding={"type": "string"}, at=PLACE),
+    "screenshot": tool(
+        "Keeps a screenshot for the run's report, with a caption saying what it shows, taken "
+        "with the camera at a place or thing if given. The start, each finding and the end "
+        "get one without asking.", ["caption"], caption={"type": "string"}, at=PLACE),
+    "note": tool(
+        "Adds a line to the map's notes, which every later playtest of it is given at start: "
+        "what would help the next playtester play it, such as what a mission wants and where. "
+        "A finding goes in report instead.", ["line"], line={"type": "string"}),
     "end": tool("Gives the run up, ending the match, and answers with the run's report."),
 }
 
@@ -144,8 +160,8 @@ def changes(seen, before):
 class Run:
     """One playtest at a time: the match it plays, and what it leaves."""
 
-    def __init__(self, runs=RUNS, opener=play.Match):
-        self.runs, self.opener = Path(runs), opener
+    def __init__(self, runs=RUNS, opener=play.Match, games=GAMES):
+        self.runs, self.opener, self.games = Path(runs), opener, Path(games)
         self.match = None
         self.dir = None
         self.ended = None
@@ -199,23 +215,36 @@ class Run:
             if self.ended:
                 self._close_log()
 
-    def start(self, map, game="aa", hud="modern", seed=1, limit=GAME_TIME, turns=TURNS):
+    def start(self, map, game="aa", hud="modern", seed=1, limit=GAME_TIME, turns=TURNS,
+              model=None):
         if self.match and not self.ended:
             raise play.Failed("a match is being played: end it first")
-        self.dir = self.runs / f"{map}-{hud}-{time.strftime('%Y%m%d-%H%M%S')}"
-        self.dir.mkdir(parents=True)
+        self.began = time.time()
+        stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(self.began))
+        # A map's runs, and its history, have a folder of their own.
+        self.played = self.runs / game / map
+        self.dir = self.played / f"{hud}-{stamp}"
+        # Another run begun the same second takes the next name.
+        for n in range(2, 100):
+            try:
+                self.dir.mkdir(parents=True)
+                break
+            except FileExistsError:
+                self.dir = self.played / f"{hud}-{stamp}-{n}"
+        self.map_dir = self.games / game / map
         self.args = {"map": map, "game": game, "hud": hud, "seed": seed,
-                     "limit": limit, "turns": turns}
+                     "limit": limit, "turns": turns, "model": model}
         self.turn, self.turns = 0, turns
-        self.findings, self.since_look, self.last = [], [], {}
+        self.findings, self.shots, self.since_look, self.last = [], [], [], {}
+        self.objectives = []
         self.ended, self.sent, self.match = None, [], None
         self.logged = open(self.dir / "log.jsonl", "w")
         self._log({"start": self.args})
         self.match = self.opener(map, game=game, hud=hud, seed=seed, limit=limit)
         self._listen(self.match.port)
-        notes = NOTES / f"{game}.md"
-        return {"run": str(self.dir),
-                "notes": notes.read_text() if notes.exists() else None,
+        notes = [f.read_text() for f in (self.games / game / "notes.md", self.map_dir / "notes.md")
+                 if f.exists()]
+        return {"run": str(self.dir), "notes": "\n".join(notes) or None,
                 "look": self._look(full=True)}
 
     def _listen(self, port):
@@ -235,19 +264,71 @@ class Run:
 
     def _look(self, full=False):
         seen = shown(self.match.look())
+        self.objectives = seen.get("objectives", self.objectives)
         before, self.last = self.last, {t["id"]: t for t in seen["things"]}
         self.since_look = []
         return seen if full or not before else changes(seen, before)
 
     def _wait(self, seconds=None, until=None, limit=play.WAIT_LIMIT):
         self.match.wait(seconds=seconds, until=until, limit=limit)
+        if not (self.dir / "start.png").exists() and self.match.now() >= FADED_IN:
+            self._shot("start.png", "The start", must=False)
         return self._look()
 
-    def _report(self, finding):
+    def _report(self, finding, at=None):
         seen = shown(self.match._seen())
+        n = len(self.findings) + 1
+        shot = self._shot(f"finding-{n}.png", finding, at, must=False)
         self.findings.append({"turn": self.turn, "time": seen["time"], "finding": finding,
-                              "requests": list(self.since_look), "look": seen})
-        return f"noted, finding {len(self.findings)}"
+                              "requests": list(self.since_look), "look": seen,
+                              "screenshot": shot})
+        return f"noted, finding {n}"
+
+    def _screenshot(self, caption, at=None):
+        shot = self._shot(f"shot-{len(self.shots) + 1}.png", caption, at)
+        if not shot:
+            raise play.Failed("the game took no screenshot")
+        self.shots.append({"turn": self.turn, "time": self.match.now(), "caption": caption,
+                           "file": shot})
+        return shot
+
+    def _shot(self, name, caption, at=None, must=True):
+        """Takes a screenshot into the run's folder, with the camera at a
+        place or thing if given, put back after; answers with its file's
+        name, or None if the game took none. One that isn't a must, taken
+        alongside something else, never fails what it goes with."""
+        back = None
+        try:
+            if at is not None:
+                if not isinstance(at, (list, tuple)):
+                    found = self.match._things(at)
+                    if not found:
+                        raise play.Failed(f"the player knows of no {at}")
+                    at = found[0]["at"]
+                back = self.match._seen()["camera"]
+                self.match.camera(at=at)
+            self.match.screenshot(self.dir / name)
+        except play.Closed:
+            return None
+        except play.Failed:
+            if must:
+                raise
+        finally:
+            if back:
+                try:
+                    self.match.camera(at=back["at"], zoom=back["zoom"])
+                except play.Failed:
+                    pass
+        return name if (self.dir / name).exists() else None
+
+    def _note(self, line):
+        self.map_dir.mkdir(parents=True, exist_ok=True)
+        notes = self.map_dir / "notes.md"
+        if not notes.exists():
+            notes.write_text(f"# Playing {self.args['map']}\n\n")
+        with open(notes, "a") as f:
+            f.write(f"- {line.strip()}\n")
+        return f"noted in {notes}"
 
     def _end(self):
         return self._finish({"outcome": "given up", "won": False, "time": self.match.now()})
@@ -257,19 +338,49 @@ class Run:
         self.ended = how
         try:
             self.match.record(file=self.dir / "match.film")
+            self.objectives = self.match._seen().get("objectives", self.objectives)
         except play.Failed:
             pass
+        if how.get("over"):
+            # Closing leaves a match not won as it's shown then, which would
+            # be the debriefing, so it's kept before that.
+            self._shot("ended.png", "The end", must=False)
+            if not how["won"]:
+                try:
+                    self.match.port.ask("save", file=str(self.dir / "ended.RSG"))
+                except play.Failed:
+                    pass
+            try:
+                self.match.debriefing(self.dir / "debriefing.png")
+            except play.Failed as e:
+                self._log({"debriefing": str(e)})
         self.match.close(leave=not how["won"])
         # What the game left to look into a loss with goes with the run.
         scratch = Path(self.match.scratch)
         if scratch.exists():
             for left in scratch.iterdir():
-                shutil.move(str(left), self.dir / left.name)
+                if not (self.dir / left.name).exists():
+                    shutil.move(str(left), self.dir / left.name)
             shutil.rmtree(scratch, ignore_errors=True)
-        report = {**self.args, **how, "turns_used": self.turn, "findings": self.findings}
+        report = {**self.args, **how, "turns_used": self.turn,
+                  "minutes": round((time.time() - self.began) / 60, 1),
+                  "began": time.strftime("%Y-%m-%d %H:%M", time.localtime(self.began)),
+                  "run": self.dir.name, "objectives": self.objectives,
+                  "screenshots": [s for s, _ in KEPT if (self.dir / s).exists()],
+                  "shots": self.shots, "findings": self.findings}
         (self.dir / "report.json").write_text(json.dumps(report, indent=1))
         (self.dir / "report.md").write_text(written(report))
+        self._history(report)
         return {"ended": how, "findings": len(self.findings), "run": str(self.dir)}
+
+    def _history(self, report):
+        """Adds the run to its map's history, which stays with the runs
+        rather than in the repository, since every run adds to it."""
+        history = self.played / "history.md"
+        if not history.exists():
+            history.write_text(HISTORY)
+        with open(history, "a") as f:
+            f.write(history_row(report) + "\n")
 
     def _close_log(self):
         self._log({"ended": self.ended})
@@ -287,17 +398,61 @@ class Run:
             self._close_log()
 
 
+# The screenshots every run is meant to have, with their captions.
+KEPT = [("start.png", "The start"), ("ended.png", "The end"),
+        ("debriefing.png", "The debriefing")]
+
+HISTORY = """# History
+
+A row per playtest of this map, which the run adds as it ends.
+
+| Began | Model | Interface | Outcome | Game time | Minutes | Turns | Objectives | Findings | Run |
+|---|---|---|---|---|---|---|---|---|---|
+"""
+
+
+def done(objectives):
+    """How many objectives were completed, of how many."""
+    return f"{sum(o['standing'] == 'completed' for o in objectives)}/{len(objectives)}"
+
+
+def history_row(report):
+    """A run's row in its map's history."""
+    outcome = "won" if report["won"] else report["outcome"].split(":")[0]
+    at = f"{report['time']:.0f} s" if report.get("time") is not None else ""
+    cells = [report["began"], report.get("model") or "unknown", report["hud"], outcome, at,
+             f"{report['minutes']:g}", str(report["turns_used"]), done(report["objectives"]),
+             str(len(report["findings"])), report["run"]]
+    return "| " + " | ".join(c.replace("|", "/") for c in cells) + " |"
+
+
 def written(report):
     """A run's report, for a person to read and sort its findings."""
     passed = "passed" if report["won"] else "didn't pass"
     at = f" at {report['time']:.0f} game seconds" if report.get("time") is not None else ""
+    by = f" by {report['model']}" if report.get("model") else ""
     lines = [f"# {report['map']} under the {report['hud']} interface",
              "", f"{passed.capitalize()}: {report['outcome']}{at}, "
-                 f"in {report['turns_used']} turns.", ""]
+                 f"in {report['turns_used']} turns and {report['minutes']:g} minutes{by}.", ""]
+    shots = [f"![{c}]({s})" for s, c in KEPT if s in report["screenshots"]]
+    if shots:
+        lines += [" ".join(shots), ""]
+    if report["objectives"]:
+        lines += [f"## Objectives: {done(report['objectives'])} completed", ""]
+        lines += [f"- {o['standing']}: {o['text']}" for o in report["objectives"]]
+        lines.append("")
+    if report["shots"]:
+        lines += ["## Screenshots", ""]
+        for shot in report["shots"]:
+            lines += [f"At {shot['time']:.0f} game seconds: {shot['caption']}", "",
+                      f"![{shot['caption']}]({shot['file']})", ""]
+    lines += ["## Findings", ""]
     if not report["findings"]:
         lines.append("No findings.")
     for n, found in enumerate(report["findings"], 1):
-        lines += [f"## {n}. At {found['time']:.0f} game seconds", "", found["finding"], ""]
+        lines += [f"### {n}. At {found['time']:.0f} game seconds", "", found["finding"], ""]
+        if found.get("screenshot"):
+            lines += [f"![Finding {n}]({found['screenshot']})", ""]
         for r in found["requests"]:
             how = r.get("error") or json.dumps(r.get("answer"))
             # report.json keeps a long answer, such as a look, whole.

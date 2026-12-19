@@ -13,7 +13,11 @@ well as you can, and write down what's wrong with the game as you meet it.
 
 ## Playing
 
-- `start` the map. Its answer has notes on how the game is played and the first look. Read both.
+- `start` the map, giving your model's id as `model`. Its answer has notes on how the game is
+  played and on this map from earlier runs, and the first look. Read both.
+- Aim to complete every objective the map gives, secondary ones included, not only what wins
+  it. Before doing what ends the match, check the objectives in `look` and finish the rest
+  first if you can.
 - The match is paused while you think and plays on only while you `wait`, so take the time
   you need, and wait for what you're waiting on (`until`) rather than a guess at how long.
 - Go by what the screen says, as a player would: `look`, the messages and objectives in `said`,
@@ -32,7 +36,14 @@ well as you can, and write down what's wrong with the game as you meet it.
   no reason you could see, an order not followed, a unit stuck, a mission waiting on something
   it never said, text that's wrong or missing. Findings don't end the run.
 - Don't report your own mistakes, or a request's error that the screen explains.
+- `screenshot` what's worth showing a person, such as a fight, a base you built or something
+  that looks wrong, with a caption. The start, each finding and the end get one anyway; give
+  `at` to point the camera at what it's of.
+- `note` what would help the next playtester of this map play it, such as what a mission
+  wants and where, as you learn it. What's wrong with the game is a finding, not a note.
 - If you're truly stuck, report why, then `end` the run.
 
-When the match ends, say whether you won, list your findings in a line each, and give the run's
-folder.
+When the match ends, say whether you won, which objectives you completed and why any weren't,
+list your findings in a line each, and give the run's folder. Show its screenshots too: the
+debriefing, which a match that's over ends on as proof of how its objectives came out, and
+those of findings and moments worth seeing, sent as files if you can.
