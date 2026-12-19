@@ -299,6 +299,8 @@ pub(crate) fn setup(
         )),
         ..cam
     };
+    // Where the match's camera will be looking, behind the loading screen.
+    tgrender::warm::warm(&mut commands, &mut assets, cam.focus);
     let camera = camera::spawn(&mut commands, cam);
     commands
         .entity(camera)

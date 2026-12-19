@@ -1,12 +1,15 @@
 //! Keeps how long a match's frames and ticks take in a file, as `--perf`
 //! asks, for finding what's slow once a run is over. [`PerfFile`] says
-//! what's in it.
+//! what's in it. Only what's played once the loading screen is down is
+//! kept, since what it covers, such as compiling pipelines, can take far
+//! longer than any frame of play.
 
 use std::path::Path;
 
 use bevy::prelude::*;
 use tgsim::timings::{Frame, PerfFile};
 
+use crate::loading::LoadingScreen;
 use crate::orders::Orders;
 use crate::{Screen, Sim};
 
@@ -29,13 +32,20 @@ pub(crate) struct Perf;
 impl Plugin for Perf {
     fn build(&self, app: &mut App) {
         let playing = || in_state(Screen::Match);
+        let shown = || not(any_with_component::<LoadingScreen>);
         let recording = resource_exists::<Recording>;
-        app.add_systems(First, start.run_if(recording).run_if(playing()))
-            .add_systems(Last, keep.run_if(recording).run_if(playing()))
-            .add_systems(
-                OnExit(Screen::Match),
-                flush.run_if(resource_exists::<Recording>),
-            );
+        app.add_systems(
+            First,
+            start.run_if(recording).run_if(playing()).run_if(shown()),
+        )
+        .add_systems(
+            Last,
+            keep.run_if(recording).run_if(playing()).run_if(shown()),
+        )
+        .add_systems(
+            OnExit(Screen::Match),
+            flush.run_if(resource_exists::<Recording>),
+        );
     }
 }
 
@@ -131,5 +141,31 @@ mod tests {
             "{kept}"
         );
         assert!(lines[1].contains(r#""parts":{"#), "{kept}");
+    }
+
+    #[test]
+    fn nothing_is_kept_while_the_loading_screen_is_up() {
+        let path = std::env::temp_dir().join(format!("perf-up-{}.jsonl", std::process::id()));
+        let mut app = App::new();
+        app.add_plugins((StatesPlugin, Perf))
+            .insert_state(Screen::Match)
+            .insert_resource(Sim(crate::orders::testing::with_hq(1)))
+            .insert_resource(Recording::create(&path).unwrap())
+            .init_resource::<Time<Real>>()
+            .add_systems(Update, |mut sim: ResMut<Sim>| sim.0.tick());
+        let screen = app.world_mut().spawn(LoadingScreen).id();
+        app.update();
+        app.world_mut().despawn(screen);
+        app.update();
+        app.world_mut()
+            .resource_mut::<Recording>()
+            .file
+            .flush()
+            .unwrap();
+        let kept = std::fs::read_to_string(&path).unwrap();
+        _ = std::fs::remove_file(&path);
+        let lines: Vec<_> = kept.lines().collect();
+        assert_eq!(lines.len(), 1, "{kept}");
+        assert!(lines[0].contains(r#""steps":2,"#), "{kept}");
     }
 }
