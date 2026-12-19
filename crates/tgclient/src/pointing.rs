@@ -27,6 +27,7 @@ pub struct OnMinimap(pub Option<Vec2>);
 /// at that point of the screen.
 pub(crate) fn hold_on_minimap(
     on: Res<OnMinimap>,
+    mut held: Local<bool>,
     views: Query<
         (&ComputedNode, &UiGlobalTransform, &InheritedVisibility),
         With<minimap::MinimapView>,
@@ -40,8 +41,16 @@ pub(crate) fn hold_on_minimap(
     )>,
 ) {
     let Some(across) = on.0 else {
+        // The interface leaves what it doesn't show as it was, so what
+        // this held the cursor over is let go of here.
+        if std::mem::take(&mut *held) {
+            for (mut cursor, ..) in &mut nodes {
+                cursor.set_if_neq(RelativeCursorPosition::default());
+            }
+        }
         return;
     };
+    *held = true;
     let shown = views.iter().find(|(.., shown)| shown.get());
     let point = shown.map(|(node, at, _)| at.transform_point2(across * node.size));
     for (mut cursor, node, at, shown, clip) in &mut nodes {
@@ -417,6 +426,17 @@ mod tests {
             .insert(InheritedVisibility::HIDDEN);
         world.run_system_cached(hold_on_minimap).unwrap();
         assert!(!cursor(&world, over).cursor_over, "no minimap to be on");
+        // Taken off the minimap, a hidden one isn't left with it.
+        world
+            .entity_mut(minimap)
+            .insert(InheritedVisibility::VISIBLE);
+        world.run_system_cached(hold_on_minimap).unwrap();
+        world
+            .entity_mut(minimap)
+            .insert(InheritedVisibility::HIDDEN);
+        world.resource_mut::<OnMinimap>().0 = None;
+        world.run_system_cached(hold_on_minimap).unwrap();
+        assert!(!cursor(&world, minimap).cursor_over, "let go of");
     }
 
     #[test]
