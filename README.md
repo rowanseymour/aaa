@@ -112,8 +112,7 @@ Scripts and agents can play a match through its driving port with no window open
 For finding what's slow: the games and `tgserver` take `--perf <file>`, which keeps how
 long each frame and each part of every tick takes as the match plays, `run.sh` can build the games for the [Tracy](https://github.com/wolfpld/tracy)
 profiler to record, every system and each part of a tick, and
-[`tools/bench.py`](tools/bench.py) times a battle: the sim alone, its frame rate in a window, or
-recorded with Tracy.
+[`tools/bench.py`](tools/bench.py) times a battle's frames and ticks, or records it with Tracy.
 
 ## Contributing
 
